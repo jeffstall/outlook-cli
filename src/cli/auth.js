@@ -53,7 +53,7 @@ export function registerAuthCommands(program) {
         }
 
         // Validate token doesn't have Mail.Send
-        validateTokenScopes(result.accessToken);
+        validateTokenScopes(result);
 
         // Save/update account
         manager.upsertAccount(accountAlias, {
