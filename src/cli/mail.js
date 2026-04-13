@@ -4,6 +4,7 @@ import { createGraphClient } from '../graph/client.js';
 import * as mailApi from '../graph/mail.js';
 import { output, resolveFormat } from '../output/render.js';
 import { loadInput, mergeInput, resolveBody } from '../input.js';
+import { resolveAlias, resolveRecipients } from '../contacts/aliases.js';
 import { createInterface } from 'readline';
 
 function confirm(question) {
@@ -18,14 +19,26 @@ function confirm(question) {
 
 function parseRecipients(value) {
   if (!value) return [];
-  if (Array.isArray(value)) return value.map(a => ({ emailAddress: { address: a.trim() } }));
-  return value.split(',').map(a => ({ emailAddress: { address: a.trim() } }));
+  if (Array.isArray(value)) {
+    return value.map(a => {
+      const resolved = resolveAlias(a.trim());
+      return { emailAddress: { address: resolved } };
+    });
+  }
+  const resolved = resolveRecipients(value);
+  return resolved.split(',').map(a => ({ emailAddress: { address: a.trim() } }));
 }
 
 function needsConfirmation(globalOpts, opts) {
   if (opts.yes) return false;
   if (globalOpts.output) return false;
   return resolveFormat(globalOpts) === 'text';
+}
+
+async function buildClient(globalOpts) {
+  const delegateFor = globalOpts.as ? resolveAlias(globalOpts.as) : undefined;
+  const { account, alias } = await resolveAccount(globalOpts.account);
+  return createGraphClient(alias, account, { delegateFor });
 }
 
 export function registerMailCommands(program) {
@@ -47,8 +60,7 @@ export function registerMailCommands(program) {
         top: options.top, unread: options.unread, folder: options.folder,
       });
 
-      const { account, alias } = await resolveAccount(globalOpts.account);
-      const client = await createGraphClient(alias, account);
+      const client = await buildClient(globalOpts);
 
       const messages = await mailApi.listMessages(client, {
         folder: opts.folder || 'Inbox',
@@ -75,8 +87,7 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      const { account, alias } = await resolveAccount(globalOpts.account);
-      const client = await createGraphClient(alias, account);
+      const client = await buildClient(globalOpts);
       const message = await mailApi.getMessage(client, id, { preferPlainText: opts.plain });
 
       await output(message, 'mailDetail', globalOpts);
@@ -98,8 +109,7 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      const { account, alias } = await resolveAccount(globalOpts.account);
-      const client = await createGraphClient(alias, account);
+      const client = await buildClient(globalOpts);
       const messages = await mailApi.searchMessages(client, q, { top: parseInt(opts.top || '25') });
 
       await output(messages, 'mailList', globalOpts);
@@ -111,8 +121,7 @@ export function registerMailCommands(program) {
     .option('--input <file>', 'load options from JSON file (use "-" for stdin)')
     .action(async (options) => {
       const globalOpts = program.opts();
-      const { account, alias } = await resolveAccount(globalOpts.account);
-      const client = await createGraphClient(alias, account);
+      const client = await buildClient(globalOpts);
       const folders = await mailApi.listFolders(client);
 
       await output(folders, 'folderList', globalOpts);
@@ -152,8 +161,7 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      const { account, alias } = await resolveAccount(globalOpts.account);
-      const client = await createGraphClient(alias, account);
+      const client = await buildClient(globalOpts);
 
       const bodyResult = await resolveBody(opts);
 
@@ -215,8 +223,7 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      const { account, alias } = await resolveAccount(globalOpts.account);
-      const client = await createGraphClient(alias, account);
+      const client = await buildClient(globalOpts);
 
       const replyAll = opts.replyAll || opts.all || false;
       const bodyResult = await resolveBody(opts);
@@ -273,8 +280,7 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      const { account, alias } = await resolveAccount(globalOpts.account);
-      const client = await createGraphClient(alias, account);
+      const client = await buildClient(globalOpts);
 
       let comment = opts.comment || '';
       if (opts.bodyFile) {
@@ -327,8 +333,7 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      const { account, alias } = await resolveAccount(globalOpts.account);
-      const client = await createGraphClient(alias, account);
+      const client = await buildClient(globalOpts);
 
       if (needsConfirmation(globalOpts, opts)) {
         const ok = await confirm(`Move message to "${opts.folder}"?`);
@@ -358,8 +363,7 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      const { account, alias } = await resolveAccount(globalOpts.account);
-      const client = await createGraphClient(alias, account);
+      const client = await buildClient(globalOpts);
 
       const flagged = !opts.unflag;
       await mailApi.flagMessage(client, id, flagged);
@@ -383,13 +387,61 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      const { account, alias } = await resolveAccount(globalOpts.account);
-      const client = await createGraphClient(alias, account);
+      const client = await buildClient(globalOpts);
 
       const isRead = !opts.unread;
       await mailApi.markRead(client, id, isRead);
 
       await output({ success: true, messageId: id, isRead }, 'generic', globalOpts);
+    });
+
+  // ── Send command ────────────────────────────────────
+
+  mail
+    .command('send [messageId]')
+    .description('Send an existing draft (requires Mail.Send.Shared for delegate)')
+    .option('--input <file>', 'load options from JSON file (use "-" for stdin)')
+    .option('--yes', 'skip confirmation')
+    .action(async (messageId, options) => {
+      const globalOpts = program.opts();
+      const jsonInput = await loadInput(options.input);
+      const opts = mergeInput(jsonInput, { yes: options.yes });
+      const id = messageId || opts.messageId;
+
+      if (!id) {
+        console.error('Error: messageId is required (positional arg or "messageId" in --input JSON)');
+        process.exit(1);
+      }
+
+      // Sending is only allowed when acting as delegate (--as flag)
+      if (!globalOpts.as) {
+        console.error('Error: mail send is only available with --as <email> (delegate send-on-behalf-of).');
+        console.error('Direct sending from your own account is intentionally disabled for safety.');
+        console.error('To send as a delegate: outlook-cli --as fred@example.com mail send <draft-id>');
+        process.exit(1);
+      }
+
+      const client = await buildClient(globalOpts);
+
+      if (needsConfirmation(globalOpts, opts)) {
+        const msg = await mailApi.getMessage(client, id, {});
+        const to = msg.toRecipients?.map(r => r.emailAddress?.address).join(', ') || '(none)';
+        console.log('\n📤 SEND DRAFT (on behalf of)');
+        console.log('─'.repeat(40));
+        console.log(`On behalf of: ${globalOpts.as}`);
+        console.log(`To:           ${to}`);
+        console.log(`Subject:      ${msg.subject}`);
+        console.log('─'.repeat(40));
+        console.log('⚠️  This will SEND the message. It cannot be undone.');
+        const ok = await confirm('\nSend this draft?');
+        if (!ok) {
+          console.log('Cancelled.');
+          return;
+        }
+      }
+
+      await mailApi.sendDraft(client, id);
+      await output({ success: true, messageId: id, sent: true }, 'generic', globalOpts);
     });
 
   program.addCommand(mail);

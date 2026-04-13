@@ -3,15 +3,16 @@
 Cross-platform CLI for Microsoft Outlook — email, calendar, and contacts via the Microsoft Graph API.
 
 **Key features:**
-- 📧 Read inbox, search, create drafts (never sends email)
+- 📧 Read inbox, search, create drafts, send on behalf of delegates
 - 📅 View calendar events, create meetings
-- 👥 Search contacts and global address list
+- 👥 Search contacts, manage aliases (`fred` → `freddie@outlook.com`)
 - 🔐 AES-256-GCM encrypted token storage
 - 👤 Multi-account support (personal + work accounts)
+- 👥 Delegate access — read and send on behalf of other users (`--as fred`)
 - 🖥️ Works on Mac, Linux, and Windows
 - 📱 Device code flow for headless VMs (no browser needed)
 - 🤖 `--json` output for AI agent consumption (OpenClaw, NanoClaw)
-- 🚫 **Cannot send email** — Mail.Send is permanently excluded
+- 🚫 **Cannot send from own account** — `Mail.Send` is permanently excluded; only delegate send-on-behalf-of is allowed
 
 ## Quick Start
 
@@ -65,8 +66,8 @@ You need a free App Registration in Microsoft Entra ID to authenticate. See the 
 2. Platform: "Mobile and desktop applications"
 3. Redirect URI: `http://localhost:53847/callback`
 4. Enable "Allow public client flows"
-5. Add permissions: `User.Read`, `Mail.Read`, `Mail.ReadWrite`, `Calendars.Read`, `Calendars.ReadWrite`, `offline_access`
-6. ⚠️ Do **NOT** add `Mail.Send`
+5. Add permissions: `User.Read`, `Mail.Read`, `Mail.ReadWrite`, `Mail.Read.Shared`, `Mail.ReadWrite.Shared`, `Mail.Send.Shared`, `Calendars.Read`, `Calendars.ReadWrite`, `Calendars.Read.Shared`, `offline_access`
+6. ⚠️ Do **NOT** add `Mail.Send` (delegate send-on-behalf-of via `Mail.Send.Shared` is fine)
 
 ## Usage
 
@@ -150,12 +151,42 @@ outlook-cli calendar create \
   --location "Conference Room A"
 ```
 
-### Contacts
+### Contacts & Aliases
 
 ```bash
 # Search contacts and GAL
 outlook-cli contacts search "Alice Johnson"
+
+# Create aliases for quick reference
+outlook-cli contacts alias set fred freddie@outlook.com
+outlook-cli contacts alias set wilma wilma@outlook.com
+
+# List aliases
+outlook-cli contacts alias list
+
+# Remove an alias
+outlook-cli contacts alias remove fred
 ```
+
+### Delegate Access
+
+Access another user's mailbox if they've granted you delegate permissions:
+
+```bash
+# Read fred's inbox
+outlook-cli --as fred mail inbox
+
+# Create draft in fred's mailbox
+outlook-cli --as fred mail draft --to wilma --subject "Hello" --body "Hi" --yes
+
+# Send an existing draft on behalf of fred
+outlook-cli --as fred mail send DRAFT_ID --yes
+
+# View fred's calendar
+outlook-cli --as fred calendar today
+```
+
+See [Delegate Access Guide](docs/DELEGATE-ACCESS.md) for full setup and usage.
 
 ## Multi-Account
 
@@ -186,6 +217,7 @@ See [Multi-Account Guide](docs/MULTI-ACCOUNT.md) for details.
 | Flag | Description |
 |---|---|
 | `--account <alias>` | Use a specific account |
+| `--as <email>` | Access another user's mailbox as delegate |
 | `--format <type>` | Output format: `text` (default), `json`, `markdown`, `html` |
 | `--json` | Shorthand for `--format json` |
 | `--output <file>` | Write output to a file instead of stdout |
@@ -342,9 +374,9 @@ See [skill/NANOCLAW.md](skill/NANOCLAW.md) for container setup.
 
 ## Security
 
-- **No Mail.Send** — The Azure app registration excludes Mail.Send permission. The code also validates JWT tokens and rejects any containing Mail.Send as defense-in-depth.
+- **No Mail.Send** — The Azure app registration excludes `Mail.Send` permission. `Mail.Send.Shared` (delegate send-on-behalf-of) is allowed and is a completely separate permission. The code validates tokens and rejects any containing `Mail.Send` as defense-in-depth.
 - **Encrypted tokens** — AES-256-GCM with PBKDF2 (310K iterations)
-- **Drafts only** — Email write operations create drafts; sending requires opening Outlook
+- **Delegate send only** — Direct sending from your own account is blocked; delegate send-on-behalf-of requires the mailbox owner to grant you permission
 - **Confirmation prompts** — Write operations require confirmation (bypass with `--yes`)
 
 See [Security Model](docs/SECURITY.md) for the full threat model and architecture.

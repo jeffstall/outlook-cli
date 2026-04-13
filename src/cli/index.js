@@ -13,6 +13,7 @@ export function createProgram() {
     .description('Cross-platform CLI for Microsoft Outlook via Graph API')
     .version('1.0.0')
     .option('--account <alias>', 'use specific account (default: default account)')
+    .option('--as <email>', 'access another user\'s mailbox as delegate')
     .option('--format <type>', 'output format: text, json, markdown, html (default: text)')
     .option('--json', 'shorthand for --format json')
     .option('--output <file>', 'write output to file instead of stdout')

@@ -9,7 +9,7 @@ export async function listMessages(client, options = {}) {
   const select = options.select || MAIL_FIELDS;
   const orderby = options.orderby || 'receivedDateTime desc';
 
-  let path = `/me/mailFolders/${encodeURIComponent(folder)}/messages`;
+  let path = `${client.userPath}/mailFolders/${encodeURIComponent(folder)}/messages`;
   path += `?$top=${top}&$select=${select}&$orderby=${encodeURIComponent(orderby)}`;
 
   if (options.unreadOnly) {
@@ -29,7 +29,7 @@ export async function getMessage(client, messageId, options = {}) {
     headers['Prefer'] = 'outlook.body-content-type="text"';
   }
 
-  return client.get(`/me/messages/${encodeURIComponent(messageId)}`, { headers });
+  return client.get(`${client.userPath}/messages/${encodeURIComponent(messageId)}`, { headers });
 }
 
 /**
@@ -39,7 +39,7 @@ export async function searchMessages(client, query, options = {}) {
   const top = options.top || 25;
   const select = options.select || MAIL_FIELDS;
 
-  const path = `/me/messages?$search="${encodeURIComponent(query)}"&$top=${top}&$select=${select}`;
+  const path = `${client.userPath}/messages?$search="${encodeURIComponent(query)}"&$top=${top}&$select=${select}`;
   const response = await client.get(path);
   return response.value || [];
 }
@@ -48,7 +48,7 @@ export async function searchMessages(client, query, options = {}) {
  * List mail folders.
  */
 export async function listFolders(client) {
-  const path = '/me/mailFolders?$top=100';
+  const path = `${client.userPath}/mailFolders?$top=100`;
   const response = await client.get(path);
   return response.value || [];
 }
@@ -57,7 +57,7 @@ export async function listFolders(client) {
  * Create a draft message in the Drafts folder.
  */
 export async function createDraft(client, draft) {
-  return client.post('/me/messages', draft);
+  return client.post(`${client.userPath}/messages`, draft);
 }
 
 /**
@@ -65,14 +65,14 @@ export async function createDraft(client, draft) {
  */
 export async function createReplyDraft(client, messageId, options = {}) {
   const endpoint = options.replyAll
-    ? `/me/messages/${encodeURIComponent(messageId)}/createReplyAll`
-    : `/me/messages/${encodeURIComponent(messageId)}/createReply`;
+    ? `${client.userPath}/messages/${encodeURIComponent(messageId)}/createReplyAll`
+    : `${client.userPath}/messages/${encodeURIComponent(messageId)}/createReply`;
 
   const replyDraft = await client.post(endpoint, {});
 
   // If a body was provided, patch the reply draft
   if (options.body) {
-    await client.patch(`/me/messages/${encodeURIComponent(replyDraft.id)}`, {
+    await client.patch(`${client.userPath}/messages/${encodeURIComponent(replyDraft.id)}`, {
       body: { contentType: 'Text', content: options.body },
     });
   }
@@ -85,7 +85,7 @@ export async function createReplyDraft(client, messageId, options = {}) {
  */
 export async function createForwardDraft(client, messageId, options = {}) {
   const forwardDraft = await client.post(
-    `/me/messages/${encodeURIComponent(messageId)}/createForward`,
+    `${client.userPath}/messages/${encodeURIComponent(messageId)}/createForward`,
     {}
   );
 
@@ -100,7 +100,7 @@ export async function createForwardDraft(client, messageId, options = {}) {
     patch.body = { contentType: 'Text', content: options.comment };
   }
 
-  await client.patch(`/me/messages/${encodeURIComponent(forwardDraft.id)}`, patch);
+  await client.patch(`${client.userPath}/messages/${encodeURIComponent(forwardDraft.id)}`, patch);
   return forwardDraft;
 }
 
@@ -108,21 +108,19 @@ export async function createForwardDraft(client, messageId, options = {}) {
  * Move a message to a folder (by name or ID).
  */
 export async function moveMessage(client, messageId, folderNameOrId) {
-  // Try to resolve well-known folder names
   const wellKnown = ['Inbox', 'Drafts', 'SentItems', 'DeletedItems', 'Archive', 'JunkEmail'];
   let destinationId = folderNameOrId;
 
   if (wellKnown.includes(folderNameOrId)) {
-    // Well-known folders can be used directly as IDs
     try {
-      const folder = await client.get(`/me/mailFolders/${folderNameOrId}`);
+      const folder = await client.get(`${client.userPath}/mailFolders/${folderNameOrId}`);
       destinationId = folder.id;
     } catch {
       // Fall through — maybe it's already an ID
     }
   }
 
-  return client.post(`/me/messages/${encodeURIComponent(messageId)}/move`, {
+  return client.post(`${client.userPath}/messages/${encodeURIComponent(messageId)}/move`, {
     destinationId,
   });
 }
@@ -131,7 +129,7 @@ export async function moveMessage(client, messageId, folderNameOrId) {
  * Flag or unflag a message.
  */
 export async function flagMessage(client, messageId, flagged) {
-  return client.patch(`/me/messages/${encodeURIComponent(messageId)}`, {
+  return client.patch(`${client.userPath}/messages/${encodeURIComponent(messageId)}`, {
     flag: { flagStatus: flagged ? 'flagged' : 'notFlagged' },
   });
 }
@@ -140,7 +138,15 @@ export async function flagMessage(client, messageId, flagged) {
  * Mark a message as read or unread.
  */
 export async function markRead(client, messageId, isRead) {
-  return client.patch(`/me/messages/${encodeURIComponent(messageId)}`, {
+  return client.patch(`${client.userPath}/messages/${encodeURIComponent(messageId)}`, {
     isRead,
   });
+}
+
+/**
+ * Send an existing draft message.
+ * Requires Mail.Send or Mail.Send.Shared scope.
+ */
+export async function sendDraft(client, messageId) {
+  return client.post(`${client.userPath}/messages/${encodeURIComponent(messageId)}/send`, null);
 }
