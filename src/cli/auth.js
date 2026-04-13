@@ -28,7 +28,8 @@ export function registerAuthCommands(program) {
         if (!clientId) {
           console.error('Error: No client ID configured.');
           console.error('Provide --client-id, set OUTLOOK_CLI_CLIENT_ID env var, or add an account first.');
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
 
         const msalClient = await createMsalClient(accountAlias, clientId, tenantId);
@@ -90,7 +91,8 @@ export function registerAuthCommands(program) {
         const account = manager.getAccount(accountAlias);
         if (!account) {
           console.error(`No account found with alias: ${accountAlias}`);
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
 
         const msalClient = await createMsalClient(accountAlias, account.clientId, account.tenantId);
@@ -108,7 +110,7 @@ export function registerAuthCommands(program) {
         }
       } catch (err) {
         console.error(`Logout failed: ${err.message}`);
-        process.exit(1);
+        process.exitCode = 1;
       }
     });
 
@@ -152,7 +154,7 @@ export function registerAuthCommands(program) {
         }
       } catch (err) {
         console.error(`Status check failed: ${err.message}`);
-        process.exit(1);
+        process.exitCode = 1;
       }
     });
 
