@@ -11,7 +11,12 @@
 Add to your container setup or `setupCommand`:
 
 ```bash
-npm install -g outlook-cli
+# From source (recommended during development)
+git clone https://github.com/jeffstall/outlook-cli.git /opt/outlook-cli
+cd /opt/outlook-cli && npm install && npm link
+
+# Or when published to npm:
+# npm install -g outlook-cli
 ```
 
 ### Option 2: Mount from host
