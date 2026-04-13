@@ -2,7 +2,7 @@ import { Command } from 'commander';
 import { resolveAccount } from '../accounts/manager.js';
 import { createGraphClient } from '../graph/client.js';
 import * as mailApi from '../graph/mail.js';
-import { formatMailList, formatMailDetail, formatFolderList, formatOutput } from '../output/formatter.js';
+import { output, resolveFormat } from '../output/render.js';
 import { loadInput, mergeInput, resolveBody } from '../input.js';
 import { createInterface } from 'readline';
 
@@ -20,6 +20,12 @@ function parseRecipients(value) {
   if (!value) return [];
   if (Array.isArray(value)) return value.map(a => ({ emailAddress: { address: a.trim() } }));
   return value.split(',').map(a => ({ emailAddress: { address: a.trim() } }));
+}
+
+function needsConfirmation(globalOpts, opts) {
+  if (opts.yes) return false;
+  if (globalOpts.output) return false;
+  return resolveFormat(globalOpts) === 'text';
 }
 
 export function registerMailCommands(program) {
@@ -50,11 +56,7 @@ export function registerMailCommands(program) {
         unreadOnly: opts.unread,
       });
 
-      if (globalOpts.json) {
-        formatOutput(messages, { json: true });
-      } else {
-        formatMailList(messages);
-      }
+      await output(messages, 'mailList', globalOpts);
     });
 
   mail
@@ -77,11 +79,7 @@ export function registerMailCommands(program) {
       const client = await createGraphClient(alias, account);
       const message = await mailApi.getMessage(client, id, { preferPlainText: opts.plain });
 
-      if (globalOpts.json) {
-        formatOutput(message, { json: true });
-      } else {
-        formatMailDetail(message);
-      }
+      await output(message, 'mailDetail', globalOpts);
     });
 
   mail
@@ -104,11 +102,7 @@ export function registerMailCommands(program) {
       const client = await createGraphClient(alias, account);
       const messages = await mailApi.searchMessages(client, q, { top: parseInt(opts.top || '25') });
 
-      if (globalOpts.json) {
-        formatOutput(messages, { json: true });
-      } else {
-        formatMailList(messages);
-      }
+      await output(messages, 'mailList', globalOpts);
     });
 
   mail
@@ -121,11 +115,7 @@ export function registerMailCommands(program) {
       const client = await createGraphClient(alias, account);
       const folders = await mailApi.listFolders(client);
 
-      if (globalOpts.json) {
-        formatOutput(folders, { json: true });
-      } else {
-        formatFolderList(folders);
-      }
+      await output(folders, 'folderList', globalOpts);
     });
 
   // ── Write commands ─────────────────────────────────────
@@ -179,7 +169,7 @@ export function registerMailCommands(program) {
 
       const toDisplay = Array.isArray(opts.to) ? opts.to.join(', ') : opts.to;
 
-      if (!opts.yes && !globalOpts.json) {
+      if (needsConfirmation(globalOpts, opts)) {
         console.log('\n📧 CREATE DRAFT');
         console.log('─'.repeat(40));
         console.log(`To:      ${toDisplay}`);
@@ -198,12 +188,7 @@ export function registerMailCommands(program) {
       }
 
       const result = await mailApi.createDraft(client, draft);
-
-      if (globalOpts.json) {
-        formatOutput(result, { json: true });
-      } else {
-        console.log(`✓ Draft created (ID: ${result.id})`);
-      }
+      await output(result, 'generic', globalOpts);
     });
 
   mail
@@ -236,7 +221,7 @@ export function registerMailCommands(program) {
       const replyAll = opts.replyAll || opts.all || false;
       const bodyResult = await resolveBody(opts);
 
-      if (!opts.yes && !globalOpts.json) {
+      if (needsConfirmation(globalOpts, opts)) {
         const original = await mailApi.getMessage(client, id, {});
         console.log(`\n📧 CREATE ${replyAll ? 'REPLY-ALL' : 'REPLY'} DRAFT`);
         console.log('─'.repeat(40));
@@ -257,11 +242,7 @@ export function registerMailCommands(program) {
         replyAll,
       });
 
-      if (globalOpts.json) {
-        formatOutput(result, { json: true });
-      } else {
-        console.log(`✓ Reply draft created (ID: ${result.id})`);
-      }
+      await output(result, 'generic', globalOpts);
     });
 
   mail
@@ -295,14 +276,13 @@ export function registerMailCommands(program) {
       const { account, alias } = await resolveAccount(globalOpts.account);
       const client = await createGraphClient(alias, account);
 
-      // Resolve comment from file if provided
       let comment = opts.comment || '';
       if (opts.bodyFile) {
         const bodyResult = await resolveBody(opts);
         comment = bodyResult.content;
       }
 
-      if (!opts.yes && !globalOpts.json) {
+      if (needsConfirmation(globalOpts, opts)) {
         const original = await mailApi.getMessage(client, id, {});
         const toDisplay = Array.isArray(opts.to) ? opts.to.join(', ') : opts.to;
         console.log('\n📧 CREATE FORWARD DRAFT');
@@ -323,11 +303,7 @@ export function registerMailCommands(program) {
         comment,
       });
 
-      if (globalOpts.json) {
-        formatOutput(result, { json: true });
-      } else {
-        console.log(`✓ Forward draft created (ID: ${result.id})`);
-      }
+      await output(result, 'generic', globalOpts);
     });
 
   mail
@@ -354,7 +330,7 @@ export function registerMailCommands(program) {
       const { account, alias } = await resolveAccount(globalOpts.account);
       const client = await createGraphClient(alias, account);
 
-      if (!opts.yes && !globalOpts.json) {
+      if (needsConfirmation(globalOpts, opts)) {
         const ok = await confirm(`Move message to "${opts.folder}"?`);
         if (!ok) {
           console.log('Cancelled.');
@@ -363,12 +339,7 @@ export function registerMailCommands(program) {
       }
 
       const result = await mailApi.moveMessage(client, id, opts.folder);
-
-      if (globalOpts.json) {
-        formatOutput(result, { json: true });
-      } else {
-        console.log(`✓ Message moved to "${opts.folder}".`);
-      }
+      await output(result, 'generic', globalOpts);
     });
 
   mail
@@ -393,11 +364,7 @@ export function registerMailCommands(program) {
       const flagged = !opts.unflag;
       await mailApi.flagMessage(client, id, flagged);
 
-      if (globalOpts.json) {
-        formatOutput({ success: true, messageId: id, flagged }, { json: true });
-      } else {
-        console.log(`✓ Message ${flagged ? 'flagged' : 'unflagged'}.`);
-      }
+      await output({ success: true, messageId: id, flagged }, 'generic', globalOpts);
     });
 
   mail
@@ -422,11 +389,7 @@ export function registerMailCommands(program) {
       const isRead = !opts.unread;
       await mailApi.markRead(client, id, isRead);
 
-      if (globalOpts.json) {
-        formatOutput({ success: true, messageId: id, isRead }, { json: true });
-      } else {
-        console.log(`✓ Message marked as ${isRead ? 'read' : 'unread'}.`);
-      }
+      await output({ success: true, messageId: id, isRead }, 'generic', globalOpts);
     });
 
   program.addCommand(mail);

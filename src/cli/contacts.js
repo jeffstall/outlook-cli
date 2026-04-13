@@ -2,7 +2,7 @@ import { Command } from 'commander';
 import { resolveAccount } from '../accounts/manager.js';
 import { createGraphClient } from '../graph/client.js';
 import * as contactsApi from '../graph/contacts.js';
-import { formatContactList, formatOutput } from '../output/formatter.js';
+import { output } from '../output/render.js';
 import { loadInput, mergeInput } from '../input.js';
 
 export function registerContactsCommands(program) {
@@ -28,11 +28,7 @@ export function registerContactsCommands(program) {
       const client = await createGraphClient(alias, account);
       const results = await contactsApi.searchContacts(client, q, { top: parseInt(opts.top || '25') });
 
-      if (globalOpts.json) {
-        formatOutput(results, { json: true });
-      } else {
-        formatContactList(results);
-      }
+      await output(results, 'contactList', globalOpts);
     });
 
   program.addCommand(contacts);

@@ -1,18 +1,18 @@
-# Azure App Registration — Setup Guide
+# Microsoft Entra ID App Registration — Setup Guide
 
-This guide walks you through registering an Azure application for `outlook-cli`. The app registration is **free** and lets the CLI authenticate with Microsoft accounts.
+This guide walks you through registering an application in **Microsoft Entra ID** (formerly Azure Active Directory) for `outlook-cli`. The app registration is **free** and lets the CLI authenticate with Microsoft accounts.
 
 ## Prerequisites
 
 - A Microsoft account (personal, work, or school)
-- Access to [Azure Portal](https://portal.azure.com) (free — no subscription required)
+- Access to [Microsoft Entra admin center](https://entra.microsoft.com) (free — no subscription required)
 
 ## Step 1: Go to App Registrations
 
-1. Open [https://portal.azure.com](https://portal.azure.com)
+1. Open [https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade](https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade)
 2. Sign in with your Microsoft account
-3. Search for **"App registrations"** in the top search bar
-4. Click **"App registrations"** under Services
+3. You should see **App registrations** under **Microsoft Entra ID**
+4. Alternatively: [portal.azure.com](https://portal.azure.com) → search for **"App registrations"**
 
 ## Step 2: Register a New Application
 
