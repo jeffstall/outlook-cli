@@ -113,58 +113,14 @@ export async function deviceCodeLogin(msalClient, options = {}) {
   const clientId = msalClient.config.auth.clientId;
   const authority = msalClient.config.auth.authority
     || 'https://login.microsoftonline.com/common';
-  const deviceCodeEndpoint = `${authority.replace(/\/$/, '')}/oauth2/v2.0/devicecode`;
+  const preflightResult = await preflightDeviceCodeCheck(clientId, authority, scopes, options);
 
-  const preflightBody = new URLSearchParams({
-    client_id: clientId,
-    scope: scopes.join(' '),
-  }).toString();
-
-  try {
-    const preflightRes = await fetch(deviceCodeEndpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: preflightBody,
-    });
-
-    if (!preflightRes.ok) {
-      const errBody = await preflightRes.json().catch(() => ({}));
-      const desc = errBody.error_description || errBody.error || `HTTP ${preflightRes.status}`;
-      const firstLine = desc.split(/\r?\n/)[0];
-      console.error(`\n❌ Microsoft rejected the device code request:`);
-      console.error(`   ${firstLine}`);
-
-      // Provide targeted fix guidance based on the specific error
-      if (desc.includes('AADSTS700016') || desc.includes('not found in the directory')) {
-        console.error('\n   Fix: The Application (client) ID was not found.');
-        console.error('   Verify --client-id matches the value on your App Registration overview page.');
-      } else if (desc.includes('AADSTS700038') || desc.includes('not a valid application')) {
-        console.error('\n   Fix: The client ID is not a valid application identifier.');
-        console.error('   Copy the exact Application (client) ID from App registrations → Overview.');
-      } else if (desc.includes('AADSTS7000218') || (errBody.error === 'unauthorized_client' && !desc.includes('AADSTS700038'))) {
-        console.error('\n   Fix: In Microsoft Entra ID → App registrations → Authentication:');
-        console.error('   Set "Allow public client flows" to Yes, then click Save.');
-      } else if (errBody.error === 'invalid_client') {
-        console.error('\n   Fix: Verify the --client-id matches the Application (client) ID');
-        console.error('   in your App Registration overview page.');
-      } else if (errBody.error === 'invalid_scope') {
-        console.error('\n   Fix: Add the required API permissions (Mail.Read, Mail.ReadWrite,');
-        console.error('   Calendars.Read, Calendars.ReadWrite, User.Read) under API permissions.');
-      }
-      if (options.verbose) {
-        console.error('\n   Full error response:', JSON.stringify(errBody, null, 2));
-      }
-      console.error('');
-      throw new Error(`Device code request failed: ${errBody.error || 'unknown'} — ${firstLine}`);
-    }
-  } catch (err) {
-    if (err.message.startsWith('Device code request failed:')) {
-      throw err;
-    }
-    // Network error — let MSAL try anyway
-    if (options.verbose) {
-      console.error('Pre-flight check failed (non-fatal):', err.message);
-    }
+  // If pre-flight detected the wrong authority, signal the caller to retry
+  // with the correct tenant.
+  if (preflightResult?.correctTenant) {
+    const err = new Error(`Authority mismatch — retrying with /${preflightResult.correctTenant}`);
+    err.correctTenant = preflightResult.correctTenant;
+    throw err;
   }
 
   // Proceed with MSAL device code flow
@@ -209,6 +165,81 @@ export async function deviceCodeLogin(msalClient, options = {}) {
     }
     throw err;
   }
+}
+
+/**
+ * Pre-flight check: hit the device code endpoint directly to catch
+ * configuration errors before MSAL swallows them.
+ *
+ * Returns { correctTenant } if authority auto-correction is needed,
+ * or undefined if the pre-flight passed.
+ */
+async function preflightDeviceCodeCheck(clientId, authority, scopes, options) {
+  const deviceCodeEndpoint = `${authority.replace(/\/$/, '')}/oauth2/v2.0/devicecode`;
+
+  const body = new URLSearchParams({
+    client_id: clientId,
+    scope: scopes.join(' '),
+  }).toString();
+
+  try {
+    const res = await fetch(deviceCodeEndpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body,
+    });
+
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}));
+      const desc = errBody.error_description || errBody.error || `HTTP ${res.status}`;
+      const firstLine = desc.split(/\r?\n/)[0];
+
+      // Auto-correct authority for personal vs. org account mismatch
+      if (desc.includes('AADSTS9002346') || desc.includes('/consumers')) {
+        console.log('ℹ  App is configured for personal accounts — switching to /consumers endpoint.');
+        return { correctTenant: 'consumers' };
+      }
+      if (desc.includes('AADSTS50194') || desc.includes('/organizations')) {
+        console.log('ℹ  App is configured for organization accounts — switching to /organizations endpoint.');
+        return { correctTenant: 'organizations' };
+      }
+
+      // Non-recoverable errors — show guidance and throw
+      console.error(`\n❌ Microsoft rejected the device code request:`);
+      console.error(`   ${firstLine}`);
+
+      if (desc.includes('AADSTS700016') || desc.includes('not found in the directory')) {
+        console.error('\n   Fix: The Application (client) ID was not found.');
+        console.error('   Verify --client-id matches the value on your App Registration overview page.');
+      } else if (desc.includes('AADSTS700038') || desc.includes('not a valid application')) {
+        console.error('\n   Fix: The client ID is not a valid application identifier.');
+        console.error('   Copy the exact Application (client) ID from App registrations → Overview.');
+      } else if (desc.includes('AADSTS7000218') || errBody.error === 'unauthorized_client') {
+        console.error('\n   Fix: In Microsoft Entra ID → App registrations → Authentication:');
+        console.error('   Set "Allow public client flows" to Yes, then click Save.');
+      } else if (errBody.error === 'invalid_client') {
+        console.error('\n   Fix: Verify the --client-id matches the Application (client) ID');
+        console.error('   in your App Registration overview page.');
+      } else if (errBody.error === 'invalid_scope') {
+        console.error('\n   Fix: Add the required API permissions (Mail.Read, Mail.ReadWrite,');
+        console.error('   Calendars.Read, Calendars.ReadWrite, User.Read) under API permissions.');
+      }
+      if (options.verbose) {
+        console.error('\n   Full error response:', JSON.stringify(errBody, null, 2));
+      }
+      console.error('');
+      throw new Error(`Device code request failed: ${errBody.error || 'unknown'} — ${firstLine}`);
+    }
+  } catch (err) {
+    if (err.message.startsWith('Device code request failed:') || err.correctTenant) {
+      throw err;
+    }
+    // Network error — let MSAL try anyway
+    if (options.verbose) {
+      console.error('Pre-flight check failed (non-fatal):', err.message);
+    }
+  }
+  return undefined;
 }
 
 /**
