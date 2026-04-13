@@ -1,3 +1,17 @@
+/**
+ * Calendar CLI commands — today, week, range, view, list-calendars, create.
+ *
+ * DELEGATE ACCESS: Like mail.js, the --as flag enables delegate calendar access.
+ * The buildClient helper resolves aliases and sets up the Graph client with the
+ * correct userPath ("/me" or "/users/{email}").
+ *
+ * ATTENDEE ALIAS RESOLUTION: The parseAttendees helper resolves each attendee
+ * through the alias system (see contacts/aliases.js). This means users can write
+ * `--attendees fred,jane` and each name is resolved to an email via aliases.
+ * All attendees default to "required" type — "optional" attendees can be set
+ * via JSON input.
+ */
+
 import { Command } from 'commander';
 import { resolveAccount } from '../accounts/manager.js';
 import { createGraphClient } from '../graph/client.js';
@@ -23,6 +37,16 @@ function needsConfirmation(globalOpts, opts) {
   return resolveFormat(globalOpts) === 'text';
 }
 
+/**
+ * Parse attendees from CLI string or JSON array into Graph API format.
+ *
+ * Each attendee token is resolved through the alias system — if a token
+ * contains "@" it's treated as an email; otherwise it's looked up as an alias.
+ * All attendees are set to "required" type by default.
+ *
+ * @param {string|Array} value - Comma-separated string or array of email/alias tokens
+ * @returns {Array<{emailAddress:{address:string}, type:string}>|undefined}
+ */
 function parseAttendees(value) {
   if (!value) return undefined;
   if (Array.isArray(value)) {
@@ -37,6 +61,10 @@ function parseAttendees(value) {
   });
 }
 
+/**
+ * Build a Graph API client for the current account, with optional delegate access.
+ * Same pattern as mail.js buildClient — shared logic could be extracted in future.
+ */
 async function buildClient(globalOpts) {
   const delegateFor = globalOpts.as ? resolveAlias(globalOpts.as) : undefined;
   const { account, alias } = await resolveAccount(globalOpts.account);

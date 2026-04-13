@@ -1,3 +1,20 @@
+/**
+ * Account CLI commands — multi-account management (add, remove, list, set-default).
+ *
+ * ACCOUNT ADD FLOW:
+ *   1. User provides alias + client ID (Azure app registration)
+ *   2. Account is saved with placeholder email "(not yet authenticated)"
+ *   3. User must then run `outlook-cli auth login --account <alias>` to authenticate
+ *
+ * This two-step flow (add then login) keeps account registration separate from
+ * authentication, so accounts can be pre-configured in scripts before interactive
+ * login happens.
+ *
+ * CLIENT ID SOURCE: --client-id flag > OUTLOOK_CLI_CLIENT_ID env var. The client
+ * ID is the Azure AD App Registration's Application (client) ID. Each account
+ * may use a different app registration.
+ */
+
 import { Command } from 'commander';
 import { getAccountManager } from '../accounts/manager.js';
 import { formatOutput } from '../output/formatter.js';
@@ -5,6 +22,10 @@ import { formatOutput } from '../output/formatter.js';
 export function registerAccountCommands(program) {
   const account = new Command('account').description('Multi-account management');
 
+  /**
+   * Add: Registers an account alias with its Azure app client ID and tenant.
+   * Does NOT authenticate — that's a separate `auth login` step.
+   */
   account
     .command('add <alias>')
     .description('Add a new account')

@@ -1,15 +1,39 @@
 /**
  * Output render dispatcher — selects format and writes to file or stdout.
+ *
+ * FORMAT SELECTION: The user controls output format via:
+ *   --format <text|json|markdown|md|html>  (explicit format)
+ *   --json                                  (shorthand for --format json)
+ *   default: text
+ *
+ * FILE OUTPUT: When --output <file> is specified, rendered content is written
+ * to the file instead of stdout. This enables `outlook-cli mail inbox --format html
+ * --output inbox.html` for generating reports.
+ *
+ * ENTITY TYPE DISPATCH: Each renderer module (formatter.js, markdown.js, html.js)
+ * exports functions named after entity types (mailList, mailDetail, etc.). The
+ * render() function looks up the function by name on the selected renderer module.
+ * If the entity type doesn't exist on the renderer, it falls back to `generic`.
+ *
+ * C# PORT NOTE: This maps to a Strategy pattern — IOutputRenderer with
+ * implementations for each format, selected at runtime.
  */
 
 import * as text from './formatter.js';
 import * as markdown from './markdown.js';
 import * as html from './html.js';
 
+// "md" is an alias for "markdown" so users can use either name
 const renderers = { text, markdown, md: markdown, html };
 
 /**
  * Render data into a string for the given entity type and format.
+ *
+ * Dispatch logic:
+ *   1. "json" format → bypass renderers, use JSON.stringify directly
+ *   2. Look up the renderer module by format name (text, markdown, html)
+ *   3. Look up the entity-specific function on the renderer (e.g. renderer.mailList)
+ *   4. Fall back to generic if entity type function doesn't exist
  *
  * @param {*} data - The data to render
  * @param {string} entityType - One of: mailList, mailDetail, folderList,
@@ -19,6 +43,7 @@ const renderers = { text, markdown, md: markdown, html };
  * @returns {string}
  */
 export function render(data, entityType, format = 'text', extra) {
+  // JSON is handled directly — no renderer module needed
   if (format === 'json') {
     return JSON.stringify(data, null, 2);
   }
@@ -26,7 +51,7 @@ export function render(data, entityType, format = 'text', extra) {
   const renderer = renderers[format] || renderers.text;
   const fn = renderer[entityType];
   if (!fn) {
-    // Fallback: use the generic renderer or JSON
+    // Unknown entity type — fall back to generic (plain text or JSON dump)
     const genericFn = renderer.generic || text.generic;
     return genericFn(data);
   }
@@ -35,6 +60,9 @@ export function render(data, entityType, format = 'text', extra) {
 
 /**
  * Write rendered content to a file or stdout.
+ *
+ * When outputFile is specified (--output flag), writes to disk instead of stdout.
+ * This enables HTML/Markdown report generation without shell redirection.
  *
  * @param {string} content - The rendered string
  * @param {string} [outputFile] - File path, or undefined for stdout
@@ -50,6 +78,8 @@ export async function writeOutput(content, outputFile) {
 
 /**
  * Resolve the output format from global options.
+ *
+ * Priority: --format flag > --json shorthand > default "text"
  */
 export function resolveFormat(globalOpts) {
   if (globalOpts.format) return globalOpts.format;
@@ -59,7 +89,11 @@ export function resolveFormat(globalOpts) {
 
 /**
  * All-in-one: render data and write to the appropriate destination.
- * Use this in command actions instead of manual format/output handling.
+ *
+ * This is the primary output function for CLI commands. It chains:
+ *   1. resolveFormat — determine format from global options
+ *   2. render — convert data to a formatted string
+ *   3. writeOutput — write to file or stdout
  *
  * @param {*} data - The data to render
  * @param {string} entityType - Entity type name

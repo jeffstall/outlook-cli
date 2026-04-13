@@ -1,16 +1,39 @@
 /**
  * Text format output — human-readable fixed-width tables.
- * All functions return strings (no console.log).
+ *
+ * FORMAT TYPE SYSTEM: The output layer uses a naming convention to match data
+ * types to renderer functions. Each entity type (mailList, mailDetail, eventList,
+ * etc.) has a corresponding function in each format renderer (text, markdown, html).
+ * The render dispatcher (render.js) looks up the function by name on the renderer
+ * module. If no matching function exists, it falls back to `generic`.
+ *
+ * All public functions return strings (not void) — they do NOT call console.log.
+ * This enables the render dispatcher to route output to files, pipes, or stdout.
+ *
+ * BACKWARD COMPATIBILITY: The format* aliases at the bottom (formatMailList, etc.)
+ * wrap the return-string functions with console.log for callers that haven't
+ * migrated to the render dispatcher yet.
+ *
+ * C# PORT NOTE: Consider an interface IOutputFormatter with method per entity type
+ * and a Strategy pattern for text/markdown/html selection.
  */
 
 // ── Utility functions ──
 
+/**
+ * Truncate a string to maxLen, adding an ellipsis character if truncated.
+ * Returns empty string for null/undefined to simplify caller code.
+ */
 function truncate(str, maxLen) {
   if (!str) return '';
   if (str.length <= maxLen) return str;
   return str.substring(0, maxLen - 1) + '…';
 }
 
+/**
+ * Build a fixed-width row by padding/truncating each column to its declared width.
+ * Columns are separated by a single space.
+ */
 function padColumns(columns) {
   return columns.map(col => {
     const text = col.text || '';
@@ -19,6 +42,10 @@ function padColumns(columns) {
   }).join(' ');
 }
 
+/**
+ * Smart date formatting: shows time-only for today's dates (saves column width),
+ * full date for older messages. This matches how Outlook desktop displays dates.
+ */
 function formatDate(isoString) {
   if (!isoString) return '';
   try {
@@ -282,7 +309,8 @@ export function generic(data) {
 }
 
 // ── Backward-compatible aliases ──
-// These wrap the new return-string functions with console.log for existing callers.
+// These wrap the return-string functions with console.log for callers that
+// haven't migrated to the render dispatcher (render.js output() function).
 
 export function formatOutput(data, options = {}) {
   if (options.json) {
