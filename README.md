@@ -91,13 +91,15 @@ outlook-cli mail folders
 
 # Create a draft (not sent!)
 outlook-cli mail draft --to "bob@example.com" --subject "Hello" --body "Hi Bob"
+outlook-cli mail draft --to "bob@example.com" --subject "Report" --body-file report.html
 
 # Reply / Reply All
 outlook-cli mail reply MESSAGE_ID --body "Thanks!"
-outlook-cli mail reply MESSAGE_ID --body "Thanks!" --all
+outlook-cli mail reply MESSAGE_ID --body-file reply.html --all
 
 # Forward (creates draft)
 outlook-cli mail forward MESSAGE_ID --to "carol@example.com"
+outlook-cli mail forward MESSAGE_ID --to "carol@example.com" --body-file notes.txt
 
 # Move message
 outlook-cli mail move MESSAGE_ID --folder Archive
@@ -173,6 +175,105 @@ See [Multi-Account Guide](docs/MULTI-ACCOUNT.md) for details.
 | `--json` | Output as structured JSON |
 | `--verbose` | Enable verbose logging |
 | `--yes` | Skip confirmation prompts (for scripting) |
+
+## JSON Input Files
+
+Every command supports `--input <file>` to load parameters from a JSON file instead of (or in addition to) CLI flags. This is designed for AI agents that build JSON files and execute commands without complex CLI argument parsing.
+
+Use `-` as the file path to read JSON from stdin.
+
+**CLI flags always override JSON values.** You can combine both: load defaults from a JSON file and override specific fields on the command line.
+
+### Examples
+
+**Create a draft email:**
+```bash
+outlook-cli mail draft --input draft.json --yes --json
+```
+```json
+{
+  "to": ["bob@example.com", "carol@example.com"],
+  "cc": ["dave@example.com"],
+  "subject": "Project Update",
+  "bodyFile": "/path/to/email-body.html",
+  "importance": "high"
+}
+```
+
+**Reply to a message:**
+```bash
+outlook-cli mail reply --input reply.json --yes --json
+```
+```json
+{
+  "messageId": "AAMkAG...",
+  "bodyFile": "/tmp/reply-body.txt",
+  "replyAll": true
+}
+```
+
+**Forward a message:**
+```bash
+outlook-cli mail forward --input forward.json --yes --json
+```
+```json
+{
+  "messageId": "AAMkAG...",
+  "to": ["recipient@example.com"],
+  "comment": "FYI — please review"
+}
+```
+
+**Create a calendar event:**
+```bash
+outlook-cli calendar create --input event.json --yes --json
+```
+```json
+{
+  "subject": "Team Standup",
+  "start": "2026-01-15T09:00:00",
+  "end": "2026-01-15T09:30:00",
+  "timezone": "America/Los_Angeles",
+  "location": "Room A",
+  "attendees": ["alice@example.com", "bob@example.com"],
+  "bodyFile": "/tmp/agenda.html"
+}
+```
+
+**Search the inbox:**
+```bash
+outlook-cli mail inbox --input query.json --json
+```
+```json
+{
+  "top": 10,
+  "unread": true,
+  "folder": "Inbox"
+}
+```
+
+**Pipe JSON from stdin:**
+```bash
+echo '{"to":"bob@example.com","subject":"Hello","body":"Hi Bob"}' | outlook-cli mail draft --input - --yes --json
+```
+
+### Body from Files
+
+All commands that accept a body (`draft`, `reply`, `forward`, `calendar create`) support:
+
+| Option | JSON key | Description |
+|---|---|---|
+| `--body <text>` | `body` | Inline body text |
+| `--body-file <path>` | `bodyFile` | Read body from a file |
+| `--body-content-type <type>` | `bodyContentType` | `Text` (default) or `HTML` |
+
+**Auto-detection:** If `bodyFile` ends in `.html` or `.htm` and no explicit `bodyContentType` is set, the content type is automatically set to `HTML`.
+
+**Precedence:** `bodyFile` takes priority over inline `body`.
+
+### JSON Schema Reference
+
+See [docs/JSON-INPUT.md](docs/JSON-INPUT.md) for the complete JSON schema for every command.
 
 ## AI Agent Integration
 

@@ -3,6 +3,7 @@ import { resolveAccount } from '../accounts/manager.js';
 import { createGraphClient } from '../graph/client.js';
 import * as calendarApi from '../graph/calendar.js';
 import { formatEventList, formatEventDetail, formatCalendarList, formatOutput } from '../output/formatter.js';
+import { loadInput, mergeInput, resolveBody } from '../input.js';
 import { createInterface } from 'readline';
 
 function confirm(question) {
@@ -15,19 +16,30 @@ function confirm(question) {
   });
 }
 
+function parseAttendees(value) {
+  if (!value) return undefined;
+  if (Array.isArray(value)) {
+    return value.map(email => ({ emailAddress: { address: email.trim() }, type: 'required' }));
+  }
+  return value.split(',').map(email => ({ emailAddress: { address: email.trim() }, type: 'required' }));
+}
+
 export function registerCalendarCommands(program) {
   const calendar = new Command('calendar').description('Calendar operations');
 
   calendar
     .command('today')
     .description("Show today's events")
+    .option('--input <file>', 'load options from JSON file (use "-" for stdin)')
     .option('--timezone <tz>', 'timezone (e.g. America/Los_Angeles)', Intl.DateTimeFormat().resolvedOptions().timeZone)
     .action(async (options) => {
       const globalOpts = program.opts();
+      const jsonInput = await loadInput(options.input);
+      const opts = mergeInput(jsonInput, { timezone: options.timezone });
+
       const { account, alias } = await resolveAccount(globalOpts.account);
       const client = await createGraphClient(alias, account);
-
-      const events = await calendarApi.getTodayEvents(client, { timezone: options.timezone });
+      const events = await calendarApi.getTodayEvents(client, { timezone: opts.timezone });
 
       if (globalOpts.json) {
         formatOutput(events, { json: true });
@@ -39,13 +51,16 @@ export function registerCalendarCommands(program) {
   calendar
     .command('week')
     .description("Show this week's events")
+    .option('--input <file>', 'load options from JSON file (use "-" for stdin)')
     .option('--timezone <tz>', 'timezone', Intl.DateTimeFormat().resolvedOptions().timeZone)
     .action(async (options) => {
       const globalOpts = program.opts();
+      const jsonInput = await loadInput(options.input);
+      const opts = mergeInput(jsonInput, { timezone: options.timezone });
+
       const { account, alias } = await resolveAccount(globalOpts.account);
       const client = await createGraphClient(alias, account);
-
-      const events = await calendarApi.getWeekEvents(client, { timezone: options.timezone });
+      const events = await calendarApi.getWeekEvents(client, { timezone: opts.timezone });
 
       if (globalOpts.json) {
         formatOutput(events, { json: true });
@@ -57,36 +72,52 @@ export function registerCalendarCommands(program) {
   calendar
     .command('range')
     .description('Show events in a date range')
-    .requiredOption('--start <date>', 'start date (ISO 8601)')
-    .requiredOption('--end <date>', 'end date (ISO 8601)')
+    .option('--input <file>', 'load options from JSON file (use "-" for stdin)')
+    .option('--start <date>', 'start date (ISO 8601)')
+    .option('--end <date>', 'end date (ISO 8601)')
     .option('--timezone <tz>', 'timezone', Intl.DateTimeFormat().resolvedOptions().timeZone)
     .action(async (options) => {
       const globalOpts = program.opts();
+      const jsonInput = await loadInput(options.input);
+      const opts = mergeInput(jsonInput, {
+        start: options.start, end: options.end, timezone: options.timezone,
+      });
+
+      if (!opts.start || !opts.end) {
+        console.error('Error: --start and --end are required (or provide in --input JSON)');
+        process.exit(1);
+      }
+
       const { account, alias } = await resolveAccount(globalOpts.account);
       const client = await createGraphClient(alias, account);
-
       const events = await calendarApi.getEventsInRange(client, {
-        start: options.start,
-        end: options.end,
-        timezone: options.timezone,
+        start: opts.start, end: opts.end, timezone: opts.timezone,
       });
 
       if (globalOpts.json) {
         formatOutput(events, { json: true });
       } else {
-        formatEventList(events, `${options.start} to ${options.end}`);
+        formatEventList(events, `${opts.start} to ${opts.end}`);
       }
     });
 
   calendar
-    .command('view <eventId>')
+    .command('view [eventId]')
     .description('View event details')
-    .action(async (eventId) => {
+    .option('--input <file>', 'load options from JSON file (use "-" for stdin)')
+    .action(async (eventId, options) => {
       const globalOpts = program.opts();
+      const jsonInput = await loadInput(options.input);
+      const id = eventId || jsonInput.eventId;
+
+      if (!id) {
+        console.error('Error: eventId is required (positional arg or "eventId" in --input JSON)');
+        process.exit(1);
+      }
+
       const { account, alias } = await resolveAccount(globalOpts.account);
       const client = await createGraphClient(alias, account);
-
-      const event = await calendarApi.getEvent(client, eventId);
+      const event = await calendarApi.getEvent(client, id);
 
       if (globalOpts.json) {
         formatOutput(event, { json: true });
@@ -98,11 +129,11 @@ export function registerCalendarCommands(program) {
   calendar
     .command('list-calendars')
     .description('List all calendars')
-    .action(async () => {
+    .option('--input <file>', 'load options from JSON file (use "-" for stdin)')
+    .action(async (options) => {
       const globalOpts = program.opts();
       const { account, alias } = await resolveAccount(globalOpts.account);
       const client = await createGraphClient(alias, account);
-
       const calendars = await calendarApi.listCalendars(client);
 
       if (globalOpts.json) {
@@ -115,47 +146,68 @@ export function registerCalendarCommands(program) {
   calendar
     .command('create')
     .description('Create a calendar event')
-    .requiredOption('--subject <subject>', 'event subject')
-    .requiredOption('--start <datetime>', 'start date/time (ISO 8601)')
-    .requiredOption('--end <datetime>', 'end date/time (ISO 8601)')
+    .option('--input <file>', 'load options from JSON file (use "-" for stdin)')
+    .option('--subject <subject>', 'event subject')
+    .option('--start <datetime>', 'start date/time (ISO 8601)')
+    .option('--end <datetime>', 'end date/time (ISO 8601)')
     .option('--timezone <tz>', 'timezone', Intl.DateTimeFormat().resolvedOptions().timeZone)
     .option('--body <body>', 'event body/description')
+    .option('--body-file <path>', 'read body from file (text or HTML)')
+    .option('--body-content-type <type>', 'body content type: Text or HTML', 'Text')
     .option('--location <location>', 'event location')
     .option('--attendees <emails>', 'attendee emails (comma-separated)')
     .option('--yes', 'skip confirmation')
     .action(async (options) => {
       const globalOpts = program.opts();
+      const jsonInput = await loadInput(options.input);
+      const opts = mergeInput(jsonInput, {
+        subject: options.subject, start: options.start, end: options.end,
+        timezone: options.timezone, body: options.body, bodyFile: options.bodyFile,
+        bodyContentType: options.bodyContentType, location: options.location,
+        attendees: options.attendees, yes: options.yes,
+      });
+
+      if (!opts.subject) {
+        console.error('Error: --subject is required (or "subject" in --input JSON)');
+        process.exit(1);
+      }
+      if (!opts.start || !opts.end) {
+        console.error('Error: --start and --end are required (or provide in --input JSON)');
+        process.exit(1);
+      }
+
       const { account, alias } = await resolveAccount(globalOpts.account);
       const client = await createGraphClient(alias, account);
 
+      const tz = opts.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
       const event = {
-        subject: options.subject,
-        start: { dateTime: options.start, timeZone: options.timezone },
-        end: { dateTime: options.end, timeZone: options.timezone },
+        subject: opts.subject,
+        start: { dateTime: opts.start, timeZone: tz },
+        end: { dateTime: opts.end, timeZone: tz },
       };
 
-      if (options.body) {
-        event.body = { contentType: 'Text', content: options.body };
+      if (opts.body || opts.bodyFile) {
+        const bodyResult = await resolveBody(opts);
+        event.body = bodyResult;
       }
-      if (options.location) {
-        event.location = { displayName: options.location };
+      if (opts.location) {
+        event.location = { displayName: opts.location };
       }
-      if (options.attendees) {
-        event.attendees = options.attendees.split(',').map(email => ({
-          emailAddress: { address: email.trim() },
-          type: 'required',
-        }));
+      const attendees = parseAttendees(opts.attendees);
+      if (attendees) {
+        event.attendees = attendees;
       }
 
-      if (!options.yes && !globalOpts.json) {
+      if (!opts.yes && !globalOpts.json) {
+        const attendeeDisplay = Array.isArray(opts.attendees) ? opts.attendees.join(', ') : opts.attendees;
         console.log('\n📅 CREATE EVENT');
         console.log('─'.repeat(40));
-        console.log(`Subject:  ${options.subject}`);
-        console.log(`Start:    ${options.start}`);
-        console.log(`End:      ${options.end}`);
-        console.log(`Timezone: ${options.timezone}`);
-        if (options.location) console.log(`Location: ${options.location}`);
-        if (options.attendees) console.log(`Attendees: ${options.attendees}`);
+        console.log(`Subject:  ${opts.subject}`);
+        console.log(`Start:    ${opts.start}`);
+        console.log(`End:      ${opts.end}`);
+        console.log(`Timezone: ${tz}`);
+        if (opts.location) console.log(`Location: ${opts.location}`);
+        if (attendeeDisplay) console.log(`Attendees: ${attendeeDisplay}`);
         console.log('─'.repeat(40));
         const ok = await confirm('\nCreate this event?');
         if (!ok) {
