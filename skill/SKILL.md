@@ -16,7 +16,7 @@ Access Microsoft Outlook email, calendar, and contacts. This skill wraps the `ou
 
 ## Setup
 
-1. Install `outlook-cli`: `npm install -g outlook-cli` (or add to PATH)
+1. Install `outlook-cli`: `git clone` + `npm install` + `npm link` (or `node bin/outlook-cli.js` directly)
 2. Register an Azure app: see `docs/AZURE-SETUP.md` in the outlook-cli repo
 3. Authenticate: `outlook-cli auth login --device-code`
 

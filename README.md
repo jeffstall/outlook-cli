@@ -16,8 +16,17 @@ Cross-platform CLI for Microsoft Outlook — email, calendar, and contacts via t
 ## Quick Start
 
 ```bash
-# Install
-npm install -g outlook-cli
+# Clone and install dependencies
+git clone https://github.com/jeffstall/outlook-cli.git
+cd outlook-cli
+npm install
+
+# Option A: Create a global symlink for development (recommended)
+npm link          # now "outlook-cli" works anywhere
+# npm unlink -g outlook-cli   # to remove later
+
+# Option B: Run directly without installing globally
+node bin/outlook-cli.js --help
 
 # Set up Azure app (one-time) — see docs/AZURE-SETUP.md
 # Then authenticate:
@@ -37,7 +46,12 @@ outlook-cli contacts search "Alice"
 ## Installation
 
 ```bash
-npm install -g outlook-cli
+# Development (from cloned repo)
+npm install
+npm link
+
+# Production (when published to npm)
+# npm install -g outlook-cli
 ```
 
 Requires Node.js 20+.
@@ -319,7 +333,8 @@ See [skill/SKILL.md](skill/SKILL.md) for the full tool definitions.
 
 Install in the container and mount `~/.outlook-cli/` for token persistence:
 ```bash
-npm install -g outlook-cli
+git clone https://github.com/jeffstall/outlook-cli.git /opt/outlook-cli
+cd /opt/outlook-cli && npm install && npm link
 outlook-cli auth login --device-code --client-id YOUR_CLIENT_ID
 ```
 
