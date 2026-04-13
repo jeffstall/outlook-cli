@@ -20,13 +20,15 @@ This guide walks you through registering an application in **Microsoft Entra ID*
 2. Fill in the form:
    - **Name:** `outlook-cli` (or any name you like)
    - **Supported account types:** Choose based on your needs:
-     - **Personal Microsoft accounts only** — for Outlook.com accounts
-     - **Accounts in any organizational directory and personal Microsoft accounts** — for both work/school and personal (recommended)
+     - **Accounts in any organizational directory and personal Microsoft accounts** — supports both work/school and personal Outlook.com accounts **(recommended)**
+     - **Personal Microsoft accounts only** — for Outlook.com accounts only
      - **Single tenant** — if you only need one organization
    - **Redirect URI:**
      - Platform: **"Mobile and desktop applications"** (NOT Web!)
      - URI: leave blank for now (we'll add it next)
 3. Click **"Register"**
+
+> **Note:** The CLI auto-detects the correct authority endpoint (`/common`, `/consumers`, or `/organizations`) based on your App Registration's account type configuration. If you chose "Personal accounts only", the CLI will automatically use the `/consumers` endpoint.
 
 ## Step 3: Note Your Client ID
 
