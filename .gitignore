@@ -1,5 +1,7 @@
 node_modules/
 .env
+.env.*
+!.env.example
 *.enc
 dist/
 coverage/
@@ -7,3 +9,9 @@ coverage/
 *.log
 .DS_Store
 Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+package-lock.json
