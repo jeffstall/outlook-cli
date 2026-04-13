@@ -1,3 +1,24 @@
+/**
+ * Mail CLI commands — inbox, read, search, draft, reply, forward, send, etc.
+ *
+ * DELEGATE ACCESS: The --as global flag enables send-on-behalf-of access.
+ * When --as is specified, buildClient() resolves the alias to an email and
+ * passes it as delegateFor to createGraphClient, which sets userPath to
+ * "/users/{email}" instead of "/me". This routes all Graph API calls through
+ * the delegate's mailbox.
+ *
+ * MAIL SEND SAFETY GATE: The `mail send` command intentionally REQUIRES --as.
+ * Direct sending from your own account is disabled for safety — this prevents
+ * accidental sends from automation scripts. The rationale: drafts are safe to
+ * create (they can be deleted), but sends are irreversible.
+ *
+ * CONFIRMATION FLOW: Write operations (draft, reply, forward, send, move) show
+ * a confirmation prompt before executing. Confirmations are skipped when:
+ *   - --yes flag is set (for scripting)
+ *   - --output flag is set (output is going to a file, not interactive)
+ *   - Format is not "text" (JSON/markdown/html imply non-interactive use)
+ */
+
 import { Command } from 'commander';
 import { resolveAccount } from '../accounts/manager.js';
 import { createGraphClient } from '../graph/client.js';
@@ -7,6 +28,10 @@ import { loadInput, mergeInput, resolveBody } from '../input.js';
 import { resolveAlias, resolveRecipients } from '../contacts/aliases.js';
 import { createInterface } from 'readline';
 
+/**
+ * Prompt the user for yes/no confirmation. Returns true if user typed y/yes.
+ * Uses readline to avoid blocking stdin for the rest of the process.
+ */
 function confirm(question) {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   return new Promise((resolve) => {
@@ -17,6 +42,16 @@ function confirm(question) {
   });
 }
 
+/**
+ * Parse recipients from CLI string or JSON array into Graph API format.
+ *
+ * Each recipient token is resolved through the alias system — if a token
+ * contains "@" it's treated as an email; otherwise it's looked up as an alias.
+ * This lets users write `--to fred,jane` instead of full email addresses.
+ *
+ * @param {string|Array} value - Comma-separated string or array of email/alias tokens
+ * @returns {Array<{emailAddress:{address:string}}>} Graph API recipient objects
+ */
 function parseRecipients(value) {
   if (!value) return [];
   if (Array.isArray(value)) {
@@ -25,16 +60,33 @@ function parseRecipients(value) {
       return { emailAddress: { address: resolved } };
     });
   }
+  // String path: resolve all aliases in the comma-separated list, then convert
   const resolved = resolveRecipients(value);
   return resolved.split(',').map(a => ({ emailAddress: { address: a.trim() } }));
 }
 
+/**
+ * Determine whether a write command should show a confirmation prompt.
+ *
+ * Skips confirmation when:
+ *   - --yes flag is present (explicit opt-out)
+ *   - --output flag is present (non-interactive file output)
+ *   - format is not "text" (JSON/markdown/html imply scripted usage)
+ */
 function needsConfirmation(globalOpts, opts) {
   if (opts.yes) return false;
   if (globalOpts.output) return false;
   return resolveFormat(globalOpts) === 'text';
 }
 
+/**
+ * Build a Graph API client for the current account, with optional delegate access.
+ *
+ * Order of operations:
+ *   1. Resolve --as alias to an email address (if delegate mode)
+ *   2. Resolve account alias to account config (clientId, tenantId, etc.)
+ *   3. Create a Graph client with the appropriate userPath ("/me" or "/users/{email}")
+ */
 async function buildClient(globalOpts) {
   const delegateFor = globalOpts.as ? resolveAlias(globalOpts.as) : undefined;
   const { account, alias } = await resolveAccount(globalOpts.account);
@@ -396,6 +448,8 @@ export function registerMailCommands(program) {
     });
 
   // ── Send command ────────────────────────────────────
+  // Separated from draft commands because it requires Mail.Send scope and
+  // is the only irreversible operation in the CLI.
 
   mail
     .command('send [messageId]')
@@ -413,7 +467,10 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      // Sending is only allowed when acting as delegate (--as flag)
+      // SAFETY GATE: Sending is ONLY allowed when acting as delegate (--as flag).
+      // This is an intentional design decision — direct sending from the user's own
+      // mailbox is disabled to prevent accidental sends from automation scripts.
+      // The user must explicitly specify who they're sending on behalf of.
       if (!globalOpts.as) {
         console.error('Error: mail send is only available with --as <email> (delegate send-on-behalf-of).');
         console.error('Direct sending from your own account is intentionally disabled for safety.');

@@ -1,3 +1,23 @@
+/**
+ * Auth CLI commands — login, logout, and status.
+ *
+ * FLOW SELECTION: Two auth flows are supported:
+ *   1. Interactive (default) — opens a browser for OAuth2 authorization code flow.
+ *      Best for local development and desktop use.
+ *   2. Device Code (--device-code) — displays a code for the user to enter at
+ *      https://microsoft.com/devicelogin. Required for headless/SSH environments
+ *      where a browser can't be opened.
+ *
+ * AUTHORITY AUTO-RETRY: When using device code flow, the MSAL pre-flight check
+ * may detect that the tenant ID is wrong (e.g., user specified "common" but the
+ * app is single-tenant). If auth-flows.js throws an error with a `correctTenant`
+ * property, we automatically rebuild the MSAL client with the correct tenant and
+ * retry. This avoids a confusing error message for the user.
+ *
+ * SECURITY: After login, validateTokenScopes checks that the acquired token does
+ * NOT include Mail.Send — we want that scope only when explicitly sending.
+ */
+
 import { Command } from 'commander';
 import { getAccountManager } from '../accounts/manager.js';
 import { createMsalClient } from '../auth/msal-client.js';
@@ -22,6 +42,7 @@ export function registerAuthCommands(program) {
 
       try {
         let account = manager.getAccount(accountAlias);
+        // Resolve tenant with fallback chain: CLI flag > saved account > default
         let tenantId = options.tenant || account?.tenantId || 'common';
         const clientId = options.clientId || account?.clientId || process.env.OUTLOOK_CLI_CLIENT_ID;
 
@@ -39,7 +60,10 @@ export function registerAuthCommands(program) {
           try {
             result = await deviceCodeLogin(msalClient, { verbose: globalOpts.verbose });
           } catch (retryErr) {
-            // Auto-correct authority if pre-flight detected a mismatch
+            // AUTHORITY AUTO-RETRY: If pre-flight detected a tenant mismatch,
+            // rebuild the MSAL client with the correct tenant and retry once.
+            // This handles the common case where "common" doesn't work for
+            // single-tenant app registrations.
             if (retryErr.correctTenant) {
               tenantId = retryErr.correctTenant;
               msalClient = await createMsalClient(accountAlias, clientId, tenantId);
@@ -49,13 +73,14 @@ export function registerAuthCommands(program) {
             }
           }
         } else {
+          // Interactive flow — opens system browser for OAuth2 authorization
           result = await interactiveLogin(msalClient);
         }
 
-        // Validate token doesn't have Mail.Send
+        // Validate that the login token doesn't have dangerous scopes (Mail.Send)
         validateTokenScopes(result);
 
-        // Save/update account
+        // Persist account metadata so future commands can look up clientId/tenantId
         manager.upsertAccount(accountAlias, {
           email: result.account?.username || 'unknown',
           tenantId,
@@ -69,6 +94,8 @@ export function registerAuthCommands(program) {
           console.log(`✓ Logged in as ${result.account?.username || 'unknown'} (account: ${accountAlias})`);
         }
       } catch (err) {
+        // Provide user-friendly error messages for common Azure AD errors.
+        // Each AADSTS code maps to a specific misconfiguration scenario.
         const msg = err.message || String(err);
         if (msg.includes('invalid_grant')) {
           console.error('Login failed: The device code expired or was already used.');
@@ -85,11 +112,16 @@ export function registerAuthCommands(program) {
         }
         if (globalOpts.verbose) console.error(err);
         // Use exitCode instead of process.exit() to let pending async handles
-        // (e.g., MSAL HTTP requests) close cleanly before the process exits.
+        // (e.g., MSAL HTTP requests, token cache writes) close cleanly before
+        // the Node.js process exits. process.exit() would terminate immediately.
         process.exitCode = 1;
       }
     });
 
+  /**
+   * Logout: Clears ALL cached tokens for the account by iterating through
+   * the MSAL cache. This ensures both access and refresh tokens are removed.
+   */
   auth
     .command('logout')
     .description('Clear cached tokens for the current account')
@@ -125,6 +157,10 @@ export function registerAuthCommands(program) {
       }
     });
 
+  /**
+   * Status: Checks if valid cached tokens exist without attempting to refresh.
+   * Reports the account alias, email, and tenant — useful for scripted health checks.
+   */
   auth
     .command('status')
     .description('Show authentication status')

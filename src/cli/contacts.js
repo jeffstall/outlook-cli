@@ -1,3 +1,19 @@
+/**
+ * Contacts CLI commands — search and alias management.
+ *
+ * COMMAND STRUCTURE:
+ *   contacts search <query>     — Search Graph API (personal contacts + People/GAL)
+ *   contacts alias set <n> <e>  — Create/update a local alias shortcut
+ *   contacts alias remove <n>   — Remove a local alias
+ *   contacts alias list         — List all local aliases
+ *
+ * The "alias" subcommand is a nested Commander command group (Command within Command).
+ * Aliases are purely local (stored in ~/.outlook-cli/aliases.json) — they never
+ * touch the Graph API. The search command is the only one that calls Graph.
+ *
+ * DELEGATE ACCESS: Search supports --as for delegate access, same as mail/calendar.
+ */
+
 import { Command } from 'commander';
 import { resolveAccount } from '../accounts/manager.js';
 import { createGraphClient } from '../graph/client.js';
@@ -6,6 +22,9 @@ import { output } from '../output/render.js';
 import { loadInput, mergeInput } from '../input.js';
 import { setAlias, removeAlias, listAliases, resolveAlias } from '../contacts/aliases.js';
 
+/**
+ * Build a Graph API client — same delegate-aware pattern as mail.js/calendar.js.
+ */
 async function buildClient(globalOpts) {
   const delegateFor = globalOpts.as ? resolveAlias(globalOpts.as) : undefined;
   const { account, alias } = await resolveAccount(globalOpts.account);
@@ -15,6 +34,10 @@ async function buildClient(globalOpts) {
 export function registerContactsCommands(program) {
   const contacts = new Command('contacts').description('Contacts and aliases');
 
+  /**
+   * Search: Queries Graph API for contacts across personal contacts and People API.
+   * Results are merged and deduplicated by graph/contacts.js.
+   */
   contacts
     .command('search [query]')
     .description('Search contacts and global address list')
@@ -38,6 +61,8 @@ export function registerContactsCommands(program) {
     });
 
   // ── Alias subcommands ───────────────────────────────
+  // Aliases are a nested command group — a Commander "Command" added to "contacts".
+  // These are purely local operations (no Graph API calls, no auth required).
 
   const alias = new Command('alias').description('Manage contact aliases (local shortcuts for email addresses)');
 

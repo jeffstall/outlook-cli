@@ -1,3 +1,35 @@
+/**
+ * Multi-account registry — manages Azure AD app registrations and account metadata.
+ *
+ * CONFIG DIRECTORY STRUCTURE (~/.outlook-cli/):
+ *   accounts.json   — account registry (this module)
+ *   aliases.json    — contact aliases (see contacts/aliases.js)
+ *   config.json     — global config overrides (see config.js)
+ *   msal-cache-*.json — per-account MSAL token caches (managed by auth/msal-client.js)
+ *
+ * ACCOUNTS.JSON FORMAT:
+ *   {
+ *     "defaultAccount": "work",           // alias of the default account
+ *     "accounts": {
+ *       "work": {
+ *         "alias": "work",
+ *         "email": "user@company.com",    // populated after first login
+ *         "tenantId": "common",           // Azure AD tenant or "common"
+ *         "clientId": "xxxxxxxx-...",     // Azure app registration client ID
+ *         "homeAccountId": "..."          // MSAL home account ID for token lookup
+ *       }
+ *     }
+ *   }
+ *
+ * SINGLETON PATTERN: AccountManager uses a module-level singleton (_instance)
+ * because multiple CLI commands in the same process need a consistent view of
+ * account state, and re-reading the file for every operation is wasteful.
+ * The singleton is created lazily on first access via getAccountManager().
+ * resetAccountManager() exists solely for test isolation.
+ *
+ * C# PORT NOTE: Use a static Lazy<AccountManager> or a DI singleton registration.
+ */
+
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'fs';
 import { join } from 'path';
 import { homedir } from 'os';
@@ -5,6 +37,7 @@ import { homedir } from 'os';
 const CONFIG_DIR = join(homedir(), '.outlook-cli');
 const ACCOUNTS_FILE = join(CONFIG_DIR, 'accounts.json');
 
+/** Module-level singleton instance — see getAccountManager(). */
 let _instance = null;
 
 function ensureConfigDir() {
@@ -13,6 +46,9 @@ function ensureConfigDir() {
   }
 }
 
+/**
+ * Load accounts.json from disk. Returns a blank registry on missing or corrupted file.
+ */
 function loadAccounts() {
   ensureConfigDir();
   if (!existsSync(ACCOUNTS_FILE)) {
@@ -35,6 +71,7 @@ class AccountManager {
     this.data = loadAccounts();
   }
 
+  /** Re-read accounts.json from disk (useful if edited externally). */
   reload() {
     this.data = loadAccounts();
   }
@@ -47,6 +84,11 @@ class AccountManager {
     return this.data.accounts[alias] || null;
   }
 
+  /**
+   * Add or update an account. Merges new info with existing data so partial
+   * updates (e.g., just changing tenantId) don't wipe other fields.
+   * Auto-promotes the first account added to be the default.
+   */
   upsertAccount(alias, info) {
     this.data.accounts[alias] = {
       ...this.data.accounts[alias],
@@ -60,6 +102,10 @@ class AccountManager {
     this.save();
   }
 
+  /**
+   * Remove an account. If the removed account was the default, the first
+   * remaining account becomes the new default (arbitrary but predictable).
+   */
   removeAccount(alias) {
     delete this.data.accounts[alias];
     if (this.data.defaultAccount === alias) {
@@ -95,6 +141,7 @@ class AccountManager {
 
 /**
  * Get the singleton AccountManager instance.
+ * Lazy-initializes on first call so the file is only read when needed.
  */
 export function getAccountManager() {
   if (!_instance) {
@@ -104,8 +151,14 @@ export function getAccountManager() {
 }
 
 /**
- * Resolve an account alias to its config, creating a graph-ready object.
- * Used by CLI commands to quickly get account details.
+ * Resolve an account alias to its config.
+ *
+ * Resolution order:
+ *   1. Explicit alias override (from --account flag)
+ *   2. Default account (first added, or explicitly set via set-default)
+ *   3. Error if no accounts configured
+ *
+ * Used by all CLI commands to determine which account's tokens to use.
  */
 export async function resolveAccount(aliasOverride) {
   const manager = getAccountManager();
@@ -126,7 +179,7 @@ export async function resolveAccount(aliasOverride) {
 }
 
 /**
- * Reset singleton for testing.
+ * Reset singleton for testing — allows each test to start with a fresh manager.
  */
 export function resetAccountManager() {
   _instance = null;
