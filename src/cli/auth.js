@@ -22,7 +22,7 @@ export function registerAuthCommands(program) {
 
       try {
         let account = manager.getAccount(accountAlias);
-        const tenantId = options.tenant || account?.tenantId || 'common';
+        let tenantId = options.tenant || account?.tenantId || 'common';
         const clientId = options.clientId || account?.clientId || process.env.OUTLOOK_CLI_CLIENT_ID;
 
         if (!clientId) {
@@ -32,11 +32,22 @@ export function registerAuthCommands(program) {
           return;
         }
 
-        const msalClient = await createMsalClient(accountAlias, clientId, tenantId);
+        let msalClient = await createMsalClient(accountAlias, clientId, tenantId);
 
         let result;
         if (options.deviceCode) {
-          result = await deviceCodeLogin(msalClient, { verbose: globalOpts.verbose });
+          try {
+            result = await deviceCodeLogin(msalClient, { verbose: globalOpts.verbose });
+          } catch (retryErr) {
+            // Auto-correct authority if pre-flight detected a mismatch
+            if (retryErr.correctTenant) {
+              tenantId = retryErr.correctTenant;
+              msalClient = await createMsalClient(accountAlias, clientId, tenantId);
+              result = await deviceCodeLogin(msalClient, { verbose: globalOpts.verbose });
+            } else {
+              throw retryErr;
+            }
+          }
         } else {
           result = await interactiveLogin(msalClient);
         }
