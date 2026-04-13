@@ -41,7 +41,7 @@ class GraphClient {
     }
 
     // Defense-in-depth: validate scopes on every token acquisition
-    validateTokenScopes(result.accessToken);
+    validateTokenScopes(result);
 
     this._cachedToken = result.accessToken;
     this._tokenExpiry = result.expiresOn?.getTime() || (now + 3600_000);

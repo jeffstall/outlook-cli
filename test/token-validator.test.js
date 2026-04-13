@@ -18,19 +18,20 @@ describe('JWT Payload Decoder', () => {
     expect(payload.scp).toBe('Mail.Read User.Read');
   });
 
-  it('should reject non-string input', () => {
-    expect(() => decodeJwtPayload(null)).toThrow('Invalid token');
-    expect(() => decodeJwtPayload(undefined)).toThrow('Invalid token');
-    expect(() => decodeJwtPayload(123)).toThrow('Invalid token');
+  it('should return null for non-string input', () => {
+    expect(decodeJwtPayload(null)).toBeNull();
+    expect(decodeJwtPayload(undefined)).toBeNull();
+    expect(decodeJwtPayload(123)).toBeNull();
   });
 
-  it('should reject empty string', () => {
-    expect(() => decodeJwtPayload('')).toThrow('Invalid token');
+  it('should return null for empty string', () => {
+    expect(decodeJwtPayload('')).toBeNull();
   });
 
-  it('should reject malformed JWT (wrong number of parts)', () => {
-    expect(() => decodeJwtPayload('only.two')).toThrow('Invalid JWT format');
-    expect(() => decodeJwtPayload('no-dots')).toThrow('Invalid JWT format');
+  it('should return null for opaque tokens (non-JWT format)', () => {
+    expect(decodeJwtPayload('only.two')).toBeNull();
+    expect(decodeJwtPayload('no-dots')).toBeNull();
+    expect(decodeJwtPayload('opaque-access-token-from-microsoft')).toBeNull();
   });
 });
 
@@ -81,17 +82,44 @@ describe('Scope Checker', () => {
     const result = checkScopes(token);
     expect(result.valid).toBe(true);
   });
+
+  it('should pass opaque (non-JWT) tokens', () => {
+    const result = checkScopes('opaque-access-token');
+    expect(result.valid).toBe(true);
+    expect(result.opaque).toBe(true);
+  });
 });
 
 describe('validateTokenScopes', () => {
-  it('should not throw for safe tokens', () => {
+  it('should not throw for safe JWT tokens', () => {
     const token = createFakeJwt({ scp: 'Mail.Read Calendars.Read' });
     expect(() => validateTokenScopes(token)).not.toThrow();
   });
 
-  it('should throw for tokens with Mail.Send', () => {
+  it('should throw for JWT tokens with Mail.Send', () => {
     const token = createFakeJwt({ scp: 'Mail.Read Mail.Send' });
     expect(() => validateTokenScopes(token)).toThrow('SECURITY');
     expect(() => validateTokenScopes(token)).toThrow('Mail.Send');
+  });
+
+  it('should not throw for opaque (non-JWT) tokens', () => {
+    expect(() => validateTokenScopes('opaque-token')).not.toThrow();
+  });
+
+  it('should validate MSAL result objects with safe scopes', () => {
+    const result = { scopes: ['Mail.Read', 'Calendars.Read'], accessToken: 'opaque-token' };
+    expect(() => validateTokenScopes(result)).not.toThrow();
+  });
+
+  it('should throw for MSAL result objects with Mail.Send', () => {
+    const result = { scopes: ['Mail.Read', 'Mail.Send'], accessToken: 'opaque-token' };
+    expect(() => validateTokenScopes(result)).toThrow('SECURITY');
+    expect(() => validateTokenScopes(result)).toThrow('Mail.Send');
+  });
+
+  it('should check both scopes array and JWT in MSAL result', () => {
+    const token = createFakeJwt({ scp: 'Mail.Read Mail.Send' });
+    const result = { scopes: ['Mail.Read'], accessToken: token };
+    expect(() => validateTokenScopes(result)).toThrow('SECURITY');
   });
 });
