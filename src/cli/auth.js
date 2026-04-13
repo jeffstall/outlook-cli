@@ -1,0 +1,144 @@
+import { Command } from 'commander';
+import { getAccountManager } from '../accounts/manager.js';
+import { createMsalClient } from '../auth/msal-client.js';
+import { interactiveLogin, deviceCodeLogin } from '../auth/auth-flows.js';
+import { validateTokenScopes } from '../security/token-validator.js';
+import { formatOutput } from '../output/formatter.js';
+
+export function registerAuthCommands(program) {
+  const auth = new Command('auth').description('Authentication management');
+
+  auth
+    .command('login')
+    .description('Authenticate with Microsoft (default account)')
+    .option('--device-code', 'use device code flow (for headless environments)')
+    .option('--tenant <id>', 'Azure AD tenant ID (default: "common")')
+    .option('--client-id <id>', 'Azure app client ID')
+    .action(async (options) => {
+      const globalOpts = program.opts();
+      const manager = getAccountManager();
+      const accountAlias = globalOpts.account || manager.getDefaultAlias() || 'default';
+
+      try {
+        let account = manager.getAccount(accountAlias);
+        const tenantId = options.tenant || account?.tenantId || 'common';
+        const clientId = options.clientId || account?.clientId || process.env.OUTLOOK_CLI_CLIENT_ID;
+
+        if (!clientId) {
+          console.error('Error: No client ID configured.');
+          console.error('Provide --client-id, set OUTLOOK_CLI_CLIENT_ID env var, or add an account first.');
+          process.exit(1);
+        }
+
+        const msalClient = await createMsalClient(accountAlias, clientId, tenantId);
+
+        let result;
+        if (options.deviceCode) {
+          result = await deviceCodeLogin(msalClient);
+        } else {
+          result = await interactiveLogin(msalClient);
+        }
+
+        // Validate token doesn't have Mail.Send
+        validateTokenScopes(result.accessToken);
+
+        // Save/update account
+        manager.upsertAccount(accountAlias, {
+          email: result.account?.username || 'unknown',
+          tenantId,
+          clientId,
+          homeAccountId: result.account?.homeAccountId,
+        });
+
+        if (globalOpts.json) {
+          formatOutput({ success: true, account: accountAlias, email: result.account?.username }, { json: true });
+        } else {
+          console.log(`✓ Logged in as ${result.account?.username || 'unknown'} (account: ${accountAlias})`);
+        }
+      } catch (err) {
+        console.error(`Login failed: ${err.message}`);
+        if (globalOpts.verbose) console.error(err);
+        process.exit(1);
+      }
+    });
+
+  auth
+    .command('logout')
+    .description('Clear cached tokens for the current account')
+    .action(async () => {
+      const globalOpts = program.opts();
+      const manager = getAccountManager();
+      const accountAlias = globalOpts.account || manager.getDefaultAlias() || 'default';
+
+      try {
+        const account = manager.getAccount(accountAlias);
+        if (!account) {
+          console.error(`No account found with alias: ${accountAlias}`);
+          process.exit(1);
+        }
+
+        const msalClient = await createMsalClient(accountAlias, account.clientId, account.tenantId);
+        const cache = msalClient.getTokenCache();
+        const accounts = await cache.getAllAccounts();
+
+        for (const acct of accounts) {
+          await cache.removeAccount(acct);
+        }
+
+        if (globalOpts.json) {
+          formatOutput({ success: true, account: accountAlias }, { json: true });
+        } else {
+          console.log(`✓ Logged out of account: ${accountAlias}`);
+        }
+      } catch (err) {
+        console.error(`Logout failed: ${err.message}`);
+        process.exit(1);
+      }
+    });
+
+  auth
+    .command('status')
+    .description('Show authentication status')
+    .action(async () => {
+      const globalOpts = program.opts();
+      const manager = getAccountManager();
+      const accountAlias = globalOpts.account || manager.getDefaultAlias() || 'default';
+
+      try {
+        const account = manager.getAccount(accountAlias);
+        if (!account) {
+          if (globalOpts.json) {
+            formatOutput({ authenticated: false, account: accountAlias }, { json: true });
+          } else {
+            console.log(`Account "${accountAlias}" not configured.`);
+          }
+          return;
+        }
+
+        const msalClient = await createMsalClient(accountAlias, account.clientId, account.tenantId);
+        const cache = msalClient.getTokenCache();
+        const accounts = await cache.getAllAccounts();
+
+        const status = {
+          account: accountAlias,
+          email: account.email,
+          authenticated: accounts.length > 0,
+          tenantId: account.tenantId,
+        };
+
+        if (globalOpts.json) {
+          formatOutput(status, { json: true });
+        } else {
+          console.log(`Account:       ${accountAlias}`);
+          console.log(`Email:         ${account.email}`);
+          console.log(`Authenticated: ${accounts.length > 0 ? '✓ yes' : '✗ no'}`);
+          console.log(`Tenant:        ${account.tenantId}`);
+        }
+      } catch (err) {
+        console.error(`Status check failed: ${err.message}`);
+        process.exit(1);
+      }
+    });
+
+  program.addCommand(auth);
+}
