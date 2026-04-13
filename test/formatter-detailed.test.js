@@ -1,24 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import { formatMailList, formatMailDetail, formatFolderList, formatEventList, formatEventDetail, formatCalendarList, formatContactList } from '../src/output/formatter.js';
-
-// Helper to capture console.log output
-function captureOutput(fn) {
-  const logs = [];
-  const originalLog = console.log;
-  console.log = (...args) => logs.push(args.join(' '));
-  fn();
-  console.log = originalLog;
-  return logs.join('\n');
-}
+import { mailList, mailDetail, folderList, eventList, eventDetail, calendarList, contactList } from '../src/output/formatter.js';
 
 describe('Mail List Formatter', () => {
   it('should handle empty message list', () => {
-    const output = captureOutput(() => formatMailList([]));
+    const output = mailList([]);
     expect(output).toContain('No messages found');
   });
 
   it('should handle null message list', () => {
-    const output = captureOutput(() => formatMailList(null));
+    const output = mailList(null);
     expect(output).toContain('No messages found');
   });
 
@@ -35,7 +25,7 @@ describe('Mail List Formatter', () => {
       hasAttachments: true,
     }];
 
-    const output = captureOutput(() => formatMailList(messages));
+    const output = mailList(messages);
     expect(output).toContain('Alice');
     expect(output).toContain('Test Subject');
     expect(output).toContain('1 message(s)');
@@ -43,7 +33,7 @@ describe('Mail List Formatter', () => {
 
   it('should handle messages with missing fields', () => {
     const messages = [{ id: 'msg-2' }];
-    const output = captureOutput(() => formatMailList(messages));
+    const output = mailList(messages);
     expect(output).toContain('(unknown)');
     expect(output).toContain('(no subject)');
   });
@@ -56,14 +46,14 @@ describe('Mail List Formatter', () => {
       receivedDateTime: '2026-01-15T10:00:00Z',
     }];
 
-    const output = captureOutput(() => formatMailList(messages));
+    const output = mailList(messages);
     expect(output).toContain('…');
   });
 });
 
 describe('Mail Detail Formatter', () => {
   it('should handle null message', () => {
-    const output = captureOutput(() => formatMailDetail(null));
+    const output = mailDetail(null);
     expect(output).toContain('Message not found');
   });
 
@@ -81,7 +71,7 @@ describe('Mail Detail Formatter', () => {
       body: { content: 'Full email body content here.' },
     };
 
-    const output = captureOutput(() => formatMailDetail(msg));
+    const output = mailDetail(msg);
     expect(output).toContain('Carol');
     expect(output).toContain('carol@example.com');
     expect(output).toContain('dave@example.com');
@@ -94,7 +84,7 @@ describe('Mail Detail Formatter', () => {
 
 describe('Folder List Formatter', () => {
   it('should handle empty folder list', () => {
-    const output = captureOutput(() => formatFolderList([]));
+    const output = folderList([]);
     expect(output).toContain('No folders found');
   });
 
@@ -106,7 +96,7 @@ describe('Folder List Formatter', () => {
       id: 'folder-id-1',
     }];
 
-    const output = captureOutput(() => formatFolderList(folders));
+    const output = folderList(folders);
     expect(output).toContain('Inbox');
     expect(output).toContain('5');
     expect(output).toContain('42');
@@ -115,7 +105,7 @@ describe('Folder List Formatter', () => {
 
 describe('Event List Formatter', () => {
   it('should handle empty event list', () => {
-    const output = captureOutput(() => formatEventList([], 'Today'));
+    const output = eventList([], 'Today');
     expect(output).toContain('No events');
   });
 
@@ -129,7 +119,7 @@ describe('Event List Formatter', () => {
       isCancelled: false,
     }];
 
-    const output = captureOutput(() => formatEventList(events, 'Today'));
+    const output = eventList(events, 'Today');
     expect(output).toContain('Team Standup');
     expect(output).toContain('Room A');
     expect(output).toContain('1 event(s)');
@@ -137,7 +127,7 @@ describe('Event List Formatter', () => {
 
   it('should show all-day events', () => {
     const events = [{ subject: 'Holiday', isAllDay: true, start: {}, end: {} }];
-    const output = captureOutput(() => formatEventList(events, 'Today'));
+    const output = eventList(events, 'Today');
     expect(output).toContain('All day');
   });
 
@@ -148,14 +138,14 @@ describe('Event List Formatter', () => {
       start: { dateTime: '2026-01-15T14:00:00' },
       end: { dateTime: '2026-01-15T15:00:00' },
     }];
-    const output = captureOutput(() => formatEventList(events, 'Today'));
+    const output = eventList(events, 'Today');
     expect(output).toContain('[CANCELLED]');
   });
 });
 
 describe('Event Detail Formatter', () => {
   it('should handle null event', () => {
-    const output = captureOutput(() => formatEventDetail(null));
+    const output = eventDetail(null);
     expect(output).toContain('Event not found');
   });
 
@@ -175,7 +165,7 @@ describe('Event Detail Formatter', () => {
       id: 'event-123',
     };
 
-    const output = captureOutput(() => formatEventDetail(event));
+    const output = eventDetail(event);
     expect(output).toContain('Planning Session');
     expect(output).toContain('Board Room');
     expect(output).toContain('mgr@company.com');
@@ -187,7 +177,7 @@ describe('Event Detail Formatter', () => {
 
 describe('Contact List Formatter', () => {
   it('should handle empty contacts', () => {
-    const output = captureOutput(() => formatContactList([]));
+    const output = contactList([]);
     expect(output).toContain('No contacts found');
   });
 
@@ -199,7 +189,7 @@ describe('Contact List Formatter', () => {
       source: 'people',
     }];
 
-    const output = captureOutput(() => formatContactList(contacts));
+    const output = contactList(contacts);
     expect(output).toContain('Alice Johnson');
     expect(output).toContain('alice@company.com');
     expect(output).toContain('Acme Corp');

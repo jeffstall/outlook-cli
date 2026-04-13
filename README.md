@@ -42,12 +42,12 @@ npm install -g outlook-cli
 
 Requires Node.js 20+.
 
-## Azure App Registration
+## Azure App Registration (Microsoft Entra ID)
 
-You need a free Azure App Registration to authenticate. See the [detailed setup guide](docs/AZURE-SETUP.md) for step-by-step instructions.
+You need a free App Registration in Microsoft Entra ID to authenticate. See the [detailed setup guide](docs/AZURE-SETUP.md) for step-by-step instructions.
 
 **Quick summary:**
-1. Go to [portal.azure.com](https://portal.azure.com) → App registrations → New registration
+1. Go to [entra.microsoft.com](https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade) → App registrations → New registration
 2. Platform: "Mobile and desktop applications"
 3. Redirect URI: `http://localhost:53847/callback`
 4. Enable "Allow public client flows"
@@ -172,9 +172,37 @@ See [Multi-Account Guide](docs/MULTI-ACCOUNT.md) for details.
 | Flag | Description |
 |---|---|
 | `--account <alias>` | Use a specific account |
-| `--json` | Output as structured JSON |
+| `--format <type>` | Output format: `text` (default), `json`, `markdown`, `html` |
+| `--json` | Shorthand for `--format json` |
+| `--output <file>` | Write output to a file instead of stdout |
 | `--verbose` | Enable verbose logging |
 | `--yes` | Skip confirmation prompts (for scripting) |
+
+### Output Formats
+
+| Format | Best for | Description |
+|---|---|---|
+| `text` | Terminal / human reading | Fixed-width columns, Unicode markers |
+| `json` | Agent parsing | Structured JSON, pipe to `jq` |
+| `markdown` | Agent rendering / docs | Markdown tables, headings |
+| `html` | Embedding / email | HTML tables with proper escaping |
+
+```bash
+# Default text output
+outlook-cli mail inbox
+
+# JSON for agents
+outlook-cli mail inbox --json
+
+# Markdown for documentation
+outlook-cli mail inbox --format markdown
+
+# HTML saved to file
+outlook-cli mail inbox --format html --output inbox.html
+
+# Combine with --output to save any format to a file
+outlook-cli calendar today --format markdown --output today.md
+```
 
 ## JSON Input Files
 

@@ -2,7 +2,7 @@ import { Command } from 'commander';
 import { resolveAccount } from '../accounts/manager.js';
 import { createGraphClient } from '../graph/client.js';
 import * as calendarApi from '../graph/calendar.js';
-import { formatEventList, formatEventDetail, formatCalendarList, formatOutput } from '../output/formatter.js';
+import { output, resolveFormat } from '../output/render.js';
 import { loadInput, mergeInput, resolveBody } from '../input.js';
 import { createInterface } from 'readline';
 
@@ -14,6 +14,12 @@ function confirm(question) {
       resolve(answer.toLowerCase() === 'y' || answer.toLowerCase() === 'yes');
     });
   });
+}
+
+function needsConfirmation(globalOpts, opts) {
+  if (opts.yes) return false;
+  if (globalOpts.output) return false;
+  return resolveFormat(globalOpts) === 'text';
 }
 
 function parseAttendees(value) {
@@ -41,11 +47,7 @@ export function registerCalendarCommands(program) {
       const client = await createGraphClient(alias, account);
       const events = await calendarApi.getTodayEvents(client, { timezone: opts.timezone });
 
-      if (globalOpts.json) {
-        formatOutput(events, { json: true });
-      } else {
-        formatEventList(events, 'Today');
-      }
+      await output(events, 'eventList', globalOpts, 'Today');
     });
 
   calendar
@@ -62,11 +64,7 @@ export function registerCalendarCommands(program) {
       const client = await createGraphClient(alias, account);
       const events = await calendarApi.getWeekEvents(client, { timezone: opts.timezone });
 
-      if (globalOpts.json) {
-        formatOutput(events, { json: true });
-      } else {
-        formatEventList(events, 'This Week');
-      }
+      await output(events, 'eventList', globalOpts, 'This Week');
     });
 
   calendar
@@ -94,11 +92,7 @@ export function registerCalendarCommands(program) {
         start: opts.start, end: opts.end, timezone: opts.timezone,
       });
 
-      if (globalOpts.json) {
-        formatOutput(events, { json: true });
-      } else {
-        formatEventList(events, `${opts.start} to ${opts.end}`);
-      }
+      await output(events, 'eventList', globalOpts, `${opts.start} to ${opts.end}`);
     });
 
   calendar
@@ -119,11 +113,7 @@ export function registerCalendarCommands(program) {
       const client = await createGraphClient(alias, account);
       const event = await calendarApi.getEvent(client, id);
 
-      if (globalOpts.json) {
-        formatOutput(event, { json: true });
-      } else {
-        formatEventDetail(event);
-      }
+      await output(event, 'eventDetail', globalOpts);
     });
 
   calendar
@@ -136,11 +126,7 @@ export function registerCalendarCommands(program) {
       const client = await createGraphClient(alias, account);
       const calendars = await calendarApi.listCalendars(client);
 
-      if (globalOpts.json) {
-        formatOutput(calendars, { json: true });
-      } else {
-        formatCalendarList(calendars);
-      }
+      await output(calendars, 'calendarList', globalOpts);
     });
 
   calendar
@@ -198,7 +184,7 @@ export function registerCalendarCommands(program) {
         event.attendees = attendees;
       }
 
-      if (!opts.yes && !globalOpts.json) {
+      if (needsConfirmation(globalOpts, opts)) {
         const attendeeDisplay = Array.isArray(opts.attendees) ? opts.attendees.join(', ') : opts.attendees;
         console.log('\n📅 CREATE EVENT');
         console.log('─'.repeat(40));
@@ -217,12 +203,7 @@ export function registerCalendarCommands(program) {
       }
 
       const result = await calendarApi.createEvent(client, event);
-
-      if (globalOpts.json) {
-        formatOutput(result, { json: true });
-      } else {
-        console.log(`✓ Event created (ID: ${result.id})`);
-      }
+      await output(result, 'generic', globalOpts);
     });
 
   program.addCommand(calendar);
