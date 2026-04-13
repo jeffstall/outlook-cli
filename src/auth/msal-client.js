@@ -5,8 +5,12 @@ const SCOPES = [
   'User.Read',
   'Mail.Read',
   'Mail.ReadWrite',
+  'Mail.Read.Shared',
+  'Mail.ReadWrite.Shared',
+  'Mail.Send.Shared',
   'Calendars.Read',
   'Calendars.ReadWrite',
+  'Calendars.Read.Shared',
   'offline_access',
 ];
 

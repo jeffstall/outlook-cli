@@ -4,6 +4,7 @@ import { createGraphClient } from '../graph/client.js';
 import * as calendarApi from '../graph/calendar.js';
 import { output, resolveFormat } from '../output/render.js';
 import { loadInput, mergeInput, resolveBody } from '../input.js';
+import { resolveAlias } from '../contacts/aliases.js';
 import { createInterface } from 'readline';
 
 function confirm(question) {
@@ -25,9 +26,21 @@ function needsConfirmation(globalOpts, opts) {
 function parseAttendees(value) {
   if (!value) return undefined;
   if (Array.isArray(value)) {
-    return value.map(email => ({ emailAddress: { address: email.trim() }, type: 'required' }));
+    return value.map(email => {
+      const resolved = resolveAlias(email.trim());
+      return { emailAddress: { address: resolved }, type: 'required' };
+    });
   }
-  return value.split(',').map(email => ({ emailAddress: { address: email.trim() }, type: 'required' }));
+  return value.split(',').map(email => {
+    const resolved = resolveAlias(email.trim());
+    return { emailAddress: { address: resolved }, type: 'required' };
+  });
+}
+
+async function buildClient(globalOpts) {
+  const delegateFor = globalOpts.as ? resolveAlias(globalOpts.as) : undefined;
+  const { account, alias } = await resolveAccount(globalOpts.account);
+  return createGraphClient(alias, account, { delegateFor });
 }
 
 export function registerCalendarCommands(program) {
@@ -43,8 +56,7 @@ export function registerCalendarCommands(program) {
       const jsonInput = await loadInput(options.input);
       const opts = mergeInput(jsonInput, { timezone: options.timezone });
 
-      const { account, alias } = await resolveAccount(globalOpts.account);
-      const client = await createGraphClient(alias, account);
+      const client = await buildClient(globalOpts);
       const events = await calendarApi.getTodayEvents(client, { timezone: opts.timezone });
 
       await output(events, 'eventList', globalOpts, 'Today');
@@ -60,8 +72,7 @@ export function registerCalendarCommands(program) {
       const jsonInput = await loadInput(options.input);
       const opts = mergeInput(jsonInput, { timezone: options.timezone });
 
-      const { account, alias } = await resolveAccount(globalOpts.account);
-      const client = await createGraphClient(alias, account);
+      const client = await buildClient(globalOpts);
       const events = await calendarApi.getWeekEvents(client, { timezone: opts.timezone });
 
       await output(events, 'eventList', globalOpts, 'This Week');
@@ -86,8 +97,7 @@ export function registerCalendarCommands(program) {
         process.exit(1);
       }
 
-      const { account, alias } = await resolveAccount(globalOpts.account);
-      const client = await createGraphClient(alias, account);
+      const client = await buildClient(globalOpts);
       const events = await calendarApi.getEventsInRange(client, {
         start: opts.start, end: opts.end, timezone: opts.timezone,
       });
@@ -109,8 +119,7 @@ export function registerCalendarCommands(program) {
         process.exit(1);
       }
 
-      const { account, alias } = await resolveAccount(globalOpts.account);
-      const client = await createGraphClient(alias, account);
+      const client = await buildClient(globalOpts);
       const event = await calendarApi.getEvent(client, id);
 
       await output(event, 'eventDetail', globalOpts);
@@ -122,8 +131,7 @@ export function registerCalendarCommands(program) {
     .option('--input <file>', 'load options from JSON file (use "-" for stdin)')
     .action(async (options) => {
       const globalOpts = program.opts();
-      const { account, alias } = await resolveAccount(globalOpts.account);
-      const client = await createGraphClient(alias, account);
+      const client = await buildClient(globalOpts);
       const calendars = await calendarApi.listCalendars(client);
 
       await output(calendars, 'calendarList', globalOpts);
@@ -162,8 +170,7 @@ export function registerCalendarCommands(program) {
         process.exit(1);
       }
 
-      const { account, alias } = await resolveAccount(globalOpts.account);
-      const client = await createGraphClient(alias, account);
+      const client = await buildClient(globalOpts);
 
       const tz = opts.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
       const event = {

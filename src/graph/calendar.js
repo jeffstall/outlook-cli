@@ -38,7 +38,7 @@ export async function getEventsInRange(client, options) {
   const { start, end, timezone } = options;
   const top = options.top || 50;
 
-  const path = `/me/calendarView?startDateTime=${encodeURIComponent(start)}&endDateTime=${encodeURIComponent(end)}&$top=${top}&$orderby=start/dateTime&$select=id,subject,start,end,location,organizer,attendees,isAllDay,isCancelled,showAs,importance`;
+  const path = `${client.userPath}/calendarView?startDateTime=${encodeURIComponent(start)}&endDateTime=${encodeURIComponent(end)}&$top=${top}&$orderby=start/dateTime&$select=id,subject,start,end,location,organizer,attendees,isAllDay,isCancelled,showAs,importance`;
 
   const headers = {};
   if (timezone) {
@@ -53,14 +53,14 @@ export async function getEventsInRange(client, options) {
  * Get a single event by ID.
  */
 export async function getEvent(client, eventId) {
-  return client.get(`/me/events/${encodeURIComponent(eventId)}`);
+  return client.get(`${client.userPath}/events/${encodeURIComponent(eventId)}`);
 }
 
 /**
  * List all calendars.
  */
 export async function listCalendars(client) {
-  const response = await client.get('/me/calendars?$top=100');
+  const response = await client.get(`${client.userPath}/calendars?$top=100`);
   return response.value || [];
 }
 
@@ -68,5 +68,5 @@ export async function listCalendars(client) {
  * Create a calendar event.
  */
 export async function createEvent(client, event) {
-  return client.post('/me/events', event);
+  return client.post(`${client.userPath}/events`, event);
 }

@@ -8,7 +8,9 @@
  * scopes array instead.
  */
 
-const FORBIDDEN_SCOPES = ['Mail.Send', 'Mail.Send.Shared', 'Mail.ReadWrite.All'];
+// Mail.Send (direct send from own account) remains forbidden.
+// Mail.Send.Shared is allowed — it only permits delegate send-on-behalf-of.
+const FORBIDDEN_SCOPES = ['Mail.Send', 'Mail.ReadWrite.All'];
 
 /**
  * Decode a JWT payload without verifying the signature.

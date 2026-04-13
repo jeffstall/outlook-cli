@@ -50,11 +50,10 @@ describe('Scope Checker', () => {
     expect(result.forbidden).toContain('Mail.Send');
   });
 
-  it('should reject token with Mail.Send.Shared', () => {
+  it('should allow token with Mail.Send.Shared (delegate send)', () => {
     const token = createFakeJwt({ scp: 'Mail.Read Mail.Send.Shared' });
     const result = checkScopes(token);
-    expect(result.valid).toBe(false);
-    expect(result.forbidden).toContain('Mail.Send.Shared');
+    expect(result.valid).toBe(true);
   });
 
   it('should reject token with Mail.ReadWrite.All', () => {
@@ -65,10 +64,10 @@ describe('Scope Checker', () => {
   });
 
   it('should detect multiple forbidden scopes', () => {
-    const token = createFakeJwt({ scp: 'Mail.Send Mail.Send.Shared Mail.ReadWrite.All' });
+    const token = createFakeJwt({ scp: 'Mail.Send Mail.ReadWrite.All' });
     const result = checkScopes(token);
     expect(result.valid).toBe(false);
-    expect(result.forbidden).toHaveLength(3);
+    expect(result.forbidden).toHaveLength(2);
   });
 
   it('should handle empty scp claim', () => {

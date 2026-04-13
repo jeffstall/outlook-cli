@@ -58,15 +58,18 @@ After registration, you'll see the **Overview** page. Copy and save:
    - `User.Read` (usually already added)
    - `Mail.Read`
    - `Mail.ReadWrite`
+   - `Mail.Read.Shared` (for reading delegate mailboxes)
+   - `Mail.ReadWrite.Shared` (for drafts in delegate mailboxes)
+   - `Mail.Send.Shared` (for sending on behalf of a delegate)
    - `Calendars.Read`
    - `Calendars.ReadWrite`
+   - `Calendars.Read.Shared` (for reading delegate calendars)
    - `offline_access`
 6. Click **"Add permissions"**
 
 ### ⚠️ CRITICAL: Do NOT add these permissions:
-- `Mail.Send` — The entire security model depends on this NOT being present
+- `Mail.Send` — The entire security model depends on this NOT being present. `Mail.Send.Shared` (delegate send-on-behalf-of) is safe and separate.
 - `Mail.ReadWrite.All` — Application-level access, not needed
-- `Mail.Send.Shared` — Delegate send, not needed
 - `Calendars.ReadWrite.All` — Application-level access, not needed
 
 ## Step 6: Configure the CLI

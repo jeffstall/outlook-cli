@@ -5,23 +5,39 @@ const GRAPH_BASE = 'https://graph.microsoft.com/v1.0';
 
 /**
  * Create an authenticated Graph API client for an account.
+ * @param {string} accountAlias - account alias
+ * @param {object} accountConfig - account config (clientId, tenantId)
+ * @param {object} [options] - options
+ * @param {string} [options.delegateFor] - email address to access as delegate
  */
-export async function createGraphClient(accountAlias, accountConfig) {
+export async function createGraphClient(accountAlias, accountConfig, options = {}) {
   const msalClient = await createMsalClient(
     accountAlias,
     accountConfig.clientId,
     accountConfig.tenantId
   );
 
-  return new GraphClient(msalClient, accountAlias);
+  return new GraphClient(msalClient, accountAlias, options.delegateFor);
 }
 
 class GraphClient {
-  constructor(msalClient, accountAlias) {
+  constructor(msalClient, accountAlias, delegateFor) {
     this.msalClient = msalClient;
     this.accountAlias = accountAlias;
+    this.delegateFor = delegateFor || null;
     this._cachedToken = null;
     this._tokenExpiry = 0;
+  }
+
+  /**
+   * Get the base user path for Graph API requests.
+   * Returns '/me' for own account, '/users/{email}' for delegate access.
+   */
+  get userPath() {
+    if (this.delegateFor) {
+      return `/users/${encodeURIComponent(this.delegateFor)}`;
+    }
+    return '/me';
   }
 
   /**
