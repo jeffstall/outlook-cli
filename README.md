@@ -1,0 +1,235 @@
+# outlook-cli
+
+Cross-platform CLI for Microsoft Outlook — email, calendar, and contacts via the Microsoft Graph API.
+
+**Key features:**
+- 📧 Read inbox, search, create drafts (never sends email)
+- 📅 View calendar events, create meetings
+- 👥 Search contacts and global address list
+- 🔐 AES-256-GCM encrypted token storage
+- 👤 Multi-account support (personal + work accounts)
+- 🖥️ Works on Mac, Linux, and Windows
+- 📱 Device code flow for headless VMs (no browser needed)
+- 🤖 `--json` output for AI agent consumption (OpenClaw, NanoClaw)
+- 🚫 **Cannot send email** — Mail.Send is permanently excluded
+
+## Quick Start
+
+```bash
+# Install
+npm install -g outlook-cli
+
+# Set up Azure app (one-time) — see docs/AZURE-SETUP.md
+# Then authenticate:
+outlook-cli auth login --client-id YOUR_CLIENT_ID
+
+# On a headless VM:
+outlook-cli auth login --client-id YOUR_CLIENT_ID --device-code
+
+# Use it:
+outlook-cli mail inbox
+outlook-cli mail read MESSAGE_ID
+outlook-cli mail search "from:bob subject:meeting"
+outlook-cli calendar today
+outlook-cli contacts search "Alice"
+```
+
+## Installation
+
+```bash
+npm install -g outlook-cli
+```
+
+Requires Node.js 20+.
+
+## Azure App Registration
+
+You need a free Azure App Registration to authenticate. See the [detailed setup guide](docs/AZURE-SETUP.md) for step-by-step instructions.
+
+**Quick summary:**
+1. Go to [portal.azure.com](https://portal.azure.com) → App registrations → New registration
+2. Platform: "Mobile and desktop applications"
+3. Redirect URI: `http://localhost:53847/callback`
+4. Enable "Allow public client flows"
+5. Add permissions: `User.Read`, `Mail.Read`, `Mail.ReadWrite`, `Calendars.Read`, `Calendars.ReadWrite`, `offline_access`
+6. ⚠️ Do **NOT** add `Mail.Send`
+
+## Usage
+
+### Authentication
+
+```bash
+# Interactive login (opens browser)
+outlook-cli auth login --client-id YOUR_CLIENT_ID
+
+# Device code login (for headless VMs)
+outlook-cli auth login --client-id YOUR_CLIENT_ID --device-code
+
+# Check status
+outlook-cli auth status
+
+# Logout
+outlook-cli auth logout
+```
+
+### Email
+
+```bash
+# List inbox
+outlook-cli mail inbox
+outlook-cli mail inbox --top 10 --unread
+
+# Read a message
+outlook-cli mail read MESSAGE_ID
+outlook-cli mail read MESSAGE_ID --plain
+
+# Search
+outlook-cli mail search "quarterly report"
+
+# List folders
+outlook-cli mail folders
+
+# Create a draft (not sent!)
+outlook-cli mail draft --to "bob@example.com" --subject "Hello" --body "Hi Bob"
+
+# Reply / Reply All
+outlook-cli mail reply MESSAGE_ID --body "Thanks!"
+outlook-cli mail reply MESSAGE_ID --body "Thanks!" --all
+
+# Forward (creates draft)
+outlook-cli mail forward MESSAGE_ID --to "carol@example.com"
+
+# Move message
+outlook-cli mail move MESSAGE_ID --folder Archive
+
+# Flag / Mark read
+outlook-cli mail flag MESSAGE_ID
+outlook-cli mail mark-read MESSAGE_ID
+```
+
+### Calendar
+
+```bash
+# Today's events
+outlook-cli calendar today
+
+# This week
+outlook-cli calendar week
+
+# Date range
+outlook-cli calendar range --start 2026-01-15 --end 2026-01-22
+
+# View event details
+outlook-cli calendar view EVENT_ID
+
+# List calendars
+outlook-cli calendar list-calendars
+
+# Create event
+outlook-cli calendar create \
+  --subject "Team Standup" \
+  --start "2026-01-15T09:00:00" \
+  --end "2026-01-15T09:30:00" \
+  --attendees "alice@example.com,bob@example.com" \
+  --location "Conference Room A"
+```
+
+### Contacts
+
+```bash
+# Search contacts and GAL
+outlook-cli contacts search "Alice Johnson"
+```
+
+## Multi-Account
+
+```bash
+# Add accounts
+outlook-cli account add personal --client-id YOUR_CLIENT_ID
+outlook-cli account add work --client-id YOUR_CLIENT_ID --tenant TENANT_ID
+
+# Authenticate each
+outlook-cli auth login --account personal
+outlook-cli auth login --account work --device-code
+
+# Use with any command
+outlook-cli mail inbox --account work
+outlook-cli calendar today --account personal
+
+# Set default
+outlook-cli account set-default work
+
+# List accounts
+outlook-cli account list
+```
+
+See [Multi-Account Guide](docs/MULTI-ACCOUNT.md) for details.
+
+## Global Options
+
+| Flag | Description |
+|---|---|
+| `--account <alias>` | Use a specific account |
+| `--json` | Output as structured JSON |
+| `--verbose` | Enable verbose logging |
+| `--yes` | Skip confirmation prompts (for scripting) |
+
+## AI Agent Integration
+
+### OpenClaw
+
+Install as a skill:
+```bash
+# Symlink the skill folder
+ln -s /path/to/outlook-cli/skill ~/.openclaw/skills/outlook
+```
+
+See [skill/SKILL.md](skill/SKILL.md) for the full tool definitions.
+
+### NanoClaw
+
+Install in the container and mount `~/.outlook-cli/` for token persistence:
+```bash
+npm install -g outlook-cli
+outlook-cli auth login --device-code --client-id YOUR_CLIENT_ID
+```
+
+See [skill/NANOCLAW.md](skill/NANOCLAW.md) for container setup.
+
+## Security
+
+- **No Mail.Send** — The Azure app registration excludes Mail.Send permission. The code also validates JWT tokens and rejects any containing Mail.Send as defense-in-depth.
+- **Encrypted tokens** — AES-256-GCM with PBKDF2 (310K iterations)
+- **Drafts only** — Email write operations create drafts; sending requires opening Outlook
+- **Confirmation prompts** — Write operations require confirmation (bypass with `--yes`)
+
+See [Security Model](docs/SECURITY.md) for the full threat model and architecture.
+
+## Configuration
+
+### Environment Variables
+
+| Variable | Description | Default |
+|---|---|---|
+| `OUTLOOK_CLI_CLIENT_ID` | Azure app client ID | (none) |
+| `OUTLOOK_CLI_TENANT_ID` | Azure AD tenant ID | `common` |
+| `OUTLOOK_CLI_PASSPHRASE` | Token cache encryption passphrase | Machine-derived |
+| `OUTLOOK_CLI_LOG_LEVEL` | Logging level | `warn` |
+
+### Config File
+
+Optional: `~/.outlook-cli/config.json`
+
+## Development
+
+```bash
+git clone https://github.com/jeffstall/outlook-cli.git
+cd outlook-cli
+npm install
+npm test          # Run tests
+node bin/outlook-cli.js --help
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE)
