@@ -137,3 +137,15 @@ Multiple users can share the same app registration (client ID). Each user authen
 ### "Port 53847 is in use"
 - Another application is using the port
 - Use `--device-code` as an alternative
+
+### Device code shows "undefined" or "(unknown)" instead of a code
+- The App Registration may not be configured correctly
+- Verify **"Allow public client flows"** is set to **Yes** (Step 4, item 7)
+- Verify the **Supported account types** includes your account type
+- For personal Outlook.com accounts, use "Accounts in any organizational directory and personal Microsoft accounts"
+- Re-run with `--verbose` for detailed error output
+
+### "invalid_grant" during device code login
+- If the device code wasn't displayed (showed "undefined"), the code request failed before you could enter it. Fix the App Registration first (see above).
+- If you saw a valid code: the code may have expired (15-minute limit). Try again and enter the code promptly.
+- Verify all API permissions from Step 5 are added

@@ -106,19 +106,56 @@ export async function interactiveLogin(msalClient) {
  */
 export async function deviceCodeLogin(msalClient) {
   const scopes = getScopes();
+  let deviceCodeFailed = false;
 
   const deviceCodeRequest = {
     scopes,
+    cancel: false,
     deviceCodeCallback: (response) => {
+      // If both userCode and message are missing, the device code request
+      // itself failed (e.g., invalid client ID, app not configured for
+      // public client flows). Cancel polling and let the caller handle it.
+      if (!response.userCode && !response.message) {
+        console.error('\n❌ Failed to obtain a device code from Microsoft.');
+        console.error('   This usually means the App Registration is misconfigured.');
+        console.error('   Check the following in Microsoft Entra ID → App registrations:');
+        console.error('   1. The --client-id matches the Application (client) ID');
+        console.error('   2. Authentication → "Allow public client flows" is set to Yes');
+        console.error('   3. Supported account types includes your account type');
+        console.error('   4. API permissions include the required delegated permissions\n');
+        deviceCodeFailed = true;
+        deviceCodeRequest.cancel = true;
+        return;
+      }
+
       console.log('\n' + '─'.repeat(50));
       console.log('📱 Device Code Authentication');
       console.log('─'.repeat(50));
-      console.log(response.message);
+
+      if (response.message) {
+        console.log(response.message);
+      } else {
+        // Fallback: build message from individual properties
+        const uri = response.verificationUri || 'https://microsoft.com/devicelogin';
+        console.log(`To sign in, open a browser and go to: ${uri}`);
+        console.log(`Enter the code: ${response.userCode}`);
+      }
+
       console.log('─'.repeat(50) + '\n');
     },
   };
 
-  return msalClient.acquireTokenByDeviceCode(deviceCodeRequest);
+  try {
+    return await msalClient.acquireTokenByDeviceCode(deviceCodeRequest);
+  } catch (err) {
+    if (deviceCodeFailed) {
+      throw new Error(
+        'Device code request failed — no code was returned by Microsoft. ' +
+        'Verify your App Registration configuration (see docs/AZURE-SETUP.md).'
+      );
+    }
+    throw err;
+  }
 }
 
 /**

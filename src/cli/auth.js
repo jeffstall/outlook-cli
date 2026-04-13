@@ -4,6 +4,7 @@ import { createMsalClient } from '../auth/msal-client.js';
 import { interactiveLogin, deviceCodeLogin } from '../auth/auth-flows.js';
 import { validateTokenScopes } from '../security/token-validator.js';
 import { formatOutput } from '../output/formatter.js';
+import { output } from '../output/render.js';
 
 export function registerAuthCommands(program) {
   const auth = new Command('auth').description('Authentication management');
@@ -56,9 +57,24 @@ export function registerAuthCommands(program) {
           console.log(`✓ Logged in as ${result.account?.username || 'unknown'} (account: ${accountAlias})`);
         }
       } catch (err) {
-        console.error(`Login failed: ${err.message}`);
+        const msg = err.message || String(err);
+        if (msg.includes('invalid_grant')) {
+          console.error('Login failed: The device code expired or was already used.');
+          console.error('Please try again — you have ~15 minutes to enter the code after it appears.');
+        } else if (msg.includes('authorization_pending')) {
+          console.error('Login timed out waiting for you to enter the code.');
+        } else if (msg.includes('AADSTS700016') || msg.includes('not found in the directory')) {
+          console.error('Login failed: The client ID was not found in Microsoft Entra ID.');
+          console.error('Verify your --client-id matches the Application (client) ID in your App Registration.');
+        } else if (msg.includes('AADSTS65001') || msg.includes('consent')) {
+          console.error('Login failed: Admin consent may be required for the requested permissions.');
+        } else {
+          console.error(`Login failed: ${msg}`);
+        }
         if (globalOpts.verbose) console.error(err);
-        process.exit(1);
+        // Use exitCode instead of process.exit() to let pending async handles
+        // (e.g., MSAL HTTP requests) close cleanly before the process exits.
+        process.exitCode = 1;
       }
     });
 
