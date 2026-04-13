@@ -104,25 +104,79 @@ export async function interactiveLogin(msalClient) {
  * Device code login — for headless environments (VMs without browser).
  * User goes to https://microsoft.com/devicelogin on any device and enters the code.
  */
-export async function deviceCodeLogin(msalClient) {
+export async function deviceCodeLogin(msalClient, options = {}) {
   const scopes = getScopes();
+
+  // Pre-flight: test the device code endpoint directly to get actionable
+  // error messages if the App Registration is misconfigured. MSAL swallows
+  // the server error and calls the callback with undefined values instead.
+  const clientId = msalClient.config.auth.clientId;
+  const authority = msalClient.config.auth.authority
+    || 'https://login.microsoftonline.com/common';
+  const deviceCodeEndpoint = `${authority.replace(/\/$/, '')}/oauth2/v2.0/devicecode`;
+
+  const preflightBody = new URLSearchParams({
+    client_id: clientId,
+    scope: scopes.join(' '),
+  }).toString();
+
+  try {
+    const preflightRes = await fetch(deviceCodeEndpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: preflightBody,
+    });
+
+    if (!preflightRes.ok) {
+      const errBody = await preflightRes.json().catch(() => ({}));
+      const desc = errBody.error_description || errBody.error || `HTTP ${preflightRes.status}`;
+      const firstLine = desc.split(/\r?\n/)[0];
+      console.error(`\n❌ Microsoft rejected the device code request:`);
+      console.error(`   ${firstLine}`);
+
+      // Provide targeted fix guidance based on the specific error
+      if (desc.includes('AADSTS700016') || desc.includes('not found in the directory')) {
+        console.error('\n   Fix: The Application (client) ID was not found.');
+        console.error('   Verify --client-id matches the value on your App Registration overview page.');
+      } else if (desc.includes('AADSTS700038') || desc.includes('not a valid application')) {
+        console.error('\n   Fix: The client ID is not a valid application identifier.');
+        console.error('   Copy the exact Application (client) ID from App registrations → Overview.');
+      } else if (desc.includes('AADSTS7000218') || (errBody.error === 'unauthorized_client' && !desc.includes('AADSTS700038'))) {
+        console.error('\n   Fix: In Microsoft Entra ID → App registrations → Authentication:');
+        console.error('   Set "Allow public client flows" to Yes, then click Save.');
+      } else if (errBody.error === 'invalid_client') {
+        console.error('\n   Fix: Verify the --client-id matches the Application (client) ID');
+        console.error('   in your App Registration overview page.');
+      } else if (errBody.error === 'invalid_scope') {
+        console.error('\n   Fix: Add the required API permissions (Mail.Read, Mail.ReadWrite,');
+        console.error('   Calendars.Read, Calendars.ReadWrite, User.Read) under API permissions.');
+      }
+      if (options.verbose) {
+        console.error('\n   Full error response:', JSON.stringify(errBody, null, 2));
+      }
+      console.error('');
+      throw new Error(`Device code request failed: ${errBody.error || 'unknown'} — ${firstLine}`);
+    }
+  } catch (err) {
+    if (err.message.startsWith('Device code request failed:')) {
+      throw err;
+    }
+    // Network error — let MSAL try anyway
+    if (options.verbose) {
+      console.error('Pre-flight check failed (non-fatal):', err.message);
+    }
+  }
+
+  // Proceed with MSAL device code flow
   let deviceCodeFailed = false;
 
   const deviceCodeRequest = {
     scopes,
     cancel: false,
     deviceCodeCallback: (response) => {
-      // If both userCode and message are missing, the device code request
-      // itself failed (e.g., invalid client ID, app not configured for
-      // public client flows). Cancel polling and let the caller handle it.
       if (!response.userCode && !response.message) {
         console.error('\n❌ Failed to obtain a device code from Microsoft.');
-        console.error('   This usually means the App Registration is misconfigured.');
-        console.error('   Check the following in Microsoft Entra ID → App registrations:');
-        console.error('   1. The --client-id matches the Application (client) ID');
-        console.error('   2. Authentication → "Allow public client flows" is set to Yes');
-        console.error('   3. Supported account types includes your account type');
-        console.error('   4. API permissions include the required delegated permissions\n');
+        console.error('   Run with --verbose for details.\n');
         deviceCodeFailed = true;
         deviceCodeRequest.cancel = true;
         return;
@@ -135,7 +189,6 @@ export async function deviceCodeLogin(msalClient) {
       if (response.message) {
         console.log(response.message);
       } else {
-        // Fallback: build message from individual properties
         const uri = response.verificationUri || 'https://microsoft.com/devicelogin';
         console.log(`To sign in, open a browser and go to: ${uri}`);
         console.log(`Enter the code: ${response.userCode}`);

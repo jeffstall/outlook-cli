@@ -36,7 +36,7 @@ export function registerAuthCommands(program) {
 
         let result;
         if (options.deviceCode) {
-          result = await deviceCodeLogin(msalClient);
+          result = await deviceCodeLogin(msalClient, { verbose: globalOpts.verbose });
         } else {
           result = await interactiveLogin(msalClient);
         }
