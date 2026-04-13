@@ -1,0 +1,26 @@
+import { Command } from 'commander';
+import { registerAuthCommands } from './auth.js';
+import { registerAccountCommands } from './account.js';
+import { registerMailCommands } from './mail.js';
+import { registerCalendarCommands } from './calendar.js';
+import { registerContactsCommands } from './contacts.js';
+
+export function createProgram() {
+  const program = new Command();
+
+  program
+    .name('outlook-cli')
+    .description('Cross-platform CLI for Microsoft Outlook via Graph API')
+    .version('1.0.0')
+    .option('--account <alias>', 'use specific account (default: default account)')
+    .option('--json', 'output as JSON')
+    .option('--verbose', 'verbose logging');
+
+  registerAuthCommands(program);
+  registerAccountCommands(program);
+  registerMailCommands(program);
+  registerCalendarCommands(program);
+  registerContactsCommands(program);
+
+  return program;
+}

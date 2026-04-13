@@ -1,0 +1,9 @@
+node_modules/
+.env
+*.enc
+dist/
+coverage/
+.outlook-cli/
+*.log
+.DS_Store
+Thumbs.db
