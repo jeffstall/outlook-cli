@@ -9,6 +9,8 @@
  */
 
 import { createProgram } from '../src/node/cli/index.js';
+import { stampVersion } from '../src/node/version.js';
 
+stampVersion();
 const program = createProgram();
 program.parse(process.argv);

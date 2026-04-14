@@ -7,6 +7,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>outlook-cli</AssemblyName>
     <RootNamespace>OutlookCli</RootNamespace>
+    <Version>2.0.0</Version>
     <Description>Cross-platform CLI for Microsoft Outlook via Graph API (C# implementation)</Description>
 
     <!-- NativeAOT configuration -->
@@ -22,6 +23,10 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Identity.Client" Version="4.67.*" />
     <PackageReference Include="System.CommandLine" Version="2.0.0-beta4.22272.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\shared\version.json" LogicalName="version.json" />
   </ItemGroup>
 
 </Project>

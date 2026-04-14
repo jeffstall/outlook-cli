@@ -1,23 +1,19 @@
 /**
  * Defense-in-depth token scope validator.
  *
- * PURPOSE: Even though we never request Mail.Send in our scope list (msal-client.js),
- * this module validates every token before use to ensure it doesn't contain dangerous
- * scopes. This catches scenarios where:
- *   - The App Registration was misconfigured with admin-granted Mail.Send
+ * PURPOSE: Validates every token before use to ensure it doesn't contain
+ * dangerous application-level scopes. This catches scenarios where:
+ *   - The App Registration was misconfigured with admin-granted Mail.ReadWrite.All
  *   - A token was somehow obtained through a different flow
  *   - The MSAL library behavior changes in a future version
  *
  * SCOPE SECURITY MODEL:
  *   FORBIDDEN:
- *     Mail.Send         → Direct send from own account. NEVER allowed.
  *     Mail.ReadWrite.All → Application-level access to ALL mailboxes. NEVER allowed.
  *
- *   ALLOWED (despite sounding dangerous):
- *     Mail.Send.Shared  → Send on behalf of delegate. This is a SEPARATE permission
- *                         from Mail.Send. It only works when the mailbox owner has
- *                         explicitly granted you delegate access in Outlook. Having
- *                         Mail.Send.Shared does NOT let you send as yourself.
+ *   ALLOWED:
+ *     Mail.Send         → Direct send from own account. Allowed (with confirmation prompt).
+ *     Mail.Send.Shared  → Send on behalf of delegate. Allowed.
  *
  * TOKEN FORMATS:
  *   Work/school accounts → JWT (3-part base64 token with decodable scp claim)
@@ -25,9 +21,9 @@
  *   For opaque tokens, we validate via the MSAL result's scopes array instead.
  */
 
-// Mail.Send (direct send from own account) remains forbidden.
-// Mail.Send.Shared is allowed — it only permits delegate send-on-behalf-of.
-const DEFAULT_FORBIDDEN_SCOPES = ['Mail.Send', 'Mail.ReadWrite.All'];
+// Mail.ReadWrite.All (application-level access to ALL mailboxes) remains forbidden.
+// Mail.Send and Mail.Send.Shared are both allowed.
+const DEFAULT_FORBIDDEN_SCOPES = ['Mail.ReadWrite.All'];
 
 /**
  * Decode a JWT payload without verifying the signature.
@@ -119,8 +115,7 @@ export function validateTokenScopes(tokenOrResult, forbiddenList) {
     if (forbidden.length > 0) {
       throw new Error(
         `SECURITY: Token contains forbidden scope(s): ${forbidden.join(', ')}. ` +
-        'This application must not have Mail.Send permission. ' +
-        'Please re-register the Azure app without Mail.Send.'
+        'Please re-register the Azure app without these scopes.'
       );
     }
     // Belt-and-suspenders: also decode and check the JWT if possible
@@ -129,8 +124,7 @@ export function validateTokenScopes(tokenOrResult, forbiddenList) {
       if (!jwtResult.valid) {
         throw new Error(
           `SECURITY: Token contains forbidden scope(s): ${jwtResult.forbidden.join(', ')}. ` +
-          'This application must not have Mail.Send permission. ' +
-          'Please re-register the Azure app without Mail.Send.'
+          'Please re-register the Azure app without these scopes.'
         );
       }
     }
@@ -142,8 +136,7 @@ export function validateTokenScopes(tokenOrResult, forbiddenList) {
   if (!result.valid) {
     throw new Error(
       `SECURITY: Token contains forbidden scope(s): ${result.forbidden.join(', ')}. ` +
-      'This application must not have Mail.Send permission. ' +
-      'Please re-register the Azure app without Mail.Send.'
+      'Please re-register the Azure app without these scopes.'
     );
   }
   return result;

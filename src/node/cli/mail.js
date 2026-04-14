@@ -451,12 +451,12 @@ export function registerMailCommands(program) {
     });
 
   // ── Send command ────────────────────────────────────
-  // Separated from draft commands because it requires Mail.Send scope and
-  // is the only irreversible operation in the CLI.
+  // Sends an existing draft. This is irreversible — confirmation is always shown
+  // unless --yes is passed.
 
   mail
     .command('send [messageId]')
-    .description('Send an existing draft (requires Mail.Send.Shared for delegate)')
+    .description('Send an existing draft')
     .option('--input <file>', 'load options from JSON file (use "-" for stdin)')
     .option('--yes', 'skip confirmation')
     .action(async (messageId, options) => {
@@ -470,25 +470,14 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      // SAFETY GATE: Sending is ONLY allowed when acting as delegate (--as flag).
-      // This is an intentional design decision — direct sending from the user's own
-      // mailbox is disabled to prevent accidental sends from automation scripts.
-      // The user must explicitly specify who they're sending on behalf of.
-      if (!globalOpts.as) {
-        console.error('Error: mail send is only available with --as <email> (delegate send-on-behalf-of).');
-        console.error('Direct sending from your own account is intentionally disabled for safety.');
-        console.error('To send as a delegate: outlook-cli --as fred@example.com mail send <draft-id>');
-        process.exit(1);
-      }
-
       const client = await buildClient(globalOpts);
 
       if (needsConfirmation(globalOpts, opts)) {
         const msg = await mailApi.getMessage(client, id, {});
         const to = msg.toRecipients?.map(r => r.emailAddress?.address).join(', ') || '(none)';
-        console.log('\n📤 SEND DRAFT (on behalf of)');
+        console.log('\n📤 SEND DRAFT');
         console.log('─'.repeat(40));
-        console.log(`On behalf of: ${globalOpts.as}`);
+        if (globalOpts.as) console.log(`On behalf of: ${globalOpts.as}`);
         console.log(`To:           ${to}`);
         console.log(`Subject:      ${msg.subject}`);
         console.log('─'.repeat(40));

@@ -11,12 +11,17 @@
  *   4. Environment variables (OUTLOOK_CLI_*)
  */
 import { Command } from 'commander';
+import { createRequire } from 'module';
 import { registerAuthCommands } from './auth.js';
 import { registerAccountCommands } from './account.js';
 import { registerMailCommands } from './mail.js';
 import { registerCalendarCommands } from './calendar.js';
 import { registerContactsCommands } from './contacts.js';
 import { registerWatchCommands } from './watch.js';
+import { stampVersion } from '../version.js';
+
+const require = createRequire(import.meta.url);
+const versionInfo = require('../../shared/version.json');
 
 export function createProgram() {
   const program = new Command();
@@ -24,9 +29,9 @@ export function createProgram() {
   program
     .name('outlook-cli')
     .description('Cross-platform CLI for Microsoft Outlook via Graph API')
-    .version('1.0.0')
+    .version(`${versionInfo.version} (node)`)
     // --account selects which authenticated account to use (each has its own token cache)
-    .option('--account <alias>', 'use specific account (default: default account)')
+    .option('-a, --account <alias>', 'use specific account (default: default account)')
     // --as enables delegate access: Graph API calls target /users/{email} instead of /me
     .option('--as <email>', 'access another user\'s mailbox as delegate')
     .option('--format <type>', 'output format: text, json, markdown, html (default: text)')
