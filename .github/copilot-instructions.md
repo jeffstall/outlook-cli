@@ -78,7 +78,7 @@ The encryption uses PBKDF2-SHA512 with 310,000 iterations. A cache encrypted by 
 
 ### Security — CRITICAL
 
-- **`Mail.Send` and `Mail.ReadWrite.All` are FORBIDDEN scopes** by default. The permission system (configurable via accounts.json) controls which accounts can use `Mail.Send`. `Mail.Send.Shared` (delegate send-on-behalf-of) is a separate, allowed permission.
+- **`Mail.ReadWrite.All` is a FORBIDDEN scope** — application-level access to all mailboxes is never allowed. `Mail.Send` and `Mail.Send.Shared` are both allowed. The permissions system (configurable via accounts.json) can restrict per-account.
 - `validateTokenScopes()` in `src/node/security/token-validator.js` runs on **every token acquisition** as defense-in-depth. It checks both the MSAL result's scopes array and the decoded JWT `scp` claim.
 - Personal Microsoft accounts return opaque (non-JWT) tokens. Token validators must handle this gracefully (return valid, validate via MSAL scopes array instead).
 

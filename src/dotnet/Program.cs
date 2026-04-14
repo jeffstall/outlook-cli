@@ -32,8 +32,11 @@ using OutlookCli.Graph;
 using OutlookCli.Output;
 using OutlookCli.Security;
 
+// ── Version stamp (staleness detection) ────────────────
+VersionInfo.StampVersion();
+
 // ── Global options ──────────────────────────────────────
-var accountOption = new Option<string?>("--account", "Use specific account (default: default account)");
+var accountOption = new Option<string?>(new[] { "--account", "-a" }, "Use specific account (default: default account)");
 var asOption = new Option<string?>("--as", "Access another user's mailbox as delegate");
 var formatOption = new Option<string?>("--format", "Output format: text, json, markdown, html (default: text)");
 var jsonOption = new Option<bool>("--json", "Shorthand for --format json");
@@ -895,7 +898,7 @@ mailCommand.AddCommand(markReadCommand);
 
 // mail send
 var sendMsgIdArg = new Argument<string?>("messageId", () => null!, "Draft message ID to send");
-var sendCommand = new Command("send", "Send an existing draft (requires Mail.Send.Shared for delegate)");
+var sendCommand = new Command("send", "Send an existing draft");
 var sendYesOption = new Option<bool>("--yes", "Skip confirmation");
 sendCommand.AddArgument(sendMsgIdArg);
 sendCommand.AddOption(sendYesOption);
@@ -912,16 +915,6 @@ sendCommand.SetHandler(async (context) =>
     if (string.IsNullOrEmpty(msgId))
     {
         Console.Error.WriteLine("Error: messageId is required");
-        context.ExitCode = 1;
-        return;
-    }
-
-    // Sending is only allowed when acting as delegate (--as flag)
-    if (string.IsNullOrEmpty(asEmail))
-    {
-        Console.Error.WriteLine("Error: mail send is only available with --as <email> (delegate send-on-behalf-of).");
-        Console.Error.WriteLine("Direct sending from your own account is intentionally disabled for safety.");
-        Console.Error.WriteLine("To send as a delegate: outlook-cli --as fred@example.com mail send <draft-id>");
         context.ExitCode = 1;
         return;
     }

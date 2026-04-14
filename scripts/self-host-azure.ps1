@@ -24,15 +24,12 @@
     # Creates with a custom app name
 
 .EXAMPLE
-    .\self-host-azure.ps1 -IncludeSend -IncludeShared
-    # Also adds Mail.Send and shared/delegate mailbox permissions
+    .\self-host-azure.ps1 -IncludeShared
+    # Also adds shared/delegate mailbox permissions
 #>
 
 param(
     [string]$AppName = "outlook-cli",
-
-    # Add Mail.Send permission (allows sending email from own account)
-    [switch]$IncludeSend,
 
     # Add shared/delegate mailbox permissions (read/write/send on behalf of others)
     [switch]$IncludeShared
@@ -81,6 +78,7 @@ $permissions = @(
     @{ Id = "e1fe6dd8-ba31-4d61-89e7-88639da4683d"; Type = "Scope" }  # User.Read          — Read signed-in user's profile (name, email, photo)
     @{ Id = "570282fd-fa5c-430d-a7fd-fc8dc98a9dca"; Type = "Scope" }  # Mail.Read          — Read the user's email messages
     @{ Id = "024d486e-b451-40bb-833d-3e66d98c5c73"; Type = "Scope" }  # Mail.ReadWrite     — Create drafts, move/flag/delete messages
+    @{ Id = "e383f46e-2787-4529-855e-0681a7b0274b"; Type = "Scope" }  # Mail.Send          — Send email as the signed-in user
     @{ Id = "465a38f9-76ea-45b9-9f34-9e8b0d4b0b42"; Type = "Scope" }  # Calendars.Read     — Read the user's calendar events
     @{ Id = "1ec239c2-d7c9-4623-a91a-a9775856bb36"; Type = "Scope" }  # Calendars.ReadWrite— Create, update, and delete calendar events
     @{ Id = "7ab1d382-f21e-4acd-a863-ba3e13f7da61"; Type = "Scope" }  # offline_access     — Maintain access (refresh tokens so user stays logged in)
@@ -91,23 +89,11 @@ if ($IncludeShared) {
     $permissions += @(
         # These let the user access OTHER people's mailboxes/calendars IF those
         # people have explicitly granted delegate access via Outlook settings.
-        @{ Id = "e383f46e-2787-4529-855e-0681a7b0274b"; Type = "Scope" }  # Mail.Read.Shared      — Read another user's mailbox
+        @{ Id = "7b9103a5-4610-446b-9670-80643382c1fa"; Type = "Scope" }  # Mail.Read.Shared      — Read another user's mailbox
         @{ Id = "5df07973-7d5d-46ed-9847-1271055cbd51"; Type = "Scope" }  # Mail.ReadWrite.Shared  — Create drafts in another user's mailbox
         @{ Id = "a367ab51-6b49-43bf-a36a-db3e02c856b0"; Type = "Scope" }  # Mail.Send.Shared      — Send on behalf of another user (shows "sent by X on behalf of Y")
         @{ Id = "2b9c4f44-29d4-4c3f-b7a1-ce59344cebec"; Type = "Scope" }  # Calendars.Read.Shared — Read another user's calendar
     )
-}
-
-# ── Direct send permission (optional) ────────────────────────────────────────
-if ($IncludeSend) {
-    $permissions += @(
-        @{ Id = "e383f46e-2787-4529-855e-0681a7b0274b"; Type = "Scope" }  # Mail.Send             — Send email as the signed-in user (use with caution)
-    )
-    Write-Host ""
-    Write-Host "  ⚠ Including Mail.Send permission." -ForegroundColor Yellow
-    Write-Host "    Configure send_to whitelists in accounts.json to restrict" -ForegroundColor Yellow
-    Write-Host "    which recipients each account can send to." -ForegroundColor Yellow
-    Write-Host ""
 }
 
 # ── NEVER include these (dangerous application-level permissions) ────────────
@@ -176,14 +162,12 @@ Write-Host "    ✓ Mail.ReadWrite       — Create drafts, organize email" -For
 Write-Host "    ✓ Calendars.Read       — Read calendar" -ForegroundColor White
 Write-Host "    ✓ Calendars.ReadWrite  — Create/edit calendar events" -ForegroundColor White
 Write-Host "    ✓ offline_access       — Stay logged in" -ForegroundColor White
+Write-Host "    ✓ Mail.Send            — Send email directly" -ForegroundColor White
 if ($IncludeShared) {
     Write-Host "    ✓ Mail.Read.Shared     — Read delegate mailboxes" -ForegroundColor White
     Write-Host "    ✓ Mail.ReadWrite.Shared— Drafts in delegate mailboxes" -ForegroundColor White
     Write-Host "    ✓ Mail.Send.Shared     — Send on behalf of delegates" -ForegroundColor White
     Write-Host "    ✓ Calendars.Read.Shared— Read delegate calendars" -ForegroundColor White
-}
-if ($IncludeSend) {
-    Write-Host "    ✓ Mail.Send            — Send email directly" -ForegroundColor Yellow
 }
 Write-Host ""
 Write-Host "  Next step — set up your account:" -ForegroundColor Cyan

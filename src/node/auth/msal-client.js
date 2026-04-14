@@ -13,20 +13,19 @@
  *   - No client secret means the App Registration is safe to share across users.
  *
  * Scope design decisions:
- *   - Mail.Send is intentionally NEVER requested (hard security boundary)
- *   - Mail.Send.Shared IS requested — it's a completely separate permission that only
- *     allows sending on behalf of users who've explicitly granted delegate access
+ *   - Mail.Send is requested for direct sending from own account
+ *   - Mail.Send.Shared is also requested for delegate send-on-behalf-of
  *   - offline_access gives us refresh tokens for long-lived sessions
  *   - *.Shared scopes enable delegate access (--as flag)
+ *
+ * SAFETY: The send command still prompts for confirmation before sending.
+ * The permissions system (permissions.js) can restrict Mail.Send per-account.
  */
 import * as msal from '@azure/msal-node';
 import { createCachePlugin } from './token-cache.js';
 
 /**
  * Scopes requested during authentication.
- *
- * CRITICAL: Mail.Send must NEVER appear here. The token-validator.js module
- * provides defense-in-depth by rejecting tokens that contain Mail.Send.
  *
  * Scopes are requested at login time and cannot be changed without re-authenticating.
  * If you add scopes here, users must `auth logout` then `auth login` again.
@@ -35,9 +34,10 @@ const SCOPES = [
   'User.Read',           // Read user profile (needed for auth status display)
   'Mail.Read',           // Read own mail
   'Mail.ReadWrite',      // Create drafts, move, flag, mark-read in own mailbox
+  'Mail.Send',           // Send mail from own account
   'Mail.Read.Shared',    // Read delegate mailboxes (--as flag)
   'Mail.ReadWrite.Shared', // Create drafts in delegate mailboxes
-  'Mail.Send.Shared',    // Send on behalf of delegate (NOT the same as Mail.Send)
+  'Mail.Send.Shared',    // Send on behalf of delegate
   'Calendars.Read',      // Read own calendar
   'Calendars.ReadWrite', // Create events in own calendar
   'Calendars.Read.Shared', // Read delegate calendars

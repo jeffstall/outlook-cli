@@ -1,15 +1,17 @@
 /**
  * Tests for src/node/security/token-validator.js — Defense-in-Depth Token Scope Validator
  *
- * This module prevents the application from ever using a token with Mail.Send
- * permission, even if the Azure App Registration is misconfigured. It acts as
- * a last line of defense before any Graph API call.
+ * This module validates every token before use to ensure it doesn't contain
+ * dangerous application-level scopes (Mail.ReadWrite.All).
+ *
+ * Mail.Send is ALLOWED — users can send mail from their own account.
+ * Mail.Send.Shared is also allowed for delegate send-on-behalf-of.
  *
  * These tests verify:
  * - JWT payload decoding (3-part base64url format)
  * - Graceful handling of opaque (non-JWT) tokens from personal Microsoft accounts
- * - Forbidden scope detection (Mail.Send, Mail.ReadWrite.All)
- * - Allowed scopes that sound dangerous but are safe (Mail.Send.Shared)
+ * - Forbidden scope detection (Mail.ReadWrite.All)
+ * - Allowed scopes (Mail.Send, Mail.Send.Shared)
  * - MSAL result validation (both scopes array and embedded JWT)
  * - Custom forbidden scope lists
  * - Edge cases: missing scp claim, empty scp, non-string input
@@ -66,11 +68,10 @@ describe('Scope Checker', () => {
     expect(result.scopes).toContain('Mail.Read');
   });
 
-  it('should reject token with Mail.Send', () => {
+  it('should allow token with Mail.Send (direct send)', () => {
     const token = createFakeJwt({ scp: 'Mail.Read Mail.Send User.Read' });
     const result = checkScopes(token);
-    expect(result.valid).toBe(false);
-    expect(result.forbidden).toContain('Mail.Send');
+    expect(result.valid).toBe(true);
   });
 
   it('should allow token with Mail.Send.Shared (delegate send)', () => {
@@ -87,8 +88,8 @@ describe('Scope Checker', () => {
   });
 
   it('should detect multiple forbidden scopes', () => {
-    const token = createFakeJwt({ scp: 'Mail.Send Mail.ReadWrite.All' });
-    const result = checkScopes(token);
+    const token = createFakeJwt({ scp: 'Mail.ReadWrite.All Files.ReadWrite.All' });
+    const result = checkScopes(token, ['Mail.ReadWrite.All', 'Files.ReadWrite.All']);
     expect(result.valid).toBe(false);
     expect(result.forbidden).toHaveLength(2);
   });
@@ -118,10 +119,9 @@ describe('validateTokenScopes', () => {
     expect(() => validateTokenScopes(token)).not.toThrow();
   });
 
-  it('should throw for JWT tokens with Mail.Send', () => {
+  it('should not throw for JWT tokens with Mail.Send (now allowed)', () => {
     const token = createFakeJwt({ scp: 'Mail.Read Mail.Send' });
-    expect(() => validateTokenScopes(token)).toThrow('SECURITY');
-    expect(() => validateTokenScopes(token)).toThrow('Mail.Send');
+    expect(() => validateTokenScopes(token)).not.toThrow();
   });
 
   it('should not throw for opaque (non-JWT) tokens', () => {
@@ -133,23 +133,21 @@ describe('validateTokenScopes', () => {
     expect(() => validateTokenScopes(result)).not.toThrow();
   });
 
-  it('should throw for MSAL result objects with Mail.Send', () => {
+  it('should not throw for MSAL result objects with Mail.Send (now allowed)', () => {
     const result = { scopes: ['Mail.Read', 'Mail.Send'], accessToken: 'opaque-token' };
-    expect(() => validateTokenScopes(result)).toThrow('SECURITY');
-    expect(() => validateTokenScopes(result)).toThrow('Mail.Send');
+    expect(() => validateTokenScopes(result)).not.toThrow();
   });
 
   it('should check both scopes array and JWT in MSAL result', () => {
-    const token = createFakeJwt({ scp: 'Mail.Read Mail.Send' });
+    const token = createFakeJwt({ scp: 'Mail.Read Mail.ReadWrite.All' });
     const result = { scopes: ['Mail.Read'], accessToken: token };
     expect(() => validateTokenScopes(result)).toThrow('SECURITY');
   });
 
-  // Verify Mail.Send in scp claim is rejected by default (core security invariant)
-  it('should reject JWT token with Mail.Send in scp claim via validateTokenScopes', () => {
+  // Verify Mail.Send is now allowed (no longer a security invariant)
+  it('should allow JWT token with Mail.Send in scp claim via validateTokenScopes', () => {
     const token = createFakeJwt({ scp: 'Mail.Read Mail.Send User.Read' });
-    expect(() => validateTokenScopes(token)).toThrow('SECURITY');
-    expect(() => validateTokenScopes(token)).toThrow('Mail.Send');
+    expect(() => validateTokenScopes(token)).not.toThrow();
   });
 
   // Verify custom forbidden list overrides the defaults
@@ -179,10 +177,10 @@ describe('validateTokenScopes', () => {
 
   // Verify case-insensitive scope matching (Microsoft may return mixed case)
   it('should detect forbidden scopes case-insensitively', () => {
-    const token = createFakeJwt({ scp: 'mail.send Mail.Read' });
+    const token = createFakeJwt({ scp: 'mail.readwrite.all Mail.Read' });
     const result = checkScopes(token);
     expect(result.valid).toBe(false);
-    expect(result.forbidden).toContain('mail.send');
+    expect(result.forbidden).toContain('mail.readwrite.all');
   });
 
   // MSAL result with no accessToken — only scopes array is checked
@@ -191,10 +189,10 @@ describe('validateTokenScopes', () => {
     expect(() => validateTokenScopes(result)).not.toThrow();
   });
 
-  // MSAL result with Mail.Send in scopes array but not in JWT
-  it('should reject MSAL result when scopes array contains Mail.Send even if JWT is clean', () => {
+  // MSAL result with Mail.Send in scopes array — now allowed
+  it('should allow MSAL result when scopes array contains Mail.Send', () => {
     const cleanToken = createFakeJwt({ scp: 'Mail.Read' });
     const result = { scopes: ['Mail.Read', 'Mail.Send'], accessToken: cleanToken };
-    expect(() => validateTokenScopes(result)).toThrow('SECURITY');
+    expect(() => validateTokenScopes(result)).not.toThrow();
   });
 });

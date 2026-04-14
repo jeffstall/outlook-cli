@@ -265,7 +265,8 @@ describe('getForbiddenScopes / getAllowedScopes', () => {
 describe('token-validator backward compatibility', () => {
   it('should work without resolvedPermissions (default forbidden list)', () => {
     const token = createFakeJwt({ scp: 'Mail.Read Mail.Send' });
-    expect(() => validateTokenScopes(token)).toThrow('SECURITY');
+    // Mail.Send is now allowed by default — only Mail.ReadWrite.All is forbidden
+    expect(() => validateTokenScopes(token)).not.toThrow();
   });
 
   it('should work with custom forbidden list', () => {
