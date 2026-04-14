@@ -34,6 +34,8 @@ using System.Text.Json.Serialization;
 
 namespace OutlookCli.Accounts;
 
+// Note: OutlookCliJsonContext is in the OutlookCli namespace (same assembly)
+
 /// <summary>
 /// Represents a single account configuration entry in accounts.json.
 /// </summary>
@@ -80,12 +82,6 @@ public class AccountManager
 
     private AccountsData _data;
 
-    private static readonly JsonSerializerOptions _jsonOptions = new()
-    {
-        WriteIndented = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-    };
-
     /// <summary>Path to the configuration directory (~/.outlook-cli/).</summary>
     public string ConfigDir => _configDir;
 
@@ -112,7 +108,7 @@ public class AccountManager
         try
         {
             var json = File.ReadAllText(_accountsFile);
-            return JsonSerializer.Deserialize<AccountsData>(json) ?? new AccountsData();
+            return JsonSerializer.Deserialize(json, OutlookCliJsonContext.Default.AccountsData) ?? new AccountsData();
         }
         catch
         {
@@ -123,7 +119,7 @@ public class AccountManager
     private void Save()
     {
         EnsureConfigDir();
-        var json = JsonSerializer.Serialize(_data, _jsonOptions);
+        var json = JsonSerializer.Serialize(_data, OutlookCliJsonContext.Default.AccountsData);
         File.WriteAllText(_accountsFile, json);
     }
 

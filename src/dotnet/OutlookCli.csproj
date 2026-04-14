@@ -8,10 +8,19 @@
     <AssemblyName>outlook-cli</AssemblyName>
     <RootNamespace>OutlookCli</RootNamespace>
     <Description>Cross-platform CLI for Microsoft Outlook via Graph API (C# implementation)</Description>
+
+    <!-- NativeAOT configuration -->
+    <PublishAot>true</PublishAot>
+    <TrimMode>link</TrimMode>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+
+    <!-- Suppress known trimming warnings from MSAL internals -->
+    <SuppressTrimAnalysisWarnings>false</SuppressTrimAnalysisWarnings>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Identity.Client" Version="4.*" />
+    <PackageReference Include="Microsoft.Identity.Client" Version="4.67.*" />
     <PackageReference Include="System.CommandLine" Version="2.0.0-beta4.22272.1" />
   </ItemGroup>
 

@@ -21,7 +21,10 @@
 
 using System.CommandLine;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.Identity.Client;
+using OutlookCli;
 using OutlookCli.Accounts;
 using OutlookCli.Auth;
 using OutlookCli.Contacts;
@@ -62,11 +65,17 @@ static async Task RenderOutput(JsonElement? data, string entityType, string? for
     await OutputFormatter.OutputAsync(data.Value, entityType, format, json, outputFile, extra);
 }
 
-/// <summary>Serialize an object to JsonElement for output.</summary>
-static JsonElement ToJsonElement(object obj)
+/// <summary>Serialize a typed object to JsonElement for output using source-generated context.</summary>
+static JsonElement ToJsonElement<T>(T obj, JsonTypeInfo<T> typeInfo)
 {
-    var json = JsonSerializer.Serialize(obj);
+    var json = JsonSerializer.Serialize(obj, typeInfo);
     return JsonDocument.Parse(json).RootElement.Clone();
+}
+
+/// <summary>Convert a JsonNode to a JsonElement for output.</summary>
+static JsonElement NodeToElement(JsonNode obj)
+{
+    return JsonDocument.Parse(obj.ToJsonString()).RootElement.Clone();
 }
 
 // ════════════════════════════════════════════════════════
@@ -144,8 +153,9 @@ loginCommand.SetHandler(async (context) =>
 
         if (isJson)
         {
-            Console.WriteLine(JsonSerializer.Serialize(new { success = true, account = alias, email = result.Account?.Username },
-                new JsonSerializerOptions { WriteIndented = true }));
+            Console.WriteLine(JsonSerializer.Serialize(
+                new SuccessResponse(true, Account: alias, Email: result.Account?.Username),
+                OutlookCliJsonContext.Default.SuccessResponse));
         }
         else
         {
@@ -215,8 +225,9 @@ logoutCommand.SetHandler(async (context) =>
 
         if (isJson)
         {
-            Console.WriteLine(JsonSerializer.Serialize(new { success = true, account = alias },
-                new JsonSerializerOptions { WriteIndented = true }));
+            Console.WriteLine(JsonSerializer.Serialize(
+                new SuccessResponse(true, Account: alias),
+                OutlookCliJsonContext.Default.SuccessResponse));
         }
         else
         {
@@ -248,8 +259,9 @@ statusCommand.SetHandler(async (context) =>
         {
             if (isJson)
             {
-                Console.WriteLine(JsonSerializer.Serialize(new { authenticated = false, account = alias },
-                    new JsonSerializerOptions { WriteIndented = true }));
+                Console.WriteLine(JsonSerializer.Serialize(
+                    new AuthStatusResponse(false, Account: alias),
+                    OutlookCliJsonContext.Default.AuthStatusResponse));
             }
             else
             {
@@ -264,13 +276,13 @@ statusCommand.SetHandler(async (context) =>
 
         if (isJson)
         {
-            Console.WriteLine(JsonSerializer.Serialize(new
+            Console.WriteLine(new JsonObject
             {
-                account = alias,
-                email = account.Email,
-                authenticated = hasAccounts,
-                tenantId = account.TenantId
-            }, new JsonSerializerOptions { WriteIndented = true }));
+                ["account"] = alias,
+                ["email"] = account.Email,
+                ["authenticated"] = hasAccounts,
+                ["tenantId"] = account.TenantId
+            }.ToJsonString(OutlookCliJsonContext.Default.Options));
         }
         else
         {
@@ -324,8 +336,13 @@ addCommand.SetHandler((context) =>
 
     if (isJson)
     {
-        Console.WriteLine(JsonSerializer.Serialize(new { success = true, alias, clientId = clientIdVal, tenantId = tenantVal },
-            new JsonSerializerOptions { WriteIndented = true }));
+        Console.WriteLine(new JsonObject
+        {
+            ["success"] = true,
+            ["alias"] = alias,
+            ["clientId"] = clientIdVal,
+            ["tenantId"] = tenantVal
+        }.ToJsonString(OutlookCliJsonContext.Default.Options));
     }
     else
     {
@@ -355,8 +372,11 @@ removeCommand.SetHandler((context) =>
 
     if (isJson)
     {
-        Console.WriteLine(JsonSerializer.Serialize(new { success = true, removed = alias },
-            new JsonSerializerOptions { WriteIndented = true }));
+        Console.WriteLine(new JsonObject
+        {
+            ["success"] = true,
+            ["removed"] = alias
+        }.ToJsonString(OutlookCliJsonContext.Default.Options));
     }
     else
     {
@@ -376,8 +396,14 @@ listAccountsCommand.SetHandler((context) =>
 
     if (isJson)
     {
-        Console.WriteLine(JsonSerializer.Serialize(new { accounts, defaultAccount = defaultAlias },
-            new JsonSerializerOptions { WriteIndented = true }));
+        var acctArray = new JsonArray();
+        foreach (var acct in accounts)
+            acctArray.Add(JsonNode.Parse(JsonSerializer.Serialize(acct, OutlookCliJsonContext.Default.AccountConfig)));
+        Console.WriteLine(new JsonObject
+        {
+            ["accounts"] = acctArray,
+            ["defaultAccount"] = defaultAlias
+        }.ToJsonString(OutlookCliJsonContext.Default.Options));
     }
     else
     {
@@ -417,8 +443,11 @@ setDefaultCommand.SetHandler((context) =>
 
     if (isJson)
     {
-        Console.WriteLine(JsonSerializer.Serialize(new { success = true, defaultAccount = alias },
-            new JsonSerializerOptions { WriteIndented = true }));
+        Console.WriteLine(new JsonObject
+        {
+            ["success"] = true,
+            ["defaultAccount"] = alias
+        }.ToJsonString(OutlookCliJsonContext.Default.Options));
     }
     else
     {
@@ -619,10 +648,14 @@ draftCommand.SetHandler(async (context) =>
 
         // Parse recipients
         var toRecipients = ParseRecipients(to);
-        var draft = new Dictionary<string, object>
+        var draft = new JsonObject
         {
             ["subject"] = subject,
-            ["body"] = new { contentType = bodyContentType, content = bodyContent },
+            ["body"] = new JsonObject
+            {
+                ["contentType"] = bodyContentType,
+                ["content"] = bodyContent
+            },
             ["toRecipients"] = toRecipients,
             ["importance"] = importance ?? "normal"
         };
@@ -632,7 +665,7 @@ draftCommand.SetHandler(async (context) =>
         if (!string.IsNullOrEmpty(bcc))
             draft["bccRecipients"] = ParseRecipients(bcc);
 
-        var result = await MailService.CreateDraftAsync(client, draft);
+        var result = await MailService.CreateDraftAsync(client, draft.ToJsonString());
         await RenderOutput(result, "generic", fmt, isJson, outFile);
     }
     catch (Exception ex) { Console.Error.WriteLine($"Error: {ex.Message}"); context.ExitCode = 1; }
@@ -817,7 +850,7 @@ flagCommand.SetHandler(async (context) =>
         var client = BuildClient(acct, asEmail);
         var flagged = !unflag;
         await MailService.FlagMessageAsync(client, msgId, flagged);
-        await RenderOutput(ToJsonElement(new { success = true, messageId = msgId, flagged }), "generic", fmt, isJson, outFile);
+        await RenderOutput(ToJsonElement(new SuccessResponse(true, MessageId: msgId, Flagged: flagged), OutlookCliJsonContext.Default.SuccessResponse), "generic", fmt, isJson, outFile);
     }
     catch (Exception ex) { Console.Error.WriteLine($"Error: {ex.Message}"); context.ExitCode = 1; }
 });
@@ -852,7 +885,7 @@ markReadCommand.SetHandler(async (context) =>
         var client = BuildClient(acct, asEmail);
         var isRead = !markUnread;
         await MailService.MarkReadAsync(client, msgId, isRead);
-        await RenderOutput(ToJsonElement(new { success = true, messageId = msgId, isRead }), "generic", fmt, isJson, outFile);
+        await RenderOutput(ToJsonElement(new SuccessResponse(true, MessageId: msgId, IsRead: isRead), OutlookCliJsonContext.Default.SuccessResponse), "generic", fmt, isJson, outFile);
     }
     catch (Exception ex) { Console.Error.WriteLine($"Error: {ex.Message}"); context.ExitCode = 1; }
 });
@@ -895,7 +928,7 @@ sendCommand.SetHandler(async (context) =>
     {
         var client = BuildClient(acct, asEmail);
         await MailService.SendDraftAsync(client, msgId);
-        await RenderOutput(ToJsonElement(new { success = true, messageId = msgId, sent = true }), "generic", fmt, isJson, outFile);
+        await RenderOutput(NodeToElement(new JsonObject { ["success"] = true, ["messageId"] = msgId, ["sent"] = true }), "generic", fmt, isJson, outFile);
     }
     catch (Exception ex) { Console.Error.WriteLine($"Error: {ex.Message}"); context.ExitCode = 1; }
 });
@@ -1103,11 +1136,11 @@ createEventCommand.SetHandler(async (context) =>
     {
         var client = BuildClient(acct, asEmail);
 
-        var eventData = new Dictionary<string, object>
+        var eventData = new JsonObject
         {
             ["subject"] = subject,
-            ["start"] = new { dateTime = start, timeZone = tz },
-            ["end"] = new { dateTime = end, timeZone = tz }
+            ["start"] = new JsonObject { ["dateTime"] = start, ["timeZone"] = tz },
+            ["end"] = new JsonObject { ["dateTime"] = end, ["timeZone"] = tz }
         };
 
         // Resolve body content
@@ -1120,24 +1153,28 @@ createEventCommand.SetHandler(async (context) =>
                 if (bodyFile.EndsWith(".html", StringComparison.OrdinalIgnoreCase))
                     bodyContentType = "HTML";
             }
-            eventData["body"] = new { contentType = bodyContentType, content = bodyContent };
+            eventData["body"] = new JsonObject { ["contentType"] = bodyContentType, ["content"] = bodyContent };
         }
 
         if (!string.IsNullOrEmpty(location))
-            eventData["location"] = new { displayName = location };
+            eventData["location"] = new JsonObject { ["displayName"] = location };
 
         if (!string.IsNullOrEmpty(attendees))
         {
-            eventData["attendees"] = attendees.Split(',')
-                .Select(email =>
+            var attendeeArray = new JsonArray();
+            foreach (var email in attendees.Split(','))
+            {
+                var resolved = AliasManager.ResolveAlias(email.Trim());
+                attendeeArray.Add((JsonNode)new JsonObject
                 {
-                    var resolved = AliasManager.ResolveAlias(email.Trim());
-                    return new { emailAddress = new { address = resolved }, type = "required" };
-                })
-                .ToArray();
+                    ["emailAddress"] = new JsonObject { ["address"] = resolved },
+                    ["type"] = "required"
+                });
+            }
+            eventData["attendees"] = attendeeArray;
         }
 
-        var result = await CalendarService.CreateEventAsync(client, eventData);
+        var result = await CalendarService.CreateEventAsync(client, eventData.ToJsonString());
         await RenderOutput(result, "generic", fmt, isJson, outFile);
     }
     catch (Exception ex) { Console.Error.WriteLine($"Error: {ex.Message}"); context.ExitCode = 1; }
@@ -1181,7 +1218,7 @@ contactSearchCommand.SetHandler(async (context) =>
         var results = await ContactsService.SearchContactsAsync(client, query, top);
 
         // Convert List<JsonElement> to a JSON array for output
-        var jsonArray = JsonSerializer.Serialize(results);
+        var jsonArray = JsonSerializer.Serialize(results, OutlookCliJsonContext.Default.ListJsonElement);
         var arrayElement = JsonDocument.Parse(jsonArray).RootElement;
         await RenderOutput(arrayElement, "contactList", fmt, isJson, outFile);
     }
@@ -1210,7 +1247,7 @@ aliasSetCommand.SetHandler(async (context) =>
     try
     {
         var (resolvedName, resolvedEmail) = AliasManager.SetAlias(name, email);
-        await RenderOutput(ToJsonElement(new { name = resolvedName, email = resolvedEmail }), "generic", fmt, isJson, outFile);
+        await RenderOutput(NodeToElement(new JsonObject { ["name"] = resolvedName, ["email"] = resolvedEmail }), "generic", fmt, isJson, outFile);
         if (!isJson && string.IsNullOrEmpty(fmt))
             Console.WriteLine($"✓ Alias \"{resolvedName}\" → {resolvedEmail}");
     }
@@ -1237,7 +1274,7 @@ aliasRemoveCommand.SetHandler(async (context) =>
     try
     {
         var (resolvedName, resolvedEmail) = AliasManager.RemoveAlias(name);
-        await RenderOutput(ToJsonElement(new { name = resolvedName, email = resolvedEmail }), "generic", fmt, isJson, outFile);
+        await RenderOutput(NodeToElement(new JsonObject { ["name"] = resolvedName, ["email"] = resolvedEmail }), "generic", fmt, isJson, outFile);
         if (!isJson && string.IsNullOrEmpty(fmt))
             Console.WriteLine($"✓ Alias \"{resolvedName}\" removed (was → {resolvedEmail})");
     }
@@ -1258,8 +1295,11 @@ aliasListCommand.SetHandler(async (context) =>
     var outFile = context.ParseResult.GetValueForOption(outputOption);
 
     var aliases = AliasManager.ListAliases();
-    var aliasData = aliases.Select(a => new { a.Name, a.Email }).ToArray();
-    await RenderOutput(ToJsonElement(aliasData), "aliasList", fmt, isJson, outFile);
+    var aliasArray = new JsonArray();
+    foreach (var a in aliases)
+        aliasArray.Add((JsonNode)new JsonObject { ["name"] = a.Name, ["email"] = a.Email });
+    var arrayElement = JsonDocument.Parse(aliasArray.ToJsonString()).RootElement.Clone();
+    await RenderOutput(arrayElement, "aliasList", fmt, isJson, outFile);
 
     if (!isJson && string.IsNullOrEmpty(fmt))
     {
@@ -1281,12 +1321,18 @@ contactsCommand.AddCommand(aliasCommand);
 rootCommand.AddCommand(contactsCommand);
 
 // ── Helper: parse comma-separated recipients ──
-static object[] ParseRecipients(string value)
+static JsonArray ParseRecipients(string value)
 {
     var resolved = AliasManager.ResolveRecipients(value);
-    return resolved.Split(',')
-        .Select(a => (object)new { emailAddress = new { address = a.Trim() } })
-        .ToArray();
+    var arr = new JsonArray();
+    foreach (var addr in resolved.Split(','))
+    {
+        arr.Add((JsonNode)new JsonObject
+        {
+            ["emailAddress"] = new JsonObject { ["address"] = addr.Trim() }
+        });
+    }
+    return arr;
 }
 
 // ── Run the CLI ──

@@ -16,6 +16,7 @@
 /// </summary>
 
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace OutlookCli.Graph;
 
@@ -119,8 +120,8 @@ public static class MailService
     /// until the user explicitly sends via SendDraftAsync().
     /// </summary>
     /// <param name="client">Graph API client.</param>
-    /// <param name="draft">The draft message object to create.</param>
-    public static async Task<JsonElement?> CreateDraftAsync(GraphClient client, object draft)
+    /// <param name="draft">Pre-serialized JSON draft message body.</param>
+    public static async Task<JsonElement?> CreateDraftAsync(GraphClient client, string draft)
     {
         return await client.PostAsync($"{client.UserPath}/messages", draft);
     }
@@ -149,15 +150,23 @@ public static class MailService
             : $"{client.UserPath}/messages/{Uri.EscapeDataString(messageId)}/createReply";
 
         // Step 1: Create the reply shell (recipients, subject "RE:" prefix pre-populated)
-        var replyDraft = await client.PostAsync(endpoint, new { });
+        var replyDraft = await client.PostAsync(endpoint, "{}");
 
         // Step 2: If a body was provided, patch the reply draft
         if (!string.IsNullOrEmpty(body) && replyDraft.HasValue)
         {
             var draftId = replyDraft.Value.GetProperty("id").GetString()!;
+            var patch = new JsonObject
+            {
+                ["body"] = new JsonObject
+                {
+                    ["contentType"] = contentType,
+                    ["content"] = body
+                }
+            };
             await client.PatchAsync(
                 $"{client.UserPath}/messages/{Uri.EscapeDataString(draftId)}",
-                new { body = new { contentType, content = body } });
+                patch.ToJsonString());
         }
 
         return replyDraft;
@@ -183,22 +192,27 @@ public static class MailService
         // Step 1: Create forward shell (original message content included)
         var forwardDraft = await client.PostAsync(
             $"{client.UserPath}/messages/{Uri.EscapeDataString(messageId)}/createForward",
-            new { });
+            "{}");
 
         if (!forwardDraft.HasValue) return forwardDraft;
 
         // Step 2: Patch with recipients and optional comment
         var draftId = forwardDraft.Value.GetProperty("id").GetString()!;
-        var toRecipients = to.Split(',')
-            .Select(addr => new { emailAddress = new { address = addr.Trim() } })
-            .ToArray();
+        var toRecipients = new JsonArray();
+        foreach (var addr in to.Split(','))
+        {
+            toRecipients.Add((JsonNode)new JsonObject
+            {
+                ["emailAddress"] = new JsonObject { ["address"] = addr.Trim() }
+            });
+        }
 
-        var patch = new Dictionary<string, object> { ["toRecipients"] = toRecipients };
+        var patch = new JsonObject { ["toRecipients"] = toRecipients };
         if (!string.IsNullOrEmpty(comment))
-            patch["body"] = new { contentType = "Text", content = comment };
+            patch["body"] = new JsonObject { ["contentType"] = "Text", ["content"] = comment };
 
         await client.PatchAsync(
-            $"{client.UserPath}/messages/{Uri.EscapeDataString(draftId)}", patch);
+            $"{client.UserPath}/messages/{Uri.EscapeDataString(draftId)}", patch.ToJsonString());
 
         return forwardDraft;
     }
@@ -232,9 +246,10 @@ public static class MailService
             }
         }
 
+        var moveBody = new JsonObject { ["destinationId"] = destinationId };
         return await client.PostAsync(
             $"{client.UserPath}/messages/{Uri.EscapeDataString(messageId)}/move",
-            new { destinationId });
+            moveBody.ToJsonString());
     }
 
     /// <summary>
@@ -247,9 +262,13 @@ public static class MailService
     public static async Task<JsonElement?> FlagMessageAsync(
         GraphClient client, string messageId, bool flagged)
     {
+        var flagBody = new JsonObject
+        {
+            ["flag"] = new JsonObject { ["flagStatus"] = flagged ? "flagged" : "notFlagged" }
+        };
         return await client.PatchAsync(
             $"{client.UserPath}/messages/{Uri.EscapeDataString(messageId)}",
-            new { flag = new { flagStatus = flagged ? "flagged" : "notFlagged" } });
+            flagBody.ToJsonString());
     }
 
     /// <summary>
@@ -260,9 +279,10 @@ public static class MailService
     public static async Task<JsonElement?> MarkReadAsync(
         GraphClient client, string messageId, bool isRead)
     {
+        var readBody = new JsonObject { ["isRead"] = isRead };
         return await client.PatchAsync(
             $"{client.UserPath}/messages/{Uri.EscapeDataString(messageId)}",
-            new { isRead });
+            readBody.ToJsonString());
     }
 
     /// <summary>

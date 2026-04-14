@@ -31,11 +31,6 @@ public static class AliasManager
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".outlook-cli");
     private static readonly string AliasesFile = Path.Combine(ConfigDir, "aliases.json");
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true
-    };
-
     /// <summary>
     /// Load aliases from disk. Returns empty dictionary on missing or corrupted file
     /// so the CLI gracefully degrades (no aliases configured yet).
@@ -47,7 +42,7 @@ public static class AliasManager
             if (File.Exists(AliasesFile))
             {
                 var json = File.ReadAllText(AliasesFile);
-                return JsonSerializer.Deserialize<Dictionary<string, string>>(json)
+                return JsonSerializer.Deserialize(json, OutlookCliJsonContext.Default.DictionaryStringString)
                     ?? new Dictionary<string, string>();
             }
         }
@@ -64,7 +59,7 @@ public static class AliasManager
     private static void SaveAliases(Dictionary<string, string> aliases)
     {
         Directory.CreateDirectory(ConfigDir);
-        var json = JsonSerializer.Serialize(aliases, JsonOptions);
+        var json = JsonSerializer.Serialize(aliases, OutlookCliJsonContext.Default.DictionaryStringString);
         File.WriteAllText(AliasesFile, json);
     }
 
