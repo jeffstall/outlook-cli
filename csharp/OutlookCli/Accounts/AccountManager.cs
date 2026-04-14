@@ -1,0 +1,248 @@
+/// <summary>
+/// Multi-account registry — manages Azure AD app registrations and account metadata.
+///
+/// CONFIG DIRECTORY STRUCTURE (~/.outlook-cli/):
+///   accounts.json   — account registry (this module)
+///   aliases.json    — contact aliases (see AliasManager)
+///   config.json     — global config overrides
+///   cache-*.enc     — per-account MSAL token caches (managed by TokenCacheHelper)
+///
+/// ACCOUNTS.JSON FORMAT:
+///   {
+///     "defaultAccount": "work",
+///     "accounts": {
+///       "work": {
+///         "alias": "work",
+///         "email": "user@company.com",
+///         "tenantId": "common",
+///         "clientId": "xxxxxxxx-...",
+///         "homeAccountId": "..."
+///       }
+///     }
+///   }
+///
+/// SINGLETON PATTERN: AccountManager uses a Lazy&lt;T&gt; singleton because multiple CLI
+/// commands in the same process need a consistent view of account state, and re-reading
+/// the file for every operation is wasteful.
+///
+/// FILE FORMAT INTEROP: The accounts.json format is identical to the Node.js implementation,
+/// so switching between implementations is seamless.
+/// </summary>
+
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace OutlookCli.Accounts;
+
+/// <summary>
+/// Represents a single account configuration entry in accounts.json.
+/// </summary>
+public class AccountConfig
+{
+    [JsonPropertyName("alias")]
+    public string Alias { get; set; } = "";
+
+    [JsonPropertyName("email")]
+    public string? Email { get; set; }
+
+    [JsonPropertyName("tenantId")]
+    public string TenantId { get; set; } = "common";
+
+    [JsonPropertyName("clientId")]
+    public string ClientId { get; set; } = "";
+
+    [JsonPropertyName("homeAccountId")]
+    public string? HomeAccountId { get; set; }
+}
+
+/// <summary>
+/// Root structure of accounts.json — matches the Node.js format exactly.
+/// </summary>
+internal class AccountsData
+{
+    [JsonPropertyName("defaultAccount")]
+    public string? DefaultAccount { get; set; }
+
+    [JsonPropertyName("accounts")]
+    public Dictionary<string, AccountConfig> Accounts { get; set; } = new();
+}
+
+public class AccountManager
+{
+    private static readonly Lazy<AccountManager> _instance = new(() => new AccountManager());
+
+    /// <summary>Singleton instance — lazy-initializes on first access so the file is only read when needed.</summary>
+    public static AccountManager Instance => _instance.Value;
+
+    private static readonly string _configDir = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".outlook-cli");
+    private static readonly string _accountsFile = Path.Combine(_configDir, "accounts.json");
+
+    private AccountsData _data;
+
+    private static readonly JsonSerializerOptions _jsonOptions = new()
+    {
+        WriteIndented = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+    };
+
+    /// <summary>Path to the configuration directory (~/.outlook-cli/).</summary>
+    public string ConfigDir => _configDir;
+
+    private AccountManager()
+    {
+        _data = LoadAccounts();
+    }
+
+    private static void EnsureConfigDir()
+    {
+        if (!Directory.Exists(_configDir))
+            Directory.CreateDirectory(_configDir);
+    }
+
+    /// <summary>
+    /// Load accounts.json from disk. Returns a blank registry on missing or corrupted file.
+    /// </summary>
+    private static AccountsData LoadAccounts()
+    {
+        EnsureConfigDir();
+        if (!File.Exists(_accountsFile))
+            return new AccountsData();
+
+        try
+        {
+            var json = File.ReadAllText(_accountsFile);
+            return JsonSerializer.Deserialize<AccountsData>(json) ?? new AccountsData();
+        }
+        catch
+        {
+            return new AccountsData();
+        }
+    }
+
+    private void Save()
+    {
+        EnsureConfigDir();
+        var json = JsonSerializer.Serialize(_data, _jsonOptions);
+        File.WriteAllText(_accountsFile, json);
+    }
+
+    /// <summary>Re-read accounts.json from disk (useful if edited externally).</summary>
+    public void Reload()
+    {
+        _data = LoadAccounts();
+    }
+
+    /// <summary>Get account config by alias, or null if not found.</summary>
+    public AccountConfig? GetAccount(string alias)
+    {
+        return _data.Accounts.TryGetValue(alias, out var account) ? account : null;
+    }
+
+    /// <summary>
+    /// Add or update an account. Merges new info with existing data so partial
+    /// updates (e.g., just changing tenantId) don't wipe other fields.
+    /// Auto-promotes the first account added to be the default.
+    /// </summary>
+    public void AddAccount(string alias, string clientId, string tenantId = "common",
+        string? email = null, string? homeAccountId = null)
+    {
+        if (_data.Accounts.TryGetValue(alias, out var existing))
+        {
+            existing.ClientId = clientId;
+            existing.TenantId = tenantId;
+            if (email != null) existing.Email = email;
+            if (homeAccountId != null) existing.HomeAccountId = homeAccountId;
+        }
+        else
+        {
+            _data.Accounts[alias] = new AccountConfig
+            {
+                Alias = alias,
+                ClientId = clientId,
+                TenantId = tenantId,
+                Email = email,
+                HomeAccountId = homeAccountId
+            };
+        }
+
+        // Set default if this is the first account
+        if (string.IsNullOrEmpty(_data.DefaultAccount))
+            _data.DefaultAccount = alias;
+
+        Save();
+    }
+
+    /// <summary>
+    /// Remove an account. If the removed account was the default, the first
+    /// remaining account becomes the new default (arbitrary but predictable).
+    /// </summary>
+    public void RemoveAccount(string alias)
+    {
+        _data.Accounts.Remove(alias);
+
+        if (_data.DefaultAccount == alias)
+        {
+            _data.DefaultAccount = _data.Accounts.Keys.FirstOrDefault();
+        }
+
+        Save();
+    }
+
+    /// <summary>List all configured accounts.</summary>
+    public List<AccountConfig> ListAccounts()
+    {
+        return _data.Accounts.Values.ToList();
+    }
+
+    /// <summary>Get the alias of the default account, or null if none configured.</summary>
+    public string? GetDefaultAlias()
+    {
+        return _data.DefaultAccount;
+    }
+
+    /// <summary>
+    /// Set the default account.
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">Thrown when the alias is not found.</exception>
+    public void SetDefault(string alias)
+    {
+        if (!_data.Accounts.ContainsKey(alias))
+            throw new KeyNotFoundException($"Account \"{alias}\" not found");
+
+        _data.DefaultAccount = alias;
+        Save();
+    }
+
+    /// <summary>
+    /// Resolve an account alias to its config.
+    ///
+    /// Resolution order:
+    ///   1. Explicit alias override (from --account flag)
+    ///   2. Default account (first added, or explicitly set via set-default)
+    ///   3. Error if no accounts configured
+    ///
+    /// Used by all CLI commands to determine which account's tokens to use.
+    /// </summary>
+    /// <returns>Tuple of (account config, resolved alias).</returns>
+    public static (AccountConfig Account, string Alias) ResolveAccount(string? aliasOverride)
+    {
+        var manager = Instance;
+        var alias = aliasOverride ?? manager.GetDefaultAlias();
+
+        if (string.IsNullOrEmpty(alias))
+        {
+            Console.Error.WriteLine("No account configured. Run `outlook-cli account add <alias> --client-id <id>` first.");
+            Environment.Exit(1);
+        }
+
+        var account = manager.GetAccount(alias!);
+        if (account == null)
+        {
+            Console.Error.WriteLine($"Account \"{alias}\" not found. Run `outlook-cli account list` to see available accounts.");
+            Environment.Exit(1);
+        }
+
+        return (account!, alias!);
+    }
+}
