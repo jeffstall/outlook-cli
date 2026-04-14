@@ -27,7 +27,7 @@
 
 // Mail.Send (direct send from own account) remains forbidden.
 // Mail.Send.Shared is allowed — it only permits delegate send-on-behalf-of.
-const FORBIDDEN_SCOPES = ['Mail.Send', 'Mail.ReadWrite.All'];
+const DEFAULT_FORBIDDEN_SCOPES = ['Mail.Send', 'Mail.ReadWrite.All'];
 
 /**
  * Decode a JWT payload without verifying the signature.
@@ -61,10 +61,13 @@ export function decodeJwtPayload(token) {
  * Check if any scopes in the given array are forbidden.
  * Uses case-insensitive comparison (accent-sensitive) because Microsoft
  * may return scopes with different casing.
+ *
+ * @param {string[]} scopes - Scopes to check
+ * @param {string[]} [forbiddenList] - Optional custom forbidden list; defaults to DEFAULT_FORBIDDEN_SCOPES
  */
-function findForbiddenScopes(scopes) {
+function findForbiddenScopes(scopes, forbiddenList = DEFAULT_FORBIDDEN_SCOPES) {
   return scopes.filter(s =>
-    FORBIDDEN_SCOPES.some(f => s.localeCompare(f, undefined, { sensitivity: 'accent' }) === 0)
+    forbiddenList.some(f => s.localeCompare(f, undefined, { sensitivity: 'accent' }) === 0)
   );
 }
 
@@ -72,9 +75,10 @@ function findForbiddenScopes(scopes) {
  * Check if a raw token string contains any forbidden scopes.
  *
  * @param {string} token - Raw access token string
+ * @param {string[]} [forbiddenList] - Optional custom forbidden scopes list
  * @returns {{ valid: boolean, forbidden?: string[], opaque?: boolean, scopes: string[] }}
  */
-export function checkScopes(token) {
+export function checkScopes(token, forbiddenList) {
   const payload = decodeJwtPayload(token);
   if (!payload) {
     // Opaque token — we can't check scopes from the token itself.
@@ -85,7 +89,7 @@ export function checkScopes(token) {
   // The `scp` claim is a space-separated string of granted scopes
   const scp = payload.scp || '';
   const scopes = typeof scp === 'string' ? scp.split(' ') : [];
-  const forbidden = findForbiddenScopes(scopes);
+  const forbidden = findForbiddenScopes(scopes, forbiddenList);
 
   if (forbidden.length > 0) {
     return { valid: false, forbidden, scopes };
@@ -105,12 +109,13 @@ export function checkScopes(token) {
  * For MSAL results, we check both the scopes array AND the JWT claims (if decodable).
  * For opaque tokens (personal accounts), the scopes array is the only source of truth.
  *
+ * @param {string[]} [forbiddenList] - Optional custom forbidden scopes list; defaults to DEFAULT_FORBIDDEN_SCOPES
  * @throws {Error} If any forbidden scope is detected
  */
-export function validateTokenScopes(tokenOrResult) {
+export function validateTokenScopes(tokenOrResult, forbiddenList) {
   // Path 1: MSAL result object with a scopes array
   if (tokenOrResult && typeof tokenOrResult === 'object' && Array.isArray(tokenOrResult.scopes)) {
-    const forbidden = findForbiddenScopes(tokenOrResult.scopes);
+    const forbidden = findForbiddenScopes(tokenOrResult.scopes, forbiddenList);
     if (forbidden.length > 0) {
       throw new Error(
         `SECURITY: Token contains forbidden scope(s): ${forbidden.join(', ')}. ` +
@@ -120,7 +125,7 @@ export function validateTokenScopes(tokenOrResult) {
     }
     // Belt-and-suspenders: also decode and check the JWT if possible
     if (tokenOrResult.accessToken) {
-      const jwtResult = checkScopes(tokenOrResult.accessToken);
+      const jwtResult = checkScopes(tokenOrResult.accessToken, forbiddenList);
       if (!jwtResult.valid) {
         throw new Error(
           `SECURITY: Token contains forbidden scope(s): ${jwtResult.forbidden.join(', ')}. ` +
@@ -133,7 +138,7 @@ export function validateTokenScopes(tokenOrResult) {
   }
 
   // Path 2: Raw token string (for backward compatibility / direct use)
-  const result = checkScopes(tokenOrResult);
+  const result = checkScopes(tokenOrResult, forbiddenList);
   if (!result.valid) {
     throw new Error(
       `SECURITY: Token contains forbidden scope(s): ${result.forbidden.join(', ')}. ` +
