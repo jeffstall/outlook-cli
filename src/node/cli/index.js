@@ -18,6 +18,7 @@ import { registerMailCommands } from './mail.js';
 import { registerCalendarCommands } from './calendar.js';
 import { registerContactsCommands } from './contacts.js';
 import { registerWatchCommands } from './watch.js';
+import { registerDoctorCommand } from './doctor.js';
 import { stampVersion } from '../version.js';
 import { OutlookCliError, formatError, formatErrorJson } from '../errors.js';
 
@@ -48,6 +49,7 @@ export function createProgram() {
   registerCalendarCommands(program);
   registerContactsCommands(program);
   registerWatchCommands(program);
+  registerDoctorCommand(program);
 
   // Install global error handler on all commands
   installGlobalErrorHandler(program);
