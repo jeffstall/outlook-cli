@@ -1,4 +1,23 @@
+/**
+ * Tests for src/node/security/crypto.js — AES-256-GCM Encryption
+ *
+ * The crypto module provides at-rest encryption for MSAL token cache files.
+ * It uses AES-256-GCM with PBKDF2 key derivation (310K iterations, SHA-512).
+ *
+ * These tests verify:
+ * - Encrypt/decrypt roundtrip for various payloads (strings, JSON, unicode)
+ * - Random IV/salt per encryption (same plaintext → different ciphertext)
+ * - Wrong passphrase → authentication failure (not silent corruption)
+ * - Tampered ciphertext → authentication failure
+ * - Input validation (empty passphrase, too-short data)
+ * - Large payload handling (up to 1MB)
+ * - Binary data handling (random byte buffers)
+ * - Machine-derived passphrase generation via getPassphrase()
+ *
+ * Related: src/node/auth/token-cache.js (reads/writes encrypted cache files)
+ */
 import { describe, it, expect } from 'vitest';
+import { randomBytes } from 'crypto';
 import { encrypt, decrypt, getPassphrase } from '../../../src/node/security/crypto.js';
 
 describe('AES-256-GCM Crypto', () => {
@@ -65,6 +84,80 @@ describe('AES-256-GCM Crypto', () => {
     const encrypted = encrypt(plaintext, passphrase);
     const decrypted = decrypt(encrypted, passphrase);
     expect(decrypted).toBe(plaintext);
+  });
+
+  // Verify 1MB payload encrypts/decrypts correctly — exercises buffer handling
+  // for realistic token cache sizes (large MSAL caches with many accounts)
+  it('should encrypt and decrypt a 1MB payload', () => {
+    const largePlaintext = 'A'.repeat(1_000_000);
+    const encrypted = encrypt(largePlaintext, passphrase);
+    const decrypted = decrypt(encrypted, passphrase);
+    expect(decrypted).toBe(largePlaintext);
+    expect(decrypted.length).toBe(1_000_000);
+  });
+
+  // Empty plaintext is a valid edge case — e.g. an empty token cache file
+  it('should encrypt and decrypt empty string payload', () => {
+    const encrypted = encrypt('', passphrase);
+    const decrypted = decrypt(encrypted, passphrase);
+    expect(decrypted).toBe('');
+  });
+
+  // Binary-like data: ensure random byte content survives the UTF-8 roundtrip
+  // when the plaintext is a base64-encoded binary blob
+  it('should handle binary-like data via base64 encoding', () => {
+    const binaryData = randomBytes(1024);
+    const base64Str = binaryData.toString('base64');
+    const encrypted = encrypt(base64Str, passphrase);
+    const decrypted = decrypt(encrypted, passphrase);
+    expect(decrypted).toBe(base64Str);
+    expect(Buffer.from(decrypted, 'base64')).toEqual(binaryData);
+  });
+
+  // Wrong passphrase must throw — not silently return garbage.
+  // GCM's auth tag ensures integrity: wrong key → authentication failure.
+  it('should throw a descriptive error with wrong passphrase', () => {
+    const plaintext = 'sensitive credentials';
+    const encrypted = encrypt(plaintext, passphrase);
+    expect(() => decrypt(encrypted, 'completely-wrong-passphrase')).toThrow('Decryption failed');
+  });
+
+  // Corrupted ciphertext must throw — verifies GCM integrity protection.
+  // Flipping bits in the ciphertext portion should trigger auth tag mismatch.
+  it('should throw when ciphertext is corrupted', () => {
+    const plaintext = 'data to protect';
+    const encrypted = encrypt(plaintext, passphrase);
+
+    // Corrupt multiple bytes in the ciphertext region (after salt+iv+tag = 64 bytes)
+    const corrupted = Buffer.from(encrypted);
+    for (let i = 64; i < Math.min(corrupted.length, 74); i++) {
+      corrupted[i] ^= 0xFF;
+    }
+
+    expect(() => decrypt(corrupted, passphrase)).toThrow();
+  });
+
+  // Encrypt the same text twice → different ciphertext each time.
+  // This validates that fresh random salt and IV are used per call,
+  // which is critical for GCM security (IV reuse breaks confidentiality).
+  it('should produce different salt and IV each encryption (structural check)', () => {
+    const plaintext = 'identical input';
+    const enc1 = encrypt(plaintext, passphrase);
+    const enc2 = encrypt(plaintext, passphrase);
+
+    // Salt is first 32 bytes — should differ
+    const salt1 = enc1.subarray(0, 32);
+    const salt2 = enc2.subarray(0, 32);
+    expect(salt1.equals(salt2)).toBe(false);
+
+    // IV is bytes 32-48 — should differ
+    const iv1 = enc1.subarray(32, 48);
+    const iv2 = enc2.subarray(32, 48);
+    expect(iv1.equals(iv2)).toBe(false);
+
+    // Both should still decrypt to the same plaintext
+    expect(decrypt(enc1, passphrase)).toBe(plaintext);
+    expect(decrypt(enc2, passphrase)).toBe(plaintext);
   });
 });
 
