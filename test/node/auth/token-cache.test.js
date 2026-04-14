@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { writeFileSync, mkdirSync, rmSync, existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { encrypt, decrypt } from '../src/security/crypto.js';
+import { encrypt, decrypt } from '../../../src/node/security/crypto.js';
 
 describe('Token Cache (encrypted file persistence)', () => {
   const TEST_DIR = join(tmpdir(), `outlook-cli-cache-test-${Date.now()}`);

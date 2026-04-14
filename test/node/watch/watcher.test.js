@@ -16,7 +16,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // We need to mock the delta module BEFORE importing watcher
-vi.mock('../src/graph/delta.js', () => ({
+vi.mock('../../../src/node/graph/delta.js', () => ({
   executeDeltaQuery: vi.fn(),
   buildMailDeltaUrl: vi.fn(() => '/me/mailFolders/Inbox/messages/delta'),
   buildCalendarDeltaUrl: vi.fn(() => '/me/calendarView/delta'),
@@ -27,8 +27,8 @@ vi.mock('../src/graph/delta.js', () => ({
   })),
 }));
 
-import { startWatcher } from '../src/watch/watcher.js';
-import { executeDeltaQuery } from '../src/graph/delta.js';
+import { startWatcher } from '../../../src/node/watch/watcher.js';
+import { executeDeltaQuery } from '../../../src/node/graph/delta.js';
 
 describe('Watcher', () => {
   let stdoutOutput;

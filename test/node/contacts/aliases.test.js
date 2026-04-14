@@ -22,7 +22,7 @@ describe('Contact Aliases', () => {
 
     // Clear module cache so the mock takes effect
     vi.resetModules();
-    aliasModule = await import('../src/contacts/aliases.js');
+    aliasModule = await import('../../../src/node/contacts/aliases.js');
   });
 
   afterEach(() => {
@@ -101,7 +101,7 @@ describe('Alias Resolution', () => {
     });
 
     vi.resetModules();
-    aliasModule = await import('../src/contacts/aliases.js');
+    aliasModule = await import('../../../src/node/contacts/aliases.js');
   });
 
   afterEach(() => {
@@ -159,7 +159,7 @@ describe('Graph Client Delegate Support', () => {
 async function getGraphClientClass() {
   // We need to extract the class; since it's not exported, we test via createGraphClient behavior
   // Instead, let's test the module structure directly
-  const module = await import('../src/graph/client.js');
+  const module = await import('../../../src/node/graph/client.js');
 
   // The GraphClient class is not exported, so we test the behavior through the exported function
   // We'll create a minimal test by checking the module exports

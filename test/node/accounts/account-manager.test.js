@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { getAccountManager, resetAccountManager } from '../src/accounts/manager.js';
+import { getAccountManager, resetAccountManager } from '../../../src/node/accounts/manager.js';
 import { existsSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';

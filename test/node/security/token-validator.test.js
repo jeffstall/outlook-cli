@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { decodeJwtPayload, checkScopes, validateTokenScopes } from '../src/security/token-validator.js';
+import { decodeJwtPayload, checkScopes, validateTokenScopes } from '../../../src/node/security/token-validator.js';
 
 // Helper: create a fake JWT with given payload
 function createFakeJwt(payload) {

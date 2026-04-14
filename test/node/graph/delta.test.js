@@ -17,7 +17,7 @@ import {
   buildMailDeltaUrl,
   buildCalendarDeltaUrl,
   createDeltaStore,
-} from '../src/graph/delta.js';
+} from '../../../src/node/graph/delta.js';
 import { existsSync, unlinkSync, mkdirSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';

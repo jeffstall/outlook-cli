@@ -8,7 +8,7 @@
  * subcommand handler (auth, account, mail, calendar, contacts).
  */
 
-import { createProgram } from '../src/cli/index.js';
+import { createProgram } from '../src/node/cli/index.js';
 
 const program = createProgram();
 program.parse(process.argv);

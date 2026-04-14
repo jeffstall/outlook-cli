@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { loadInput, mergeInput, resolveBody } from '../src/input.js';
+import { loadInput, mergeInput, resolveBody } from '../../src/node/input.js';
 import { writeFileSync, mkdirSync, rmSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
