@@ -2,7 +2,7 @@
 /// AES-256-GCM encryption for token cache files.
 ///
 /// Binary format (stored as a single byte array):
-///   [salt: 32 bytes] [iv: 16 bytes] [authTag: 16 bytes] [ciphertext: variable]
+///   [salt: 32 bytes] [iv: 12 bytes] [authTag: 16 bytes] [ciphertext: variable]
 ///
 /// Key derivation: PBKDF2 with SHA-512, 310,000 iterations (OWASP 2023 recommendation).
 /// Each Encrypt() call generates a fresh random salt and IV, so identical plaintext
@@ -22,7 +22,7 @@ namespace OutlookCli.Security;
 
 public static class CryptoService
 {
-    private const int IvLength = 16;        // 128-bit IV for GCM (NIST SP 800-38D recommended 96-bit, but Node.js crypto uses 128-bit)
+    private const int IvLength = 12;        // 96-bit IV for GCM (NIST SP 800-38D recommended)
     private const int SaltLength = 32;      // 256-bit salt for PBKDF2
     private const int TagLength = 16;       // 128-bit GCM authentication tag
     private const int KeyLength = 32;       // 256-bit key for AES-256
@@ -141,7 +141,9 @@ public static class CryptoService
 
         // Machine-derived passphrase — unique per user/machine/account combination.
         // Must match the Node.js format: "outlook-cli:{user}@{host}:{alias}"
-        var host = Environment.MachineName;
+        // Use Dns.GetHostName() instead of Environment.MachineName to preserve
+        // original casing — Environment.MachineName uppercases on Windows.
+        var host = System.Net.Dns.GetHostName();
         var user = Environment.UserName;
         return $"outlook-cli:{user}@{host}:{accountAlias}";
     }

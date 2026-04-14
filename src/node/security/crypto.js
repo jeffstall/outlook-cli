@@ -2,7 +2,7 @@
  * AES-256-GCM encryption for token cache files.
  *
  * Binary format (stored as a single Buffer):
- *   [salt: 32 bytes] [iv: 16 bytes] [authTag: 16 bytes] [ciphertext: variable]
+ *   [salt: 32 bytes] [iv: 12 bytes] [authTag: 16 bytes] [ciphertext: variable]
  *
  * Key derivation: PBKDF2 with SHA-512, 310,000 iterations (OWASP 2023 recommendation).
  * Each encrypt() call generates a fresh random salt and IV, so identical plaintext
@@ -16,7 +16,7 @@ import { randomBytes, createCipheriv, createDecipheriv, pbkdf2Sync } from 'crypt
 import { hostname, userInfo } from 'os';
 
 const ALGORITHM = 'aes-256-gcm';
-const IV_LENGTH = 16;       // 128-bit IV for GCM
+const IV_LENGTH = 12;       // 96-bit IV for GCM (NIST SP 800-38D recommended, .NET compatible)
 const SALT_LENGTH = 32;     // 256-bit salt for PBKDF2
 const TAG_LENGTH = 16;      // 128-bit GCM authentication tag
 const KEY_LENGTH = 32;      // 256-bit key for AES-256
@@ -85,27 +85,36 @@ export function decrypt(data, passphrase) {
     throw new Error('Invalid encrypted data: too short');
   }
 
-  // Extract components at fixed offsets (must match encrypt() layout)
+  // Try current 12-byte IV format first, fall back to legacy 16-byte IV format
+  // for caches encrypted before the IV size was standardized to NIST 96-bit.
+  try {
+    return decryptWithIvLength(data, passphrase, IV_LENGTH);
+  } catch {
+    const LEGACY_IV_LENGTH = 16;
+    if (data.length >= SALT_LENGTH + LEGACY_IV_LENGTH + TAG_LENGTH) {
+      return decryptWithIvLength(data, passphrase, LEGACY_IV_LENGTH);
+    }
+    throw new Error('Decryption failed: invalid passphrase or tampered data');
+  }
+}
+
+function decryptWithIvLength(data, passphrase, ivLength) {
   const salt = data.subarray(0, SALT_LENGTH);
-  const iv = data.subarray(SALT_LENGTH, SALT_LENGTH + IV_LENGTH);
-  const tag = data.subarray(SALT_LENGTH + IV_LENGTH, SALT_LENGTH + IV_LENGTH + TAG_LENGTH);
-  const ciphertext = data.subarray(SALT_LENGTH + IV_LENGTH + TAG_LENGTH);
+  const iv = data.subarray(SALT_LENGTH, SALT_LENGTH + ivLength);
+  const tag = data.subarray(SALT_LENGTH + ivLength, SALT_LENGTH + ivLength + TAG_LENGTH);
+  const ciphertext = data.subarray(SALT_LENGTH + ivLength + TAG_LENGTH);
 
-  // Re-derive the same key from passphrase + stored salt
   const key = deriveKey(passphrase, salt);
-
   const decipher = createDecipheriv(ALGORITHM, key, iv);
   decipher.setAuthTag(tag);
 
   try {
     const decrypted = Buffer.concat([
       decipher.update(ciphertext),
-      decipher.final(), // This is where GCM verifies the auth tag — throws on tamper
+      decipher.final(),
     ]);
     return decrypted.toString('utf-8');
   } catch (err) {
-    // GCM authentication failure = wrong passphrase or tampered data.
-    // We normalize the error message for consistent handling.
     throw new Error('Decryption failed: invalid passphrase or tampered data');
   }
 }
