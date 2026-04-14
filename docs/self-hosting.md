@@ -507,6 +507,105 @@ outlook-cli account list
 
 > **Tip:** Multiple users in your organization can share the same Client ID. Each person authenticates with their own Microsoft credentials and gets their own private token cache. No one can access anyone else's data.
 
+### Multi-Account Examples
+
+The `--account` (or `-a`) flag selects which account to use for a command. The `--as` flag accesses another user's mailbox via delegate permissions. Here's a complete walkthrough.
+
+#### Default account behavior
+
+When you don't specify `--account`, the default account is used:
+
+```bash
+# These are equivalent (assuming "work" is the default account):
+outlook-cli mail inbox
+outlook-cli mail inbox --account work
+```
+
+Check which account is the default:
+
+```bash
+outlook-cli account list
+#   personal            john@outlook.com
+#   work     (default)  john@contoso.com
+```
+
+#### Switching between accounts
+
+```bash
+# Read personal inbox
+outlook-cli mail inbox --account personal
+
+# Read work inbox
+outlook-cli mail inbox --account work
+# or shorthand:
+outlook-cli mail inbox -a work
+
+# Search across accounts (run separately — no cross-account search):
+outlook-cli mail search "quarterly report" --account personal
+outlook-cli mail search "quarterly report" --account work
+
+# Check calendars for different accounts
+outlook-cli calendar today --account personal
+outlook-cli calendar today --account work
+```
+
+#### Running commands against different accounts
+
+Common multi-account workflows:
+
+```bash
+# Draft on work account, check calendar on personal
+outlook-cli mail draft --to "alice@contoso.com" --subject "Status" --body "Done." --account work
+outlook-cli calendar today --account personal
+
+# Watch mode on a specific account
+outlook-cli watch --account work --interval 30
+
+# Authentication status for each account
+outlook-cli auth status --account personal
+outlook-cli auth status --account work
+```
+
+#### Delegate access with `--as`
+
+The `--as` flag lets you access another user's mailbox — if they've granted you delegate permissions. You can combine `--account` and `--as`:
+
+```bash
+# Read your manager's inbox using your work credentials
+outlook-cli --account work --as manager@contoso.com mail inbox
+
+# Use a contact alias for convenience
+outlook-cli contacts alias set boss manager@contoso.com
+outlook-cli --account work --as boss mail inbox
+
+# Draft in a shared mailbox
+outlook-cli --account work --as shared-team@contoso.com mail draft \
+  --to "client@example.com" --subject "Follow-up" --body "..." --yes
+
+# Send a draft on behalf of the shared mailbox
+outlook-cli --account work --as shared-team@contoso.com mail send DRAFT_ID --yes
+
+# View a colleague's calendar (if they've shared it with you)
+outlook-cli --account work --as boss calendar today
+```
+
+#### Node.js vs .NET — same commands
+
+Both implementations accept the same flags:
+
+```bash
+# Node.js
+node bin/outlook-cli.js mail inbox --account work --as boss
+
+# .NET (published binary)
+outlook-cli.exe mail inbox --account work --as boss
+
+# .NET (dotnet run)
+dotnet run --project src/dotnet -- mail inbox --account work --as boss
+```
+
+> See [MULTI-ACCOUNT.md](MULTI-ACCOUNT.md) for account storage details and [DELEGATE-ACCESS.md](DELEGATE-ACCESS.md) for delegate permission setup.
+
 ---
 
 ## 8. Configure Permissions

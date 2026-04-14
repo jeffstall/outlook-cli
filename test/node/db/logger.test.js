@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { getDatabaseAt } from '../../../src/node/db/database.js';
+import Database from 'better-sqlite3';
+import { getDatabaseAt, CURRENT_SCHEMA_VERSION } from '../../../src/node/db/database.js';
 import {
   startOperation,
   completeOperation,
@@ -46,14 +47,21 @@ describe('database creation', () => {
 
   it('should track schema version', () => {
     const version = db.prepare('SELECT MAX(version) as v FROM schema_version').get();
-    expect(version.v).toBe(1);
+    expect(version.v).toBe(CURRENT_SCHEMA_VERSION);
+  });
+
+  it('should record migrated_at timestamp', () => {
+    const row = db.prepare('SELECT migrated_at FROM schema_version WHERE version = 1').get();
+    expect(row.migrated_at).toBeTruthy();
+    // Should be a valid ISO 8601 date
+    expect(new Date(row.migrated_at).toISOString()).toBe(row.migrated_at);
   });
 
   it('should be idempotent on re-run', () => {
     // Opening a second DB at the same path should not fail
     const db2 = getDatabaseAt(join(tempDir, 'test.db'));
     const version = db2.prepare('SELECT MAX(version) as v FROM schema_version').get();
-    expect(version.v).toBe(1);
+    expect(version.v).toBe(CURRENT_SCHEMA_VERSION);
     db2.close();
   });
 });
@@ -263,5 +271,95 @@ describe('getStats', () => {
     expect(stats.avgDurationMs).toBeNull();
     expect(stats.byCommand).toHaveLength(0);
     expect(stats.byAccount).toHaveLength(0);
+  });
+});
+
+describe('correlation_id', () => {
+  it('should auto-generate a correlation_id when not provided', () => {
+    const id = startOperation('work@example.com', 'mail inbox', 'GET /me/messages', null, null, db);
+    const op = getOperation(id, db);
+    expect(op.correlation_id).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('should use provided correlation_id', () => {
+    const corrId = 'custom-correlation-123';
+    const id = startOperation('work@example.com', 'mail inbox', 'GET /me/messages', null, null, db, corrId);
+    const op = getOperation(id, db);
+    expect(op.correlation_id).toBe(corrId);
+  });
+
+  it('should allow linking related operations via correlation_id', () => {
+    const corrId = 'shared-correlation';
+    const id1 = startOperation('work@example.com', 'mail inbox', 'op1', null, null, db, corrId);
+    const id2 = startOperation('work@example.com', 'mail fetch', 'op2', null, null, db, corrId);
+
+    const op1 = getOperation(id1, db);
+    const op2 = getOperation(id2, db);
+    expect(op1.correlation_id).toBe(corrId);
+    expect(op2.correlation_id).toBe(corrId);
+  });
+});
+
+describe('migration hardening', () => {
+  it('should run all migrations on fresh database', () => {
+    const freshDb = getDatabaseAt(join(tempDir, 'fresh.db'));
+    const versions = freshDb.prepare('SELECT version, migrated_at FROM schema_version ORDER BY version').all();
+    expect(versions).toHaveLength(CURRENT_SCHEMA_VERSION);
+    for (let i = 0; i < versions.length; i++) {
+      expect(versions[i].version).toBe(i + 1);
+      expect(versions[i].migrated_at).toBeTruthy();
+    }
+    freshDb.close();
+  });
+
+  it('should skip already-applied migrations', () => {
+    const dbPath = join(tempDir, 'reopen.db');
+    const db1 = getDatabaseAt(dbPath);
+    const versionsBefore = db1.prepare('SELECT version FROM schema_version ORDER BY version').all();
+    db1.close();
+
+    // Re-open — no new migrations should run
+    const db2 = getDatabaseAt(dbPath);
+    const versionsAfter = db2.prepare('SELECT version FROM schema_version ORDER BY version').all();
+    expect(versionsAfter).toEqual(versionsBefore);
+    db2.close();
+  });
+
+  it('should detect downgrade and throw clear error', () => {
+    const dbPath = join(tempDir, 'downgrade.db');
+
+    // Create a database and manually insert a future schema version
+    const rawDb = new Database(dbPath);
+    rawDb.pragma('journal_mode = WAL');
+    rawDb.exec(`CREATE TABLE IF NOT EXISTS schema_version (
+      version INTEGER PRIMARY KEY,
+      migrated_at TEXT NOT NULL
+    )`);
+    rawDb.prepare('INSERT INTO schema_version (version, migrated_at) VALUES (?, ?)').run(
+      999, new Date().toISOString()
+    );
+    rawDb.close();
+
+    expect(() => getDatabaseAt(dbPath)).toThrow(
+      `This database was created by a newer version of outlook-cli (schema v999). ` +
+      `This binary supports up to schema v${CURRENT_SCHEMA_VERSION}. Please upgrade.`
+    );
+  });
+
+  it('should be idempotent — running migrations twice produces same schema', () => {
+    const dbPath = join(tempDir, 'idempotent.db');
+    const db1 = getDatabaseAt(dbPath);
+
+    const tables1 = db1.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map(r => r.name);
+    const version1 = db1.prepare('SELECT MAX(version) as v FROM schema_version').get().v;
+    db1.close();
+
+    const db2 = getDatabaseAt(dbPath);
+    const tables2 = db2.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map(r => r.name);
+    const version2 = db2.prepare('SELECT MAX(version) as v FROM schema_version').get().v;
+    db2.close();
+
+    expect(tables2).toEqual(tables1);
+    expect(version2).toBe(version1);
   });
 });

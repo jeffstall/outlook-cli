@@ -12,6 +12,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using OutlookCli.Accounts;
+using OutlookCli.Database;
 using OutlookCli.Security;
 using OutlookCli.Watch;
 
@@ -46,6 +47,9 @@ namespace OutlookCli;
 [JsonSerializable(typeof(WatchEntry))]
 [JsonSerializable(typeof(WatchRule))]
 [JsonSerializable(typeof(WatchAction))]
+
+// Database / operations log types
+[JsonSerializable(typeof(OperationsStats))]
 
 // Anonymous-type replacements (used in Program.cs output)
 [JsonSerializable(typeof(SuccessResponse))]
