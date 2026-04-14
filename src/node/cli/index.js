@@ -19,6 +19,7 @@ import { registerCalendarCommands } from './calendar.js';
 import { registerContactsCommands } from './contacts.js';
 import { registerWatchCommands } from './watch.js';
 import { stampVersion } from '../version.js';
+import { OutlookCliError, formatError, formatErrorJson } from '../errors.js';
 
 const require = createRequire(import.meta.url);
 const versionInfo = require('../../shared/version.json');
@@ -48,5 +49,56 @@ export function createProgram() {
   registerContactsCommands(program);
   registerWatchCommands(program);
 
+  // Install global error handler on all commands
+  installGlobalErrorHandler(program);
+
   return program;
 }
+
+/**
+ * Wrap every command's action handler with error handling.
+ * Catches OutlookCliError (formatted with fix instructions) and
+ * generic errors (formatted with stack trace in verbose mode).
+ */
+function installGlobalErrorHandler(program) {
+  function wrapCommand(cmd) {
+    const listeners = cmd.listeners('command:*');
+    
+    // Wrap the action handler if one exists
+    const originalAction = cmd._actionHandler;
+    if (originalAction) {
+      cmd._actionHandler = async (...args) => {
+        try {
+          return await originalAction.apply(cmd, args);
+        } catch (error) {
+          handleCommandError(error, cmd);
+        }
+      };
+    }
+
+    // Recursively wrap subcommands
+    for (const sub of cmd.commands) {
+      wrapCommand(sub);
+    }
+  }
+
+  wrapCommand(program);
+}
+
+/**
+ * Handle a command error — format and print to stderr, set exit code.
+ */
+function handleCommandError(error, cmd) {
+  const globalOpts = cmd.optsWithGlobals?.() || cmd.opts?.() || {};
+  const verbose = globalOpts.verbose || false;
+  const isJson = globalOpts.json || globalOpts.format === 'json';
+
+  if (isJson) {
+    console.error(JSON.stringify(formatErrorJson(error), null, 2));
+  } else {
+    console.error(formatError(error, { verbose }));
+  }
+
+  process.exitCode = error instanceof OutlookCliError ? 1 : 2;
+}
+
