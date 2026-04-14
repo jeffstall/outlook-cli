@@ -19,5 +19,6 @@ package-lock.json
 # .NET / C# build artifacts
 src/dotnet/**/bin/
 src/dotnet/**/obj/
+publish/
 *.user
 *.suo

@@ -1,0 +1,247 @@
+#Requires -Version 7.0
+<#
+.SYNOPSIS
+    Unified build, test, and publish script for outlook-cli.
+
+.DESCRIPTION
+    Builds and tests both the Node.js and .NET implementations.
+    Optionally publishes NativeAOT binaries for specified platforms.
+
+.PARAMETER Target
+    What to build: 'node', 'dotnet', or 'all'. Default: 'all'.
+
+.PARAMETER Publish
+    After build+test, publish NativeAOT binaries.
+
+.PARAMETER Runtime
+    Comma-separated RIDs for publish, or 'all' for all 4 targets.
+    Default: current platform. Options: win-x64, win-arm64, osx-arm64, linux-x64.
+
+.PARAMETER TestOnly
+    Skip build, run tests only.
+
+.PARAMETER NoBuild
+    Skip build step (useful with -Publish to skip rebuild).
+
+.PARAMETER Configuration
+    Build configuration. Default: Release.
+
+.EXAMPLE
+    .\build.ps1 node              # Build + test Node.js
+    .\build.ps1 dotnet            # Build + test .NET
+    .\build.ps1 all               # Build + test both
+    .\build.ps1 dotnet -Publish   # Build, test, publish for current platform
+    .\build.ps1 dotnet -Publish -Runtime all            # All 4 targets
+    .\build.ps1 dotnet -Publish -Runtime win-x64,osx-arm64
+    .\build.ps1 node -TestOnly    # Run Node.js tests only
+#>
+
+param(
+    [Parameter(Position = 0)]
+    [ValidateSet('node', 'dotnet', 'all')]
+    [string]$Target = 'all',
+
+    [switch]$Publish,
+    [string]$Runtime,
+    [switch]$TestOnly,
+    [switch]$NoBuild,
+    [ValidateSet('Debug', 'Release')]
+    [string]$Configuration = 'Release'
+)
+
+$ErrorActionPreference = 'Stop'
+$script:ProjectRoot = $PSScriptRoot
+$script:DotnetProject = Join-Path $ProjectRoot 'src' 'dotnet' 'OutlookCli.csproj'
+$script:PublishDir = Join-Path $ProjectRoot 'publish'
+
+$AllRuntimes = @('win-x64', 'win-arm64', 'osx-arm64', 'linux-x64')
+
+# Determine current platform RID
+function Get-CurrentRid {
+    if ($IsWindows -or $env:OS -eq 'Windows_NT') {
+        $arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+        return if ($arch -eq 'Arm64') { 'win-arm64' } else { 'win-x64' }
+    }
+    elseif ($IsMacOS) { return 'osx-arm64' }
+    elseif ($IsLinux) { return 'linux-x64' }
+    else { return 'win-x64' }
+}
+
+# Track results for summary table
+$script:Results = [System.Collections.Generic.List[PSCustomObject]]::new()
+
+function Add-Result([string]$Step, [bool]$Success, [string]$Detail = '') {
+    $script:Results.Add([PSCustomObject]@{
+        Step    = $Step
+        Status  = if ($Success) { 'PASS' } else { 'FAIL' }
+        Detail  = $Detail
+    })
+}
+
+function Write-StepHeader([string]$Message) {
+    Write-Host ""
+    Write-Host "═══════════════════════════════════════════════════" -ForegroundColor Cyan
+    Write-Host "  $Message" -ForegroundColor Cyan
+    Write-Host "═══════════════════════════════════════════════════" -ForegroundColor Cyan
+}
+
+# ── Node.js ──────────────────────────────────────────────
+
+function Invoke-NodeBuild {
+    Write-StepHeader "Node.js: Install dependencies"
+    try {
+        Push-Location $ProjectRoot
+        npm install --prefer-offline --no-audit 2>&1 | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "npm install failed" }
+        Add-Result "Node.js install" $true
+    }
+    catch {
+        Add-Result "Node.js install" $false $_.Exception.Message
+        throw
+    }
+    finally { Pop-Location }
+}
+
+function Invoke-NodeTest {
+    Write-StepHeader "Node.js: Run tests"
+    try {
+        Push-Location $ProjectRoot
+        npx vitest run 2>&1 | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "Node.js tests failed" }
+        Add-Result "Node.js tests" $true
+    }
+    catch {
+        Add-Result "Node.js tests" $false $_.Exception.Message
+        throw
+    }
+    finally { Pop-Location }
+}
+
+# ── .NET ─────────────────────────────────────────────────
+
+function Invoke-DotnetBuild {
+    Write-StepHeader ".NET: Build ($Configuration)"
+    try {
+        dotnet build $script:DotnetProject -c $Configuration --nologo 2>&1 | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "dotnet build failed" }
+        Add-Result ".NET build" $true
+    }
+    catch {
+        Add-Result ".NET build" $false $_.Exception.Message
+        throw
+    }
+}
+
+function Invoke-DotnetTest {
+    $testProject = Join-Path $ProjectRoot 'test' 'dotnet' 'OutlookCli.Tests' 'OutlookCli.Tests.csproj'
+    if (Test-Path $testProject) {
+        Write-StepHeader ".NET: Run tests"
+        try {
+            dotnet test $testProject -c $Configuration --nologo 2>&1 | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw "dotnet tests failed" }
+            Add-Result ".NET tests" $true
+        }
+        catch {
+            Add-Result ".NET tests" $false $_.Exception.Message
+            throw
+        }
+    }
+    else {
+        Write-Host "  (No .NET test project found — skipping)" -ForegroundColor Yellow
+        Add-Result ".NET tests" $true "(no test project)"
+    }
+}
+
+function Invoke-DotnetPublish([string[]]$Rids) {
+    foreach ($rid in $Rids) {
+        Write-StepHeader ".NET: Publish NativeAOT — $rid"
+        $outDir = Join-Path $script:PublishDir $rid
+        try {
+            dotnet publish $script:DotnetProject `
+                -c $Configuration `
+                -r $rid `
+                --self-contained true `
+                /p:PublishAot=true `
+                -o $outDir `
+                --nologo 2>&1 | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw "publish failed for $rid" }
+
+            # Report binary size
+            $ext = if ($rid -like 'win-*') { '.exe' } else { '' }
+            $binary = Join-Path $outDir "outlook-cli$ext"
+            if (Test-Path $binary) {
+                $sizeMB = [math]::Round((Get-Item $binary).Length / 1MB, 1)
+                Add-Result "Publish $rid" $true "${sizeMB} MB"
+            }
+            else {
+                Add-Result "Publish $rid" $true "(binary location unknown)"
+            }
+        }
+        catch {
+            Add-Result "Publish $rid" $false $_.Exception.Message
+            throw
+        }
+    }
+}
+
+# ── Orchestration ────────────────────────────────────────
+
+function Show-Summary {
+    Write-Host ""
+    Write-Host "═══════════════════════════════════════════════════" -ForegroundColor White
+    Write-Host "  Build Summary" -ForegroundColor White
+    Write-Host "═══════════════════════════════════════════════════" -ForegroundColor White
+
+    $anyFail = $false
+    foreach ($r in $script:Results) {
+        $color = if ($r.Status -eq 'PASS') { 'Green' } else { 'Red'; $anyFail = $true }
+        $detail = if ($r.Detail) { " — $($r.Detail)" } else { '' }
+        Write-Host ("  [{0}] {1}{2}" -f $r.Status, $r.Step, $detail) -ForegroundColor $color
+    }
+
+    Write-Host ""
+    if ($anyFail) {
+        Write-Host "  ❌ One or more steps FAILED" -ForegroundColor Red
+        exit 1
+    }
+    else {
+        Write-Host "  ✅ All steps passed" -ForegroundColor Green
+    }
+}
+
+# ── Main ─────────────────────────────────────────────────
+
+$doNode = ($Target -eq 'node') -or ($Target -eq 'all')
+$doDotnet = ($Target -eq 'dotnet') -or ($Target -eq 'all')
+
+try {
+    if ($TestOnly) {
+        if ($doNode)   { Invoke-NodeTest }
+        if ($doDotnet) { Invoke-DotnetTest }
+    }
+    else {
+        if ($doNode -and -not $NoBuild) { Invoke-NodeBuild }
+        if ($doNode)                     { Invoke-NodeTest }
+        if ($doDotnet -and -not $NoBuild) { Invoke-DotnetBuild }
+        if ($doDotnet)                    { Invoke-DotnetTest }
+    }
+
+    if ($Publish -and $doDotnet) {
+        $rids = if ($Runtime -eq 'all') {
+            $AllRuntimes
+        }
+        elseif ($Runtime) {
+            $Runtime -split ','
+        }
+        else {
+            @(Get-CurrentRid)
+        }
+        Invoke-DotnetPublish $rids
+    }
+}
+catch {
+    # Error already logged via Add-Result
+}
+finally {
+    Show-Summary
+}
