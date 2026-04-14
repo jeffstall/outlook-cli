@@ -1,11 +1,30 @@
+/**
+ * Encrypted token cache plugin for MSAL.
+ *
+ * MSAL uses a plugin interface (ICachePlugin) with two hooks:
+ *   - beforeCacheAccess: called BEFORE any token operation → decrypt from disk
+ *   - afterCacheAccess:  called AFTER any token operation  → encrypt to disk
+ *
+ * Each account gets its own file: ~/.outlook-cli/cache-<alias>.enc
+ * The file contains: salt(32) + iv(16) + authTag(16) + ciphertext (AES-256-GCM)
+ *
+ * The passphrase is derived from either:
+ *   1. OUTLOOK_CLI_PASSPHRASE env var (recommended for shared/CI environments)
+ *   2. Machine-derived string: username + hostname + account alias (zero-config default)
+ *
+ * This is NOT a general-purpose key-value cache — it stores the serialized
+ * MSAL token cache which includes access tokens, refresh tokens, and account metadata.
+ */
 import { readFileSync, writeFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import { encrypt, decrypt, getPassphrase } from '../security/crypto.js';
 import { getAccountManager } from '../accounts/manager.js';
 
 /**
- * MSAL ICachePlugin implementation that encrypts the token cache at rest.
- * Each account gets its own cache file: ~/.outlook-cli/cache-<alias>.enc
+ * Create an MSAL-compatible cache plugin for a specific account.
+ *
+ * @param {string} accountAlias - Account nickname, used to derive file path and passphrase
+ * @returns {object} MSAL ICachePlugin with beforeCacheAccess and afterCacheAccess hooks
  */
 export function createCachePlugin(accountAlias) {
   const manager = getAccountManager();
@@ -13,6 +32,8 @@ export function createCachePlugin(accountAlias) {
   const passphrase = getPassphrase(accountAlias);
 
   return {
+    // MSAL calls this before reading/writing any tokens.
+    // We decrypt the on-disk cache and deserialize it into MSAL's in-memory cache.
     beforeCacheAccess: async (cacheContext) => {
       if (existsSync(cacheFile)) {
         try {
@@ -20,17 +41,25 @@ export function createCachePlugin(accountAlias) {
           const decrypted = decrypt(encryptedData, passphrase);
           cacheContext.tokenCache.deserialize(decrypted);
         } catch (err) {
-          // If decryption fails (wrong passphrase, corrupt file), start fresh
+          // Decryption failure = wrong passphrase, corrupt file, or file from
+          // a different machine (machine-derived passphrase won't match).
+          // Starting fresh means the user must re-authenticate, but it's safer
+          // than crashing or using stale tokens.
           console.error(`Warning: Could not decrypt token cache for "${accountAlias}": ${err.message}`);
           console.error('Starting with empty cache. You may need to re-authenticate.');
         }
       }
     },
 
+    // MSAL calls this after any token operation that changed the cache
+    // (new access token, refreshed token, etc.).
+    // We serialize MSAL's in-memory cache and encrypt it to disk.
     afterCacheAccess: async (cacheContext) => {
       if (cacheContext.cacheHasChanged) {
         const serialized = cacheContext.tokenCache.serialize();
         const encryptedData = encrypt(serialized, passphrase);
+        // Each write uses a fresh random salt + IV (from crypto.js), so the
+        // ciphertext is different even if the content hasn't changed.
         writeFileSync(cacheFile, encryptedData);
       }
     },

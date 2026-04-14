@@ -1,11 +1,28 @@
 /**
- * JWT scope validator — defense-in-depth against Mail.Send.
- * Decodes the JWT payload (no signature verification needed since
- * we're checking our own token's claims, not authenticating someone else).
+ * Defense-in-depth token scope validator.
  *
- * For personal Microsoft accounts, access tokens are opaque (not JWT).
- * In that case, use validateGrantedScopes() with the MSAL response's
- * scopes array instead.
+ * PURPOSE: Even though we never request Mail.Send in our scope list (msal-client.js),
+ * this module validates every token before use to ensure it doesn't contain dangerous
+ * scopes. This catches scenarios where:
+ *   - The App Registration was misconfigured with admin-granted Mail.Send
+ *   - A token was somehow obtained through a different flow
+ *   - The MSAL library behavior changes in a future version
+ *
+ * SCOPE SECURITY MODEL:
+ *   FORBIDDEN:
+ *     Mail.Send         → Direct send from own account. NEVER allowed.
+ *     Mail.ReadWrite.All → Application-level access to ALL mailboxes. NEVER allowed.
+ *
+ *   ALLOWED (despite sounding dangerous):
+ *     Mail.Send.Shared  → Send on behalf of delegate. This is a SEPARATE permission
+ *                         from Mail.Send. It only works when the mailbox owner has
+ *                         explicitly granted you delegate access in Outlook. Having
+ *                         Mail.Send.Shared does NOT let you send as yourself.
+ *
+ * TOKEN FORMATS:
+ *   Work/school accounts → JWT (3-part base64 token with decodable scp claim)
+ *   Personal accounts    → Opaque token (not a JWT, cannot be decoded)
+ *   For opaque tokens, we validate via the MSAL result's scopes array instead.
  */
 
 // Mail.Send (direct send from own account) remains forbidden.
@@ -14,16 +31,22 @@ const FORBIDDEN_SCOPES = ['Mail.Send', 'Mail.ReadWrite.All'];
 
 /**
  * Decode a JWT payload without verifying the signature.
- * Returns null if the token is not a valid JWT (e.g., opaque token).
+ *
+ * We don't need signature verification because we're inspecting our OWN token's
+ * claims — we're not authenticating someone else. We just want to read the `scp`
+ * claim to check for forbidden scopes.
+ *
+ * @returns {object|null} Parsed payload, or null for opaque (non-JWT) tokens
  */
 export function decodeJwtPayload(token) {
   if (!token || typeof token !== 'string') {
     return null;
   }
 
+  // JWTs have exactly 3 parts separated by dots: header.payload.signature
   const parts = token.split('.');
   if (parts.length !== 3) {
-    return null; // opaque token — not a JWT
+    return null; // Opaque token — personal Microsoft accounts return these
   }
 
   try {
@@ -35,7 +58,9 @@ export function decodeJwtPayload(token) {
 }
 
 /**
- * Check if a set of scope strings contains any forbidden scopes.
+ * Check if any scopes in the given array are forbidden.
+ * Uses case-insensitive comparison (accent-sensitive) because Microsoft
+ * may return scopes with different casing.
  */
 function findForbiddenScopes(scopes) {
   return scopes.filter(s =>
@@ -44,16 +69,20 @@ function findForbiddenScopes(scopes) {
 }
 
 /**
- * Check if a token contains any forbidden scopes.
- * Returns { valid: true } or { valid: false, forbidden: [...] }.
- * Returns { valid: true, opaque: true } if the token is not a JWT.
+ * Check if a raw token string contains any forbidden scopes.
+ *
+ * @param {string} token - Raw access token string
+ * @returns {{ valid: boolean, forbidden?: string[], opaque?: boolean, scopes: string[] }}
  */
 export function checkScopes(token) {
   const payload = decodeJwtPayload(token);
   if (!payload) {
+    // Opaque token — we can't check scopes from the token itself.
+    // The caller should use validateTokenScopes() with the MSAL result instead.
     return { valid: true, opaque: true, scopes: [] };
   }
 
+  // The `scp` claim is a space-separated string of granted scopes
   const scp = payload.scp || '';
   const scopes = typeof scp === 'string' ? scp.split(' ') : [];
   const forbidden = findForbiddenScopes(scopes);
@@ -66,11 +95,20 @@ export function checkScopes(token) {
 }
 
 /**
- * Validate token scopes — throws if any forbidden scopes are present.
- * Accepts either a JWT token string or an MSAL AuthenticationResult.
+ * Validate token scopes and throw if any forbidden scopes are present.
+ *
+ * Called by GraphClient.getToken() on every token acquisition as defense-in-depth.
+ * Accepts two input types:
+ *   1. MSAL AuthenticationResult object (has .scopes array and .accessToken)
+ *   2. Raw JWT token string (legacy path)
+ *
+ * For MSAL results, we check both the scopes array AND the JWT claims (if decodable).
+ * For opaque tokens (personal accounts), the scopes array is the only source of truth.
+ *
+ * @throws {Error} If any forbidden scope is detected
  */
 export function validateTokenScopes(tokenOrResult) {
-  // If given an MSAL result object with a scopes array, check that
+  // Path 1: MSAL result object with a scopes array
   if (tokenOrResult && typeof tokenOrResult === 'object' && Array.isArray(tokenOrResult.scopes)) {
     const forbidden = findForbiddenScopes(tokenOrResult.scopes);
     if (forbidden.length > 0) {
@@ -80,7 +118,7 @@ export function validateTokenScopes(tokenOrResult) {
         'Please re-register the Azure app without Mail.Send.'
       );
     }
-    // Also check the access token if it's a JWT
+    // Belt-and-suspenders: also decode and check the JWT if possible
     if (tokenOrResult.accessToken) {
       const jwtResult = checkScopes(tokenOrResult.accessToken);
       if (!jwtResult.valid) {
@@ -94,7 +132,7 @@ export function validateTokenScopes(tokenOrResult) {
     return { valid: true, scopes: tokenOrResult.scopes };
   }
 
-  // Legacy path: raw token string
+  // Path 2: Raw token string (for backward compatibility / direct use)
   const result = checkScopes(tokenOrResult);
   if (!result.valid) {
     throw new Error(
