@@ -19,6 +19,8 @@ import { registerCalendarCommands } from './calendar.js';
 import { registerContactsCommands } from './contacts.js';
 import { registerWatchCommands } from './watch.js';
 import { registerDoctorCommand } from './doctor.js';
+import { registerUpgradeCommand, runStartupMigration } from './upgrade.js';
+import { registerLogCommands } from './log.js';
 import { stampVersion } from '../version.js';
 import { OutlookCliError, formatError, formatErrorJson } from '../errors.js';
 
@@ -50,6 +52,32 @@ export function createProgram() {
   registerContactsCommands(program);
   registerWatchCommands(program);
   registerDoctorCommand(program);
+  registerUpgradeCommand(program);
+  registerLogCommands(program);
+
+  // G1: Run startup migration before any command executes.
+  // This ensures config files and database are at current schema.
+  program.hook('preAction', (thisCommand) => {
+    // Skip migration check for the upgrade command itself (it does its own checks)
+    const commandName = thisCommand.args?.[0] || thisCommand.name?.();
+    if (commandName === 'upgrade') return;
+
+    try {
+      const verbose = thisCommand.opts?.()?.verbose || false;
+      const { messages, errors } = runStartupMigration({ verbose });
+
+      for (const msg of messages) {
+        console.error(`ℹ️  ${msg}`);
+      }
+      for (const err of errors) {
+        console.error(`⚠️  ${err}`);
+      }
+    } catch (error) {
+      // G3: Breaking change detected — show actionable error and exit
+      handleCommandError(error, thisCommand);
+      process.exit(process.exitCode || 2);
+    }
+  });
 
   // Install global error handler on all commands
   installGlobalErrorHandler(program);

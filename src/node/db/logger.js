@@ -15,15 +15,29 @@
  *   }
  */
 import { randomUUID } from 'crypto';
+import { userInfo } from 'os';
+import { createRequire } from 'module';
 import { getDatabase } from './database.js';
 
-export function startOperation(account, command, operation, requestSummary = null, parentId = null, db = null) {
+const require = createRequire(import.meta.url);
+const versionInfo = require('../../shared/version.json');
+
+function getOsUser() {
+  try {
+    return userInfo().username;
+  } catch {
+    return process.env.USER || process.env.USERNAME || 'unknown';
+  }
+}
+
+export function startOperation(account, command, operation, requestSummary = null, parentId = null, db = null, correlationId = null) {
   const id = randomUUID();
+  const corrId = correlationId || randomUUID();
   db = db || getDatabase();
   db.prepare(`
-    INSERT INTO operations (id, parent_id, account, command, operation, status, started_at, request_summary)
-    VALUES (?, ?, ?, ?, ?, 'started', datetime('now'), ?)
-  `).run(id, parentId, account, command, operation, requestSummary ? JSON.stringify(requestSummary) : null);
+    INSERT INTO operations (id, parent_id, account, command, operation, status, started_at, request_summary, correlation_id, user, runtime, version)
+    VALUES (?, ?, ?, ?, ?, 'started', datetime('now'), ?, ?, ?, 'node', ?)
+  `).run(id, parentId, account, command, operation, requestSummary ? JSON.stringify(requestSummary) : null, corrId, getOsUser(), versionInfo.version);
   return id;
 }
 
@@ -93,6 +107,54 @@ export function compactOperations(beforeDate, db = null) {
   db = db || getDatabase();
   const result = db.prepare('DELETE FROM operations WHERE started_at < ?').run(beforeDate);
   return result.changes;
+}
+
+export function listByCorrelationId(correlationId, db = null) {
+  db = db || getDatabase();
+  return db.prepare('SELECT * FROM operations WHERE correlation_id = ? ORDER BY started_at').all(correlationId);
+}
+
+export function getSummary(days = 7, db = null) {
+  db = db || getDatabase();
+  const since = new Date(Date.now() - days * 86400000).toISOString();
+
+  const total = db.prepare("SELECT COUNT(*) as count FROM operations WHERE started_at >= ?").get(since).count;
+  const errors = db.prepare("SELECT COUNT(*) as count FROM operations WHERE status = 'failed' AND started_at >= ?").get(since).count;
+  const avgLatency = db.prepare("SELECT AVG(duration_ms) as avg FROM operations WHERE duration_ms IS NOT NULL AND started_at >= ?").get(since).avg;
+  const throttled = db.prepare("SELECT COUNT(*) as count FROM operations WHERE error_message LIKE '%throttl%' AND started_at >= ?").get(since).count;
+
+  const perDay = db.prepare(`
+    SELECT DATE(started_at) as day, COUNT(*) as count
+    FROM operations WHERE started_at >= ?
+    GROUP BY DATE(started_at) ORDER BY day
+  `).all(since);
+
+  const topOperations = db.prepare(`
+    SELECT command, COUNT(*) as count
+    FROM operations WHERE started_at >= ?
+    GROUP BY command ORDER BY count DESC LIMIT 10
+  `).all(since);
+
+  const perAccount = db.prepare(`
+    SELECT account, COUNT(*) as total,
+           SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as errors,
+           AVG(duration_ms) as avg_latency_ms
+    FROM operations WHERE started_at >= ?
+    GROUP BY account ORDER BY total DESC
+  `).all(since);
+
+  return {
+    days,
+    since,
+    total,
+    errors,
+    errorRate: total > 0 ? (errors / total * 100).toFixed(1) : '0.0',
+    avgLatencyMs: avgLatency !== null ? Math.round(avgLatency) : null,
+    throttled,
+    perDay,
+    topOperations,
+    perAccount,
+  };
 }
 
 export function getStats(db = null) {

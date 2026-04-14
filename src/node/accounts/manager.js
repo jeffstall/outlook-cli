@@ -33,6 +33,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'fs';
 import { join } from 'path';
 import { homedir } from 'os';
+import { validateSchema, stampSchema } from '../config-schema.js';
 
 const CONFIG_DIR = join(homedir(), '.outlook-cli');
 const ACCOUNTS_FILE = join(CONFIG_DIR, 'accounts.json');
@@ -48,22 +49,34 @@ function ensureConfigDir() {
 
 /**
  * Load accounts.json from disk. Returns a blank registry on missing or corrupted file.
+ * Validates and migrates the schema version on load.
  */
 function loadAccounts() {
   ensureConfigDir();
   if (!existsSync(ACCOUNTS_FILE)) {
-    return { defaultAccount: null, accounts: {} };
+    return { defaultAccount: null, accounts: {}, _schema: 0 };
   }
   try {
-    return JSON.parse(readFileSync(ACCOUNTS_FILE, 'utf-8'));
-  } catch {
+    const raw = JSON.parse(readFileSync(ACCOUNTS_FILE, 'utf-8'));
+    const { data, migrated } = validateSchema(raw, 'accounts', ACCOUNTS_FILE);
+    if (migrated) {
+      // Persist the migrated data so we don't re-migrate next time
+      writeFileSync(ACCOUNTS_FILE, JSON.stringify(data, null, 2), 'utf-8');
+    }
+    return data;
+  } catch (err) {
+    // Re-throw schema errors (ConfigError) so the user sees them
+    if (err?.code === 'CONFIG_TOO_NEW') {
+      throw err;
+    }
     return { defaultAccount: null, accounts: {} };
   }
 }
 
 function saveAccounts(data) {
   ensureConfigDir();
-  writeFileSync(ACCOUNTS_FILE, JSON.stringify(data, null, 2), 'utf-8');
+  const stamped = stampSchema(data, 'accounts');
+  writeFileSync(ACCOUNTS_FILE, JSON.stringify(stamped, null, 2), 'utf-8');
 }
 
 class AccountManager {
