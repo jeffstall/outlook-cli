@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { render, resolveFormat, writeOutput } from '../src/output/render.js';
-import * as markdown from '../src/output/markdown.js';
-import * as html from '../src/output/html.js';
+import { render, resolveFormat, writeOutput } from '../../../src/node/output/render.js';
+import * as markdown from '../../../src/node/output/markdown.js';
+import * as html from '../../../src/node/output/html.js';
 import { readFileSync, mkdirSync, rmSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { encrypt, decrypt, getPassphrase } from '../src/security/crypto.js';
+import { encrypt, decrypt, getPassphrase } from '../../../src/node/security/crypto.js';
 
 describe('AES-256-GCM Crypto', () => {
   const passphrase = 'test-passphrase-for-unit-tests';

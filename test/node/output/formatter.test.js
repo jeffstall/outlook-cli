@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatOutput } from '../src/output/formatter.js';
+import { formatOutput } from '../../../src/node/output/formatter.js';
 
 describe('Output Formatter', () => {
   it('should format JSON output to stdout', () => {

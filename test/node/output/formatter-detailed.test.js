@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mailList, mailDetail, folderList, eventList, eventDetail, calendarList, contactList } from '../src/output/formatter.js';
+import { mailList, mailDetail, folderList, eventList, eventDetail, calendarList, contactList } from '../../../src/node/output/formatter.js';
 
 describe('Mail List Formatter', () => {
   it('should handle empty message list', () => {

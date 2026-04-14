@@ -17,7 +17,7 @@ Thumbs.db
 package-lock.json
 
 # .NET / C# build artifacts
-csharp/**/bin/
-csharp/**/obj/
+src/dotnet/**/bin/
+src/dotnet/**/obj/
 *.user
 *.suo
