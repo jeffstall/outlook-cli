@@ -31,6 +31,7 @@ using OutlookCli.Contacts;
 using OutlookCli.Graph;
 using OutlookCli.Output;
 using OutlookCli.Security;
+using OutlookCli.Watch;
 
 // ── Version stamp (staleness detection) ────────────────
 VersionInfo.StampVersion();
@@ -1314,6 +1315,165 @@ aliasCommand.AddCommand(aliasListCommand);
 
 contactsCommand.AddCommand(aliasCommand);
 rootCommand.AddCommand(contactsCommand);
+
+// ═══════════════════════════════════════════════════════════════════════════
+// WATCH COMMAND — multi-job delta-query based watching with rules engine
+// ═══════════════════════════════════════════════════════════════════════════
+
+var watchCommand = new Command("watch", "Watch for email/calendar changes with rules engine");
+
+var watchConfigOption = new Option<string?>("--config", "Path to watch config JSON file");
+var watchValidateOption = new Option<bool>("--validate", "Validate config file without running");
+var watchIntervalOption = new Option<int>("--interval", () => 60, "Polling interval in seconds (single-account mode)");
+var watchJsonlOption = new Option<bool>("--jsonl", "Emit events as JSONL to stdout");
+var watchNoMailOption = new Option<bool>("--no-mail", "Skip mail watching (single-account mode)");
+var watchNoCalendarOption = new Option<bool>("--no-calendar", "Skip calendar watching (single-account mode)");
+var watchFolderOption = new Option<string>("--folder", () => "Inbox", "Mail folder to watch (single-account mode)");
+
+watchCommand.AddOption(watchConfigOption);
+watchCommand.AddOption(watchValidateOption);
+watchCommand.AddOption(watchIntervalOption);
+watchCommand.AddOption(watchJsonlOption);
+watchCommand.AddOption(watchNoMailOption);
+watchCommand.AddOption(watchNoCalendarOption);
+watchCommand.AddOption(watchFolderOption);
+
+watchCommand.SetHandler(async (context) =>
+{
+    var configPath = context.ParseResult.GetValueForOption(watchConfigOption);
+    var validate = context.ParseResult.GetValueForOption(watchValidateOption);
+    var interval = context.ParseResult.GetValueForOption(watchIntervalOption);
+    var jsonl = context.ParseResult.GetValueForOption(watchJsonlOption);
+    var noMail = context.ParseResult.GetValueForOption(watchNoMailOption);
+    var noCalendar = context.ParseResult.GetValueForOption(watchNoCalendarOption);
+    var folder = context.ParseResult.GetValueForOption(watchFolderOption) ?? "Inbox";
+    var acct = context.ParseResult.GetValueForOption(accountOption);
+    var asEmail = context.ParseResult.GetValueForOption(asOption);
+    var isJson = context.ParseResult.GetValueForOption(jsonOption);
+    var fmt = context.ParseResult.GetValueForOption(formatOption);
+    var ct = context.GetCancellationToken();
+
+    // Determine JSONL mode
+    if (isJson || fmt == "json") jsonl = true;
+
+    if (!string.IsNullOrEmpty(configPath))
+    {
+        // Config-based multi-job mode
+        try
+        {
+            var config = WatchConfig.Load(configPath);
+            if (validate)
+            {
+                Console.Error.WriteLine($"✅ Watch config is valid ({config.Watches.Count} watch job(s)).");
+                return;
+            }
+
+            var manager = new WatchManager(config, alias =>
+            {
+                var (account, resolvedAlias) = AccountManager.ResolveAccount(alias);
+                return GraphClient.CreateGraphClient(resolvedAlias, account, null);
+            }, jsonl);
+
+            await manager.RunAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"❌ {ex.Message}");
+            context.ExitCode = 1;
+        }
+    }
+    else
+    {
+        // Single-account backward-compatible mode
+        if (interval < 30)
+        {
+            Console.Error.WriteLine("⚠️  Minimum interval is 30 seconds.");
+            context.ExitCode = 1;
+            return;
+        }
+
+        var client = BuildClient(acct, asEmail);
+        var store = new DeltaStore(acct ?? AccountManager.ResolveAccount(acct).Alias);
+        var delta = new DeltaService(client, store);
+
+        Console.Error.WriteLine($"Watching every {interval}s (Ctrl+C to stop)...");
+
+        // Initial sync (suppress output)
+        if (!noMail) await delta.SyncMailAsync(folder, ct);
+        if (!noCalendar) await delta.SyncCalendarAsync(ct);
+        Console.Error.WriteLine("Initial sync complete. Watching for changes...");
+
+        while (!ct.IsCancellationRequested)
+        {
+            try { await Task.Delay(interval * 1000, ct); }
+            catch (OperationCanceledException) { break; }
+
+            try
+            {
+                if (!noMail)
+                {
+                    var mailResult = await delta.SyncMailAsync(folder, ct);
+                    foreach (var item in mailResult.Changed)
+                    {
+                        if (jsonl)
+                        {
+                            using var stream = new MemoryStream();
+                            using var writer = new Utf8JsonWriter(stream);
+                            writer.WriteStartObject();
+                            writer.WriteString("type", "mail.changed");
+                            writer.WriteString("timestamp", DateTime.UtcNow.ToString("o"));
+                            writer.WritePropertyName("data");
+                            item.WriteTo(writer);
+                            writer.WriteEndObject();
+                            writer.Flush();
+                            Console.Out.WriteLine(System.Text.Encoding.UTF8.GetString(stream.ToArray()));
+                        }
+                        else
+                        {
+                            var subject = item.TryGetProperty("subject", out var s) ? s.GetString() : "(no subject)";
+                            Console.Error.WriteLine($"  📧 {subject}");
+                        }
+                    }
+                }
+
+                if (!noCalendar)
+                {
+                    var calResult = await delta.SyncCalendarAsync(ct);
+                    foreach (var item in calResult.Changed)
+                    {
+                        if (jsonl)
+                        {
+                            using var stream = new MemoryStream();
+                            using var writer = new Utf8JsonWriter(stream);
+                            writer.WriteStartObject();
+                            writer.WriteString("type", "calendar.changed");
+                            writer.WriteString("timestamp", DateTime.UtcNow.ToString("o"));
+                            writer.WritePropertyName("data");
+                            item.WriteTo(writer);
+                            writer.WriteEndObject();
+                            writer.Flush();
+                            Console.Out.WriteLine(System.Text.Encoding.UTF8.GetString(stream.ToArray()));
+                        }
+                        else
+                        {
+                            var subject = item.TryGetProperty("subject", out var s) ? s.GetString() : "(no subject)";
+                            Console.Error.WriteLine($"  📅 {subject}");
+                        }
+                    }
+                }
+            }
+            catch (OperationCanceledException) { break; }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"  ⚠ Sync error: {ex.Message}");
+            }
+        }
+
+        Console.Error.WriteLine("\nWatch stopped.");
+    }
+});
+
+rootCommand.AddCommand(watchCommand);
 
 // ── Helper: parse comma-separated recipients ──
 static JsonArray ParseRecipients(string value)
