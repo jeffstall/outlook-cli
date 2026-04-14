@@ -26,6 +26,7 @@ import * as mailApi from '../graph/mail.js';
 import { output, resolveFormat } from '../output/render.js';
 import { loadInput, mergeInput, resolveBody } from '../input.js';
 import { resolveAlias, resolveRecipients } from '../contacts/aliases.js';
+import { saveResultIds, resolveId } from '../output/last-results.js';
 import { createInterface } from 'readline';
 
 /**
@@ -120,6 +121,7 @@ export function registerMailCommands(program) {
         unreadOnly: opts.unread,
       });
 
+      saveResultIds(messages);
       await output(messages, 'mailList', globalOpts);
     });
 
@@ -132,7 +134,7 @@ export function registerMailCommands(program) {
       const globalOpts = program.opts();
       const jsonInput = await loadInput(options.input);
       const opts = mergeInput(jsonInput, { plain: options.plain });
-      const id = messageId || opts.messageId;
+      const id = resolveId(messageId || opts.messageId);
 
       if (!id) {
         console.error('Error: messageId is required (positional arg or "messageId" in --input JSON)');
@@ -164,6 +166,7 @@ export function registerMailCommands(program) {
       const client = await buildClient(globalOpts);
       const messages = await mailApi.searchMessages(client, q, { top: parseInt(opts.top || '25') });
 
+      saveResultIds(messages);
       await output(messages, 'mailList', globalOpts);
     });
 
@@ -268,7 +271,7 @@ export function registerMailCommands(program) {
         bodyContentType: options.bodyContentType,
         replyAll: options.all, yes: options.yes,
       });
-      const id = messageId || opts.messageId;
+      const id = resolveId(messageId || opts.messageId);
 
       if (!id) {
         console.error('Error: messageId is required (positional arg or "messageId" in --input JSON)');
@@ -321,7 +324,7 @@ export function registerMailCommands(program) {
         bodyFile: options.bodyFile, bodyContentType: options.bodyContentType,
         yes: options.yes,
       });
-      const id = messageId || opts.messageId;
+      const id = resolveId(messageId || opts.messageId);
 
       if (!id) {
         console.error('Error: messageId is required (positional arg or "messageId" in --input JSON)');
@@ -374,7 +377,7 @@ export function registerMailCommands(program) {
       const globalOpts = program.opts();
       const jsonInput = await loadInput(options.input);
       const opts = mergeInput(jsonInput, { folder: options.folder, yes: options.yes });
-      const id = messageId || opts.messageId;
+      const id = resolveId(messageId || opts.messageId);
 
       if (!id) {
         console.error('Error: messageId is required (positional arg or "messageId" in --input JSON)');
@@ -408,7 +411,7 @@ export function registerMailCommands(program) {
       const globalOpts = program.opts();
       const jsonInput = await loadInput(options.input);
       const opts = mergeInput(jsonInput, { unflag: options.unflag });
-      const id = messageId || opts.messageId;
+      const id = resolveId(messageId || opts.messageId);
 
       if (!id) {
         console.error('Error: messageId is required (positional arg or "messageId" in --input JSON)');
@@ -432,7 +435,7 @@ export function registerMailCommands(program) {
       const globalOpts = program.opts();
       const jsonInput = await loadInput(options.input);
       const opts = mergeInput(jsonInput, { unread: options.unread });
-      const id = messageId || opts.messageId;
+      const id = resolveId(messageId || opts.messageId);
 
       if (!id) {
         console.error('Error: messageId is required (positional arg or "messageId" in --input JSON)');
@@ -460,7 +463,7 @@ export function registerMailCommands(program) {
       const globalOpts = program.opts();
       const jsonInput = await loadInput(options.input);
       const opts = mergeInput(jsonInput, { yes: options.yes });
-      const id = messageId || opts.messageId;
+      const id = resolveId(messageId || opts.messageId);
 
       if (!id) {
         console.error('Error: messageId is required (positional arg or "messageId" in --input JSON)');

@@ -99,30 +99,33 @@ export function mailList(messages) {
 
   const lines = [''];
   lines.push(padColumns([
+    { text: '#', width: 4 },
     { text: '  ', width: 2 },
     { text: 'From', width: 30 },
-    { text: 'Subject', width: 45 },
-    { text: 'Date', width: 18 },
+    { text: 'Subject', width: 55 },
+    { text: 'Date', width: 16 },
   ]));
-  lines.push('─'.repeat(97));
+  lines.push('─'.repeat(112));
 
-  for (const msg of messages) {
+  for (let i = 0; i < messages.length; i++) {
+    const msg = messages[i];
     const readMarker = msg.isRead ? '  ' : '●';
     const flagMarker = msg.flag?.flagStatus === 'flagged' ? '⚑' : ' ';
     const from = truncate(msg.from?.emailAddress?.name || msg.from?.emailAddress?.address || '(unknown)', 28);
-    const subject = truncate(msg.subject || '(no subject)', 43);
+    const subject = truncate(msg.subject || '(no subject)', 53);
     const date = formatDate(msg.receivedDateTime);
 
     lines.push(padColumns([
+      { text: `#${i + 1}`, width: 4 },
       { text: `${readMarker}${flagMarker}`, width: 2 },
       { text: from, width: 30 },
-      { text: subject, width: 45 },
-      { text: date, width: 18 },
+      { text: subject, width: 55 },
+      { text: date, width: 16 },
     ]));
   }
 
   lines.push('');
-  lines.push(`${messages.length} message(s)`);
+  lines.push(`${messages.length} message(s) — use #N with read, reply, forward, move, flag, mark-read, send`);
   return lines.join('\n');
 }
 

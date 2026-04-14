@@ -487,6 +487,7 @@ inboxCommand.SetHandler(async (context) =>
     {
         var client = BuildClient(acct, asEmail);
         var messages = await MailService.ListMessagesAsync(client, folder, top, unread);
+        if (messages.HasValue) LastResults.SaveResultIds(messages.Value);
         await RenderOutput(messages, "mailList", fmt, isJson, outFile);
     }
     catch (Exception ex) { Console.Error.WriteLine($"Error: {ex.Message}"); context.ExitCode = 1; }
@@ -507,7 +508,7 @@ readCommand.SetHandler(async (context) =>
     var fmt = context.ParseResult.GetValueForOption(formatOption);
     var isJson = context.ParseResult.GetValueForOption(jsonOption);
     var outFile = context.ParseResult.GetValueForOption(outputOption);
-    var msgId = context.ParseResult.GetValueForArgument(readMsgIdArg);
+    var msgId = LastResults.ResolveId(context.ParseResult.GetValueForArgument(readMsgIdArg));
     var plain = context.ParseResult.GetValueForOption(plainOption);
 
     if (string.IsNullOrEmpty(msgId))
@@ -555,6 +556,7 @@ searchCommand.SetHandler(async (context) =>
     {
         var client = BuildClient(acct, asEmail);
         var messages = await MailService.SearchMessagesAsync(client, query, top);
+        if (messages.HasValue) LastResults.SaveResultIds(messages.Value);
         await RenderOutput(messages, "mailList", fmt, isJson, outFile);
     }
     catch (Exception ex) { Console.Error.WriteLine($"Error: {ex.Message}"); context.ExitCode = 1; }
@@ -694,7 +696,7 @@ replyCommand.SetHandler(async (context) =>
     var fmt = context.ParseResult.GetValueForOption(formatOption);
     var isJson = context.ParseResult.GetValueForOption(jsonOption);
     var outFile = context.ParseResult.GetValueForOption(outputOption);
-    var msgId = context.ParseResult.GetValueForArgument(replyMsgIdArg);
+    var msgId = LastResults.ResolveId(context.ParseResult.GetValueForArgument(replyMsgIdArg));
     var body = context.ParseResult.GetValueForOption(replyBodyOption);
     var bodyFile = context.ParseResult.GetValueForOption(replyBodyFileOption);
     var bodyContentType = context.ParseResult.GetValueForOption(replyBodyTypeOption);
@@ -746,7 +748,7 @@ forwardCommand.SetHandler(async (context) =>
     var fmt = context.ParseResult.GetValueForOption(formatOption);
     var isJson = context.ParseResult.GetValueForOption(jsonOption);
     var outFile = context.ParseResult.GetValueForOption(outputOption);
-    var msgId = context.ParseResult.GetValueForArgument(fwdMsgIdArg);
+    var msgId = LastResults.ResolveId(context.ParseResult.GetValueForArgument(fwdMsgIdArg));
     var to = context.ParseResult.GetValueForOption(fwdToOption);
     var comment = context.ParseResult.GetValueForOption(fwdCommentOption) ?? "";
     var bodyFile = context.ParseResult.GetValueForOption(fwdBodyFileOption);
@@ -795,7 +797,7 @@ moveCommand.SetHandler(async (context) =>
     var fmt = context.ParseResult.GetValueForOption(formatOption);
     var isJson = context.ParseResult.GetValueForOption(jsonOption);
     var outFile = context.ParseResult.GetValueForOption(outputOption);
-    var msgId = context.ParseResult.GetValueForArgument(moveMsgIdArg);
+    var msgId = LastResults.ResolveId(context.ParseResult.GetValueForArgument(moveMsgIdArg));
     var folder = context.ParseResult.GetValueForOption(moveFolderOption);
 
     if (string.IsNullOrEmpty(msgId))
@@ -835,7 +837,7 @@ flagCommand.SetHandler(async (context) =>
     var fmt = context.ParseResult.GetValueForOption(formatOption);
     var isJson = context.ParseResult.GetValueForOption(jsonOption);
     var outFile = context.ParseResult.GetValueForOption(outputOption);
-    var msgId = context.ParseResult.GetValueForArgument(flagMsgIdArg);
+    var msgId = LastResults.ResolveId(context.ParseResult.GetValueForArgument(flagMsgIdArg));
     var unflag = context.ParseResult.GetValueForOption(unflagOption);
 
     if (string.IsNullOrEmpty(msgId))
@@ -870,7 +872,7 @@ markReadCommand.SetHandler(async (context) =>
     var fmt = context.ParseResult.GetValueForOption(formatOption);
     var isJson = context.ParseResult.GetValueForOption(jsonOption);
     var outFile = context.ParseResult.GetValueForOption(outputOption);
-    var msgId = context.ParseResult.GetValueForArgument(markReadMsgIdArg);
+    var msgId = LastResults.ResolveId(context.ParseResult.GetValueForArgument(markReadMsgIdArg));
     var markUnread = context.ParseResult.GetValueForOption(markUnreadOption);
 
     if (string.IsNullOrEmpty(msgId))
@@ -905,7 +907,7 @@ sendCommand.SetHandler(async (context) =>
     var fmt = context.ParseResult.GetValueForOption(formatOption);
     var isJson = context.ParseResult.GetValueForOption(jsonOption);
     var outFile = context.ParseResult.GetValueForOption(outputOption);
-    var msgId = context.ParseResult.GetValueForArgument(sendMsgIdArg);
+    var msgId = LastResults.ResolveId(context.ParseResult.GetValueForArgument(sendMsgIdArg));
 
     if (string.IsNullOrEmpty(msgId))
     {

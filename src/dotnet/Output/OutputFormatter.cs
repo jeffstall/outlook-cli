@@ -162,9 +162,10 @@ public static class OutputFormatter
 
             var lines = new List<string> { "" };
             lines.Add(PadColumns(
-                ("  ", 2), ("From", 30), ("Subject", 45), ("Date", 18)));
-            lines.Add(new string('─', 97));
+                ("#", 4), ("  ", 2), ("From", 30), ("Subject", 55), ("Date", 16)));
+            lines.Add(new string('─', 112));
 
+            var index = 1;
             foreach (var msg in messages.EnumerateArray())
             {
                 var isRead = GetBool(msg, "isRead");
@@ -174,15 +175,16 @@ public static class OutputFormatter
                     flagStatus = GetStr(flag, "flagStatus");
                 var flagMarker = flagStatus == "flagged" ? "⚑" : " ";
                 var from = Truncate(GetFromAddress(msg), 28);
-                var subject = Truncate(GetStr(msg, "subject", "(no subject)"), 43);
+                var subject = Truncate(GetStr(msg, "subject", "(no subject)"), 53);
                 var date = FormatDate(GetStr(msg, "receivedDateTime"));
 
                 lines.Add(PadColumns(
-                    ($"{readMarker}{flagMarker}", 2), (from, 30), (subject, 45), (date, 18)));
+                    ($"#{index}", 4), ($"{readMarker}{flagMarker}", 2), (from, 30), (subject, 55), (date, 16)));
+                index++;
             }
 
             lines.Add("");
-            lines.Add($"{messages.GetArrayLength()} message(s)");
+            lines.Add($"{messages.GetArrayLength()} message(s) \u2014 use #N with read, reply, forward, move, flag, mark-read, send");
             return string.Join('\n', lines);
         }
 
