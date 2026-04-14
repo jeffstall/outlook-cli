@@ -170,70 +170,29 @@ az ad app permission add --id $APP_ID --api 00000003-0000-0000-c000-000000000000
 
 ### Option C: Use the PowerShell script (Windows, fully automated)
 
-Save this as `setup-azure-app.ps1` and run it:
+Run the provided script from the `scripts/` directory:
 
 ```powershell
-<#
-.SYNOPSIS
-    Registers an Azure App for outlook-cli with the correct permissions.
-.DESCRIPTION
-    Creates an app registration in Microsoft Entra ID with all required
-    permissions for outlook-cli. Outputs the Client ID to use.
-.NOTES
-    Requires: Az PowerShell module (Install-Module Az -Scope CurrentUser)
-#>
+# Basic setup (read + write email and calendar):
+.\scripts\self-host-azure.ps1
 
-# Check for Az module
-if (-not (Get-Module -ListAvailable -Name Az.Resources)) {
-    Write-Host "Installing Az PowerShell module (one-time setup)..." -ForegroundColor Yellow
-    Install-Module Az -Scope CurrentUser -Force -AllowClobber
-}
+# Include shared/delegate mailbox permissions:
+.\scripts\self-host-azure.ps1 -IncludeShared
 
-# Login
-Write-Host "Opening browser for Azure login..." -ForegroundColor Cyan
-Connect-AzAccount | Out-Null
+# Include direct send permission:
+.\scripts\self-host-azure.ps1 -IncludeSend
 
-# Microsoft Graph permission IDs (delegated)
-$graphApiId = "00000003-0000-0000-c000-000000000000"
-$permissions = @(
-    @{ Id = "e1fe6dd8-ba31-4d61-89e7-88639da4683d"; Type = "Scope" }  # User.Read
-    @{ Id = "570282fd-fa5c-430d-a7fd-fc8dc98a9dca"; Type = "Scope" }  # Mail.Read
-    @{ Id = "024d486e-b451-40bb-833d-3e66d98c5c73"; Type = "Scope" }  # Mail.ReadWrite
-    @{ Id = "465a38f9-76ea-45b9-9f34-9e8b0d4b0b42"; Type = "Scope" }  # Calendars.Read
-    @{ Id = "1ec239c2-d7c9-4623-a91a-a9775856bb36"; Type = "Scope" }  # Calendars.ReadWrite
-    @{ Id = "7ab1d382-f21e-4acd-a863-ba3e13f7da61"; Type = "Scope" }  # offline_access
-    @{ Id = "e383f46e-2787-4529-855e-0681a7b0274b"; Type = "Scope" }  # Mail.Read.Shared
-)
-
-$requiredAccess = New-Object Microsoft.Open.AzureAD.Model.RequiredResourceAccess
-$requiredAccess.ResourceAppId = $graphApiId
-$requiredAccess.ResourceAccess = $permissions
-
-# Create the app
-Write-Host "Creating app registration..." -ForegroundColor Cyan
-$app = New-AzADApplication `
-    -DisplayName "outlook-cli" `
-    -SignInAudience "AzureADandPersonalMicrosoftAccount" `
-    -SPARedirectUri @() `
-    -PublicClientRedirectUri "http://localhost:53847/callback" `
-    -IsFallbackPublicClient
-
-Write-Host ""
-Write-Host "========================================" -ForegroundColor Green
-Write-Host "  App registered successfully!" -ForegroundColor Green
-Write-Host "========================================" -ForegroundColor Green
-Write-Host ""
-Write-Host "  Client ID: $($app.AppId)" -ForegroundColor Yellow
-Write-Host ""
-Write-Host "  Save this Client ID — you'll need it to configure outlook-cli." -ForegroundColor White
-Write-Host ""
-Write-Host "  Next steps:" -ForegroundColor Cyan
-Write-Host "    1. Go to https://entra.microsoft.com" -ForegroundColor White
-Write-Host "    2. Open your app (outlook-cli) → API permissions" -ForegroundColor White
-Write-Host "    3. Add the Graph permissions listed in the guide" -ForegroundColor White
-Write-Host "    4. Run: outlook-cli auth login --client-id $($app.AppId)" -ForegroundColor White
-Write-Host ""
+# All permissions + custom app name:
+.\scripts\self-host-azure.ps1 -AppName "my-outlook-tool" -IncludeSend -IncludeShared
 ```
+
+The script:
+- Installs the Az PowerShell module if needed
+- Opens your browser for Azure login
+- Creates the app registration with the correct permissions
+- Outputs the Client ID you'll need for the next step
+
+> See [`scripts/self-host-azure.ps1`](../scripts/self-host-azure.ps1) for the full source. The script includes comments explaining every permission GUID.
 
 ---
 
@@ -317,7 +276,24 @@ dotnet run --project src/dotnet -- <command>
 
 Now connect outlook-cli to your Microsoft account.
 
-### On a computer with a web browser (most people):
+### Option A: Use the setup script (recommended)
+
+```powershell
+# Basic setup — opens browser for Microsoft login:
+.\scripts\self-host-client.ps1 -ClientId YOUR_CLIENT_ID
+
+# Work/school account with specific tenant:
+.\scripts\self-host-client.ps1 -ClientId YOUR_CLIENT_ID -AccountAlias "work" -Tenant "contoso.onmicrosoft.com"
+
+# Force a specific implementation:
+.\scripts\self-host-client.ps1 -ClientId YOUR_CLIENT_ID -Implementation dotnet
+```
+
+The script auto-detects whether to use Node.js or .NET, handles authentication, and verifies everything works. See [`scripts/self-host-client.ps1`](../scripts/self-host-client.ps1) for the full source.
+
+### Option B: Manual setup
+
+#### On a computer with a web browser (most people):
 
 ```bash
 # Node.js:
@@ -329,7 +305,7 @@ outlook-cli.exe auth login --client-id YOUR_CLIENT_ID
 
 This opens your browser. Sign in with your Microsoft account, approve the permissions, and you're done.
 
-### On a server or VM without a browser:
+#### On a server or VM without a browser:
 
 ```bash
 outlook-cli auth login --client-id YOUR_CLIENT_ID --device-code
@@ -344,7 +320,7 @@ and enter the code ABCD-EFGH to authenticate.
 
 Open that URL on **any device** (your phone, another computer), enter the code, and sign in. The CLI will automatically detect the login.
 
-### Set it permanently (so you don't type the client ID every time):
+#### Set it permanently (so you don't type the client ID every time):
 
 ```bash
 # Add a named account with the client ID baked in
@@ -927,18 +903,33 @@ Here's the full flow for an email-based AI assistant:
 
 One App Registration works for your entire organization. Share the Client ID (it's not a secret — it's just an identifier). Each person authenticates with their own Microsoft account.
 
-### Quick setup instructions for your team
+### Quick setup for your team
 
-Send your team this:
+Copy the `scripts/` folder (and optionally the pre-built binary) to a file share:
+
+```
+\\server\tools\outlook-cli\
+├── scripts\
+│   ├── self-host-azure.ps1      # Admin runs this once
+│   └── self-host-client.ps1     # Each user runs this
+├── publish\
+│   └── win-x64\
+│       └── outlook-cli.exe      # Pre-built native binary
+└── README.txt                   # Your Client ID + instructions
+```
+
+Then send your team this:
 
 > **Getting started with outlook-cli:**
 >
-> 1. Install Node.js 18+ (or download the native binary from `\\server\tools\outlook-cli\`)
-> 2. Clone: `git clone https://github.com/jeffstall/outlook-cli.git && cd outlook-cli && npm install`
-> 3. Login: `node bin/outlook-cli.js auth login --client-id CLIENT_ID_HERE`
-> 4. Test: `node bin/outlook-cli.js mail inbox`
+> 1. Open PowerShell and run:
+>    ```
+>    \\server\tools\outlook-cli\scripts\self-host-client.ps1 -ClientId CLIENT_ID_HERE -RepoPath \\server\tools\outlook-cli
+>    ```
+> 2. Sign in with your Microsoft account when the browser opens
+> 3. That's it! Try: `\\server\tools\outlook-cli\publish\win-x64\outlook-cli.exe mail inbox`
 >
-> Full guide: `docs/self-hosting.md`
+> Full guide: `\\server\tools\outlook-cli\docs\self-hosting.md`
 
 ### Centralized configuration
 
