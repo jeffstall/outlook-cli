@@ -52,7 +52,19 @@ bin/outlook-cli.js → src/node/cli/index.js (Commander.js program)
 
 ### Watch mode
 
-Uses Microsoft Graph delta queries (not webhooks) with delta tokens stored in `~/.outlook-cli/delta-{alias}.json`. The watcher polls at intervals and emits changes.
+Uses Microsoft Graph delta queries (not webhooks). Single-account mode stores delta tokens in `~/.outlook-cli/delta-{alias}.json`. Multi-job mode (`--config watches.json`) runs multiple watches with independent schedules, rule-based condition matching, and action execution (move, mark-read, flag, run commands, channel delivery).
+
+### Configurable permissions
+
+Accounts.json supports a `defaults` block inherited by all accounts, `parent` chains for hierarchical config, and `+`/`-` modifiers on allowed/forbidden scope lists. `send_to` whitelists restrict recipients per-account.
+
+### Operation logging (SQLite)
+
+`src/node/db/database.js` manages `~/.outlook-cli/outlook-cli.db` (WAL mode). `src/node/db/logger.js` provides correlation-ID-based operation logging (start/complete/fail).
+
+### Telemetry
+
+`src/node/telemetry/collector.js` provides an in-memory ring buffer (1000 events), optional SQLite persistence, and process snapshots. Disabled by default; enable via `OUTLOOK_CLI_TELEMETRY=1`.
 
 ### Node.js ↔ C# interoperability
 
@@ -93,6 +105,7 @@ Config file intentionally overrides env vars (see `Object.assign` in `src/node/c
 
 - **Vitest** with Jest-compatible API (`describe`/`it`/`expect`/`vi.mock()`).
 - Test files organized by category: `test/node/<module>/`, `test/dotnet/`, `test/shared/`, `test/stress/`.
+- Stress tiers: `test/stress/scale/` (@stress), `test/stress/integrity/` (@stress), `test/stress/performance/` (@perf), `test/stress/soak/` (@soak).
 - Tests are fully offline — no network calls, no real Microsoft auth. Mock external dependencies with `vi.mock()`.
 - Crypto tests use **real encryption** (not mocks) — expect ~300ms overhead per test.
 - Tests that write to disk create unique temp directories and clean up in `afterEach`.
