@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using SQLitePCL;
 
 namespace OutlookCli.Database;
 
@@ -12,6 +13,7 @@ internal sealed class OperationsDb : IDisposable
 {
     private static readonly object Lock = new();
     private static OperationsDb? _instance;
+    private static bool _providerInitialized;
 
     private readonly SqliteConnection _connection;
 
@@ -19,6 +21,8 @@ internal sealed class OperationsDb : IDisposable
 
     private OperationsDb(string dbPath)
     {
+        InitProvider();
+
         var dir = Path.GetDirectoryName(dbPath)!;
         if (!Directory.Exists(dir))
             Directory.CreateDirectory(dir);
@@ -148,6 +152,18 @@ internal sealed class OperationsDb : IDisposable
         {
             _instance?.Dispose();
             _instance = null;
+        }
+    }
+
+    /// <summary>Initialize the SQLite native provider (required for NativeAOT).</summary>
+    private static void InitProvider()
+    {
+        if (_providerInitialized) return;
+        lock (Lock)
+        {
+            if (_providerInitialized) return;
+            raw.SetProvider(new SQLite3Provider_e_sqlite3());
+            _providerInitialized = true;
         }
     }
 }
