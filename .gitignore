@@ -15,3 +15,9 @@ Thumbs.db
 *.swo
 *~
 package-lock.json
+
+# .NET / C# build artifacts
+csharp/**/bin/
+csharp/**/obj/
+*.user
+*.suo
