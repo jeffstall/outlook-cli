@@ -37,6 +37,7 @@
   "homepage": "https://github.com/jeffstall/outlook-cli#readme",
   "dependencies": {
     "@azure/msal-node": "^5.1.2",
+    "better-sqlite3": "^12.9.0",
     "commander": "^14.0.3"
   },
   "devDependencies": {
