@@ -12,6 +12,7 @@ Cross-platform CLI for Microsoft Outlook — email, calendar, and contacts via t
 - 🖥️ Works on Mac, Linux, and Windows
 - 📱 Device code flow for headless VMs (no browser needed)
 - 🤖 `--json` output for AI agent consumption (OpenClaw, NanoClaw)
+- 👀 Watch mode — real-time event monitoring via delta queries (`--jsonl` for agents)
 - 🚫 **Cannot send from own account** — `Mail.Send` is permanently excluded; only delegate send-on-behalf-of is allowed
 
 ## Quick Start
@@ -187,6 +188,26 @@ outlook-cli --as fred calendar today
 ```
 
 See [Delegate Access Guide](docs/DELEGATE-ACCESS.md) for full setup and usage.
+
+### Watch Mode (Real-Time Events)
+
+Monitor mailbox and calendar for changes in real-time:
+
+```bash
+# Watch for new emails and calendar changes
+outlook-cli watch
+
+# JSONL output for piping to an AI agent
+outlook-cli watch --jsonl | my-agent-process
+
+# Watch mail only, check every 30 seconds
+outlook-cli watch --no-calendar --interval 30
+
+# Watch a specific folder
+outlook-cli watch --folder "Important" --no-calendar
+```
+
+See [Watch Mode Guide](docs/WATCH-MODE.md) for full documentation.
 
 ## Multi-Account
 
@@ -402,9 +423,13 @@ Optional: `~/.outlook-cli/config.json`
 git clone https://github.com/jeffstall/outlook-cli.git
 cd outlook-cli
 npm install
-npm test          # Run tests
+npm test              # Run all tests (160+ tests)
+npm run test:verbose  # With detailed output
+npm run test:coverage # With coverage report
 node bin/outlook-cli.js --help
 ```
+
+See [Testing Guide](docs/TESTING.md) and [Directory Structure](docs/DIRECTORY-STRUCTURE.md) for project layout and testing information.
 
 ## License
 
