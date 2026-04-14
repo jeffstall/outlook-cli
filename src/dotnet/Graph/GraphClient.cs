@@ -18,6 +18,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using OutlookCli;
 using Microsoft.Identity.Client;
 using OutlookCli.Auth;
 using OutlookCli.Security;
@@ -120,15 +121,21 @@ public class GraphClient
     }
 
     /// <summary>Make a POST request to the Graph API.</summary>
-    public async Task<JsonElement?> PostAsync(string path, object? body, Dictionary<string, string>? headers = null)
+    /// <param name="path">Graph API path.</param>
+    /// <param name="bodyJson">Pre-serialized JSON body, or null for no body.</param>
+    /// <param name="headers">Additional headers.</param>
+    public async Task<JsonElement?> PostAsync(string path, string? bodyJson, Dictionary<string, string>? headers = null)
     {
-        return await RequestAsync("POST", path, body, headers);
+        return await RequestAsync("POST", path, bodyJson, headers);
     }
 
     /// <summary>Make a PATCH request to the Graph API.</summary>
-    public async Task<JsonElement?> PatchAsync(string path, object body, Dictionary<string, string>? headers = null)
+    /// <param name="path">Graph API path.</param>
+    /// <param name="bodyJson">Pre-serialized JSON body.</param>
+    /// <param name="headers">Additional headers.</param>
+    public async Task<JsonElement?> PatchAsync(string path, string bodyJson, Dictionary<string, string>? headers = null)
     {
-        return await RequestAsync("PATCH", path, body, headers);
+        return await RequestAsync("PATCH", path, bodyJson, headers);
     }
 
     /// <summary>Make a DELETE request to the Graph API.</summary>
@@ -147,11 +154,11 @@ public class GraphClient
     /// </summary>
     /// <param name="method">HTTP method (GET, POST, PATCH, DELETE).</param>
     /// <param name="path">Graph API path (e.g., /me/messages) or full URL.</param>
-    /// <param name="body">Request body (JSON-serializable) or null.</param>
+    /// <param name="bodyJson">Pre-serialized JSON body, or null.</param>
     /// <param name="extraHeaders">Additional headers (e.g., Prefer header for timezone).</param>
     /// <param name="maxRetries">Maximum number of retries (default: 2).</param>
     private async Task<JsonElement?> RequestAsync(
-        string method, string path, object? body,
+        string method, string path, string? bodyJson,
         Dictionary<string, string>? extraHeaders = null, int maxRetries = 2)
     {
         // Support both relative paths (/me/messages) and full URLs (@odata.nextLink)
@@ -171,10 +178,9 @@ public class GraphClient
                     request.Headers.TryAddWithoutValidation(key, value);
             }
 
-            if (body != null)
+            if (bodyJson != null)
             {
-                var jsonBody = JsonSerializer.Serialize(body);
-                request.Content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
+                request.Content = new StringContent(bodyJson, Encoding.UTF8, "application/json");
             }
 
             var response = await _httpClient.SendAsync(request);
@@ -210,7 +216,7 @@ public class GraphClient
             try
             {
                 if (!string.IsNullOrEmpty(responseContent))
-                    responseBody = JsonSerializer.Deserialize<JsonElement>(responseContent);
+                    responseBody = JsonSerializer.Deserialize(responseContent, OutlookCliJsonContext.Default.JsonElement);
             }
             catch
             {

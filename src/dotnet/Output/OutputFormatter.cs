@@ -386,7 +386,7 @@ public static class OutputFormatter
                 return "";
             if (data.ValueKind == JsonValueKind.String)
                 return data.GetString() ?? "";
-            return JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true });
+            return JsonSerializer.Serialize(data, OutlookCliJsonContext.Default.JsonElement);
         }
     }
 
@@ -397,7 +397,7 @@ public static class OutputFormatter
     public static class JsonFormatter
     {
         public static string Format(JsonElement data) =>
-            JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true });
+            JsonSerializer.Serialize(data, OutlookCliJsonContext.Default.JsonElement);
     }
 
     // ══════════════════════════════════════════════════════
@@ -640,7 +640,7 @@ public static class OutputFormatter
         {
             if (data.ValueKind == JsonValueKind.Null || data.ValueKind == JsonValueKind.Undefined) return "";
             if (data.ValueKind == JsonValueKind.String) return data.GetString() ?? "";
-            return "```json\n" + JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true }) + "\n```";
+            return "```json\n" + JsonSerializer.Serialize(data, OutlookCliJsonContext.Default.JsonElement) + "\n```";
         }
     }
 
@@ -869,7 +869,7 @@ public static class OutputFormatter
         {
             if (data.ValueKind == JsonValueKind.Null || data.ValueKind == JsonValueKind.Undefined) return "";
             if (data.ValueKind == JsonValueKind.String) return $"<pre>{Esc(data.GetString())}</pre>";
-            return $"<pre><code>{Esc(JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true }))}</code></pre>";
+            return $"<pre><code>{Esc(JsonSerializer.Serialize(data, OutlookCliJsonContext.Default.JsonElement))}</code></pre>";
         }
     }
 

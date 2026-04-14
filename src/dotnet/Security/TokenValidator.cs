@@ -86,7 +86,7 @@ public static class TokenValidator
 
             var payloadBytes = Convert.FromBase64String(payloadBase64);
             var payloadJson = Encoding.UTF8.GetString(payloadBytes);
-            return JsonSerializer.Deserialize<JsonElement>(payloadJson);
+            return JsonSerializer.Deserialize(payloadJson, OutlookCliJsonContext.Default.JsonElement);
         }
         catch
         {

@@ -199,7 +199,7 @@ public static class AuthFlows
                 Dictionary<string, string>? errBody = null;
                 try
                 {
-                    errBody = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(errBodyJson);
+                    errBody = System.Text.Json.JsonSerializer.Deserialize(errBodyJson, OutlookCliJsonContext.Default.DictionaryStringString);
                 }
                 catch
                 {

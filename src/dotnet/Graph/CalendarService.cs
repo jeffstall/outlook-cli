@@ -137,9 +137,9 @@ public static class CalendarService
     /// attendees, location, body. Timezone is specified per start/end object
     /// (e.g., { dateTime: "...", timeZone: "America/New_York" }).
     /// </summary>
-    public static async Task<JsonElement?> CreateEventAsync(GraphClient client, object eventData)
+    public static async Task<JsonElement?> CreateEventAsync(GraphClient client, string eventDataJson)
     {
-        return await client.PostAsync($"{client.UserPath}/events", eventData);
+        return await client.PostAsync($"{client.UserPath}/events", eventDataJson);
     }
 
     /// <summary>Extract the "value" property from a Graph API response, or return the whole response.</summary>

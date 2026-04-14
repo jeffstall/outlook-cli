@@ -20,6 +20,7 @@
 /// </summary>
 
 using System.Text.Json;
+using OutlookCli;
 
 namespace OutlookCli.Graph;
 
@@ -128,11 +129,12 @@ public static class ContactsService
 
             // Add source field to the element by creating a new object
             using var doc = JsonDocument.Parse(element.GetRawText());
-            var dict = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(element.GetRawText())
+            var dict = JsonSerializer.Deserialize(element.GetRawText(), OutlookCliJsonContext.Default.DictionaryStringJsonElement)
                 ?? new Dictionary<string, JsonElement>();
 
             dict["source"] = JsonDocument.Parse($"\"{source}\"").RootElement.Clone();
-            var enriched = JsonSerializer.Deserialize<JsonElement>(JsonSerializer.Serialize(dict));
+            var enrichedJson = JsonSerializer.Serialize(dict, OutlookCliJsonContext.Default.DictionaryStringJsonElement);
+            var enriched = JsonSerializer.Deserialize(enrichedJson, OutlookCliJsonContext.Default.JsonElement);
             deduplicated.Add(enriched);
         }
 
