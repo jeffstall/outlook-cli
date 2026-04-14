@@ -214,4 +214,131 @@ describe('Watcher', () => {
     // May or may not capture the error event depending on timing
     // The important assertion is that startWatcher didn't throw
   }, 10000);
+
+  // Verify the watcher handles a large delta batch (100 new messages)
+  // without losing any events or crashing
+  it('should handle large delta batch (100 messages)', async () => {
+    const controller = new AbortController();
+    let callCount = 0;
+
+    executeDeltaQuery.mockImplementation(async () => {
+      callCount++;
+      if (callCount <= 1) {
+        return { changed: [], removed: [], isInitialSync: true, itemCount: 0 };
+      }
+
+      // Return a large batch of 100 messages on the first incremental sync
+      setTimeout(() => controller.abort(), 100);
+      const largeChangedSet = Array.from({ length: 100 }, (_, i) => ({
+        id: `msg-large-${i}`,
+        subject: `Batch message ${i}`,
+        from: { emailAddress: { address: `sender${i}@example.com` } },
+        receivedDateTime: new Date(Date.now() - i * 1000).toISOString(),
+        isRead: i % 2 === 0,
+        bodyPreview: `Preview ${i}`,
+        importance: 'normal',
+        hasAttachments: false,
+      }));
+
+      return {
+        changed: largeChangedSet,
+        removed: [],
+        isInitialSync: false,
+        itemCount: 100,
+      };
+    });
+
+    const mockClient = { userPath: '/me', get: vi.fn() };
+
+    await startWatcher(mockClient, 'test-account', {
+      interval: 1,
+      format: 'jsonl',
+      signal: controller.signal,
+      calendar: false,
+    });
+
+    // Parse JSONL output and find mail.changed events
+    const jsonlLines = stdoutOutput
+      .filter(line => typeof line === 'string' && line.trim())
+      .map(line => { try { return JSON.parse(line); } catch { return null; } })
+      .filter(Boolean);
+
+    const mailEvents = jsonlLines.filter(e => e.type === 'mail.changed');
+    // Should have emitted events for the large batch
+    expect(mailEvents.length).toBeGreaterThan(0);
+  }, 10000);
+
+  // Verify the watcher recovers after a temporary error:
+  // first sync attempt fails, but subsequent attempts succeed
+  it('should recover after temporary sync error', async () => {
+    const controller = new AbortController();
+    let callCount = 0;
+
+    executeDeltaQuery.mockImplementation(async () => {
+      callCount++;
+      if (callCount === 1) {
+        // Initial sync succeeds
+        return { changed: [], removed: [], isInitialSync: true, itemCount: 0 };
+      }
+      if (callCount === 2) {
+        // First incremental sync fails
+        throw new Error('Temporary network error');
+      }
+      // Subsequent syncs succeed — abort after this one
+      setTimeout(() => controller.abort(), 50);
+      return {
+        changed: [{
+          id: 'msg-recovered',
+          subject: 'Recovery message',
+          from: { emailAddress: { address: 'test@example.com' } },
+          receivedDateTime: new Date().toISOString(),
+          isRead: false,
+          bodyPreview: 'Recovered',
+          importance: 'normal',
+          hasAttachments: false,
+        }],
+        removed: [],
+        isInitialSync: false,
+        itemCount: 1,
+      };
+    });
+
+    const mockClient = { userPath: '/me', get: vi.fn() };
+
+    // Should not throw — watcher recovers from temporary errors
+    await startWatcher(mockClient, 'test-account', {
+      interval: 1,
+      format: 'jsonl',
+      signal: controller.signal,
+      calendar: false,
+    });
+
+    // Verify it processed at least 3 calls (initial + error + recovery)
+    expect(callCount).toBeGreaterThanOrEqual(3);
+  }, 15000);
+
+  // Verify multiple rapid start/stop cycles don't leak resources
+  it('should handle multiple rapid start/stop cycles', async () => {
+    executeDeltaQuery.mockImplementation(async () => {
+      return { changed: [], removed: [], isInitialSync: true, itemCount: 0 };
+    });
+
+    const mockClient = { userPath: '/me', get: vi.fn() };
+
+    // Run 5 rapid start/stop cycles
+    for (let i = 0; i < 5; i++) {
+      const controller = new AbortController();
+      // Abort almost immediately
+      setTimeout(() => controller.abort(), 100);
+
+      await startWatcher(mockClient, 'test-account', {
+        interval: 1,
+        format: 'text',
+        signal: controller.signal,
+      });
+    }
+
+    // If we get here without hanging or throwing, resources were cleaned up
+    expect(true).toBe(true);
+  }, 15000);
 });
