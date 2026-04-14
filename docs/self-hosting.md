@@ -129,46 +129,7 @@ This tells Microsoft which data outlook-cli is allowed to access.
 
 > 🚫 **Never add these:** `Mail.ReadWrite.All`, `Calendars.ReadWrite.All`, or any permission ending in `.All` — those give application-level access to every user's mailbox, which is dangerous and unnecessary.
 
-### Option B: Use the Azure CLI (command-line, faster for power users)
-
-If you have the [Azure CLI](https://learn.microsoft.com/en-us/cli/azure/install-azure-cli) installed:
-
-```bash
-# Login to Azure
-az login
-
-# Create the app registration
-az ad app create \
-  --display-name "outlook-cli" \
-  --sign-in-audience "AzureADandPersonalMicrosoftAccount" \
-  --public-client-redirect-uris "http://localhost:53847/callback" \
-  --enable-access-token-issuance false \
-  --enable-id-token-issuance false
-
-# The output includes "appId" — that's your Client ID. Copy it.
-# Example: "appId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
-
-# Add API permissions (Microsoft Graph delegated)
-# First, get your app's object ID:
-az ad app list --display-name "outlook-cli" --query "[0].id" -o tsv
-
-# Then add permissions (using the Microsoft Graph resource ID):
-APP_ID=$(az ad app list --display-name "outlook-cli" --query "[0].id" -o tsv)
-
-az ad app permission add --id $APP_ID --api 00000003-0000-0000-c000-000000000000 \
-  --api-permissions \
-    e1fe6dd8-ba31-4d61-89e7-88639da4683d=Scope \
-    570282fd-fa5c-430d-a7fd-fc8dc98a9dca=Scope \
-    024d486e-b451-40bb-833d-3e66d98c5c73=Scope \
-    465a38f9-76ea-45b9-9f34-9e8b0d4b0b42=Scope \
-    1ec239c2-d7c9-4623-a91a-a9775856bb36=Scope \
-    7ab1d382-f21e-4acd-a863-ba3e13f7da61=Scope \
-    e383f46e-2787-4529-855e-0681a7b0274b=Scope
-```
-
-> After running these commands, you still need to enable **"Allow public client flows"** in the portal: go to your app → Authentication → Advanced settings → set to Yes → Save.
-
-### Option C: Use the PowerShell script (Windows, fully automated)
+### Option B: Use the PowerShell script (automated)
 
 Run the provided script from the `scripts/` directory:
 
@@ -192,7 +153,7 @@ The script:
 - Creates the app registration with the correct permissions
 - Outputs the Client ID you'll need for the next step
 
-> See [`scripts/self-host-azure.ps1`](../scripts/self-host-azure.ps1) for the full source. The script includes comments explaining every permission GUID.
+> Open [`scripts/self-host-azure.ps1`](../scripts/self-host-azure.ps1) to see exactly what it does. Every permission GUID has a comment explaining the permission name and what it grants.
 
 ---
 
