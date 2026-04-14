@@ -50,8 +50,44 @@ export function registerWatchCommands(program) {
     .option('--jsonl', 'output events as JSON Lines (one JSON object per line)')
     .option('--heartbeat', 'emit periodic heartbeat events')
     .option('--heartbeat-interval <seconds>', 'heartbeat interval in seconds (default: 300)', '300')
+    .option('--config <path>', 'path to watch config JSON file (enables multi-job rules engine)')
+    .option('--validate', 'validate the config file and exit (requires --config)')
     .action(async (options) => {
       const globalOpts = program.opts();
+
+      // ── Config-based mode: multi-job rules engine ──────────────────────
+      if (options.config) {
+        if (options.validate) {
+          // Validate-only mode: parse config, report errors, exit
+          try {
+            const { loadWatchConfig } = await import('../watch/config.js');
+            loadWatchConfig(options.config);
+            console.log('✅ Watch config is valid.');
+          } catch (err) {
+            console.error(`❌ Config validation failed: ${err.message}`);
+            process.exitCode = 1;
+          }
+          return;
+        }
+
+        // Start the multi-job watch manager
+        const { startWatchManager } = await import('../watch/manager.js');
+        await startWatchManager(options.config, {
+          createClient: async (accountName) => {
+            const delegateFor = globalOpts.as ? resolveAlias(globalOpts.as) : undefined;
+            const { account, alias } = await resolveAccount(accountName);
+            return createGraphClient(alias, account, { delegateFor });
+          },
+        });
+        return;
+      }
+
+      // ── Legacy mode: single-account watcher (backward compatible) ──────
+      if (options.validate) {
+        console.error('⚠️  --validate requires --config <path>.');
+        process.exitCode = 1;
+        return;
+      }
 
       // Resolve which account to use
       const delegateFor = globalOpts.as ? resolveAlias(globalOpts.as) : undefined;
