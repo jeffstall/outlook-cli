@@ -705,8 +705,12 @@ mailCommand.Subcommands.Add(inboxCommand);
 var readMsgIdArg = new Argument<string?>("messageId") { Description = "Message ID to read", DefaultValueFactory = _ => null! };
 var readCommand = new Command("read", "Read a message");
 var plainOption = new Option<bool>("--plain") { Description = "Request plain text body" };
+var bodyPreviewOption = new Option<bool>("--body-preview") { Description = "Show only body preview (~255 chars)" };
+var truncateOption = new Option<int?>("--truncate") { Description = "Truncate body to N characters" };
 readCommand.Arguments.Add(readMsgIdArg);
 readCommand.Options.Add(plainOption);
+readCommand.Options.Add(bodyPreviewOption);
+readCommand.Options.Add(truncateOption);
 
 readCommand.SetAction(async (parseResult) =>
 {
@@ -717,6 +721,8 @@ readCommand.SetAction(async (parseResult) =>
     var outFile = parseResult.GetValue(outputOption);
     var msgId = LastResults.ResolveId(parseResult.GetValue(readMsgIdArg));
     var plain = parseResult.GetValue(plainOption);
+    var usePreview = parseResult.GetValue(bodyPreviewOption);
+    var truncateLen = parseResult.GetValue(truncateOption);
 
     if (string.IsNullOrEmpty(msgId))
     {
@@ -729,6 +735,20 @@ readCommand.SetAction(async (parseResult) =>
     {
         var client = BuildClient(acct, asEmail);
         var message = await MailService.GetMessageAsync(client, msgId, plain);
+
+        // Apply body transformations for large email handling
+        if (message.HasValue && message.Value.ValueKind == JsonValueKind.Object)
+        {
+            if (usePreview)
+            {
+                message = MailService.ApplyBodyPreview(message.Value);
+            }
+            else if (truncateLen.HasValue)
+            {
+                message = MailService.ApplyTruncate(message.Value, truncateLen.Value);
+            }
+        }
+
         await RenderOutput(message, "mailDetail", fmt, isJson, outFile);
     }
     catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }

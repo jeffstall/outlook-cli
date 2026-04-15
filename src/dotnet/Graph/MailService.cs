@@ -336,4 +336,54 @@ public static class MailService
         return response?.ValueKind == JsonValueKind.Object &&
                response.Value.TryGetProperty("@odata.nextLink", out _);
     }
+
+    /// <summary>
+    /// Replace the body with bodyPreview for --body-preview flag.
+    /// Returns a modified JsonElement with body.content set to the preview text.
+    /// </summary>
+    public static JsonElement? ApplyBodyPreview(JsonElement message)
+    {
+        if (message.TryGetProperty("bodyPreview", out var preview))
+        {
+            var obj = JsonNode.Parse(message.GetRawText())?.AsObject();
+            if (obj != null)
+            {
+                obj["body"] = new JsonObject
+                {
+                    ["contentType"] = "Text",
+                    ["content"] = preview.GetString() ?? "",
+                };
+                return JsonDocument.Parse(obj.ToJsonString()).RootElement.Clone();
+            }
+        }
+        return message;
+    }
+
+    /// <summary>
+    /// Truncate body content to maxChars for --truncate flag.
+    /// Appends a truncation notice if the body exceeds the limit.
+    /// </summary>
+    public static JsonElement? ApplyTruncate(JsonElement message, int maxChars)
+    {
+        if (message.TryGetProperty("body", out var body) &&
+            body.TryGetProperty("content", out var content))
+        {
+            var text = content.GetString() ?? "";
+            if (text.Length > maxChars)
+            {
+                var obj = JsonNode.Parse(message.GetRawText())?.AsObject();
+                if (obj != null)
+                {
+                    var bodyObj = obj["body"]?.AsObject();
+                    if (bodyObj != null)
+                    {
+                        bodyObj["content"] = text[..maxChars] +
+                            $"\n\n... [truncated at {maxChars} chars, full body is {text.Length} chars]";
+                    }
+                    return JsonDocument.Parse(obj.ToJsonString()).RootElement.Clone();
+                }
+            }
+        }
+        return message;
+    }
 }
