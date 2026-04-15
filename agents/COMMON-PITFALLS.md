@@ -402,3 +402,39 @@ After a write operation (send, create event), the item may NOT be immediately vi
 **Always use `pollUntil()` after writes, never assume immediate visibility.**
 
 For calendar events, use `calendar week` (broader window) instead of `calendar today` to avoid timezone edge-cases at midnight where the event might technically be "tomorrow" in UTC.
+
+---
+
+## 27. Read-Only Account Write Guard Must Be in Both Runtimes
+
+When adding or modifying write commands, the read-only write guard must be present in **both** Node.js and C#. The guard must run **before** any Graph API call to provide fast failure with a clear error message.
+
+**Node.js pattern** (in `src/node/cli/mail.js` and `calendar.js`):
+```javascript
+import { assertWriteAllowed } from '../security/write-guard.js';
+
+// At the top of every write command handler:
+assertWriteAllowed(accountAlias, 'send draft');
+```
+
+**C# pattern** (in `Program.cs`):
+```csharp
+// At the top of every write command's try block, before BuildClient:
+AssertWriteAllowed(acct, "send draft");
+var client = BuildClient(acct, asEmail);
+```
+
+Write commands that need guards: `mail send`, `mail draft`, `mail reply`, `mail forward`, `mail move`, `mail flag`, `mail mark-read`, `mail delete`, `calendar create`, `calendar delete`.
+
+If you add a new write command, add the guard immediately — the integration test at `test/integration/account-readonly.test.js` will catch missing guards.
+
+---
+
+## 28. Per-Account MSAL Scopes Must Flow Through to AcquireTokenSilently
+
+The `AcquireTokenSilently` call must use per-account scopes, not the global default. This is critical for read-only accounts — if the silent token refresh uses full scopes but the original login used read-only scopes, the refresh will fail.
+
+**Node.js**: `GraphClient.getToken()` passes `scopeOptions` through to `acquireTokenSilently()`.
+**C#**: `GraphClient.GetTokenAsync()` passes `_accountConfig` to `MsalClientFactory.AcquireTokenSilently()`.
+
+If you change the scope resolution logic, verify that `auth login` and `GraphClient` both use `GetScopesForAccount()` consistently.

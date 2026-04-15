@@ -109,5 +109,16 @@ export function resetMigrations() {
 // accounts: schema 0/1 → 2 (no structural changes, just stamp)
 registerMigration('accounts', 2, (data) => ({ ...data }));
 
+// accounts: schema 2 → 3 (add mode and scopes fields to each account)
+registerMigration('accounts', 3, (data) => {
+  const accounts = data.accounts || {};
+  for (const alias of Object.keys(accounts)) {
+    if (!accounts[alias].mode) {
+      accounts[alias].mode = 'full';
+    }
+  }
+  return { ...data, accounts };
+});
+
 // aliases: schema 0/1 → 2
 registerMigration('aliases', 2, (data) => ({ ...data }));

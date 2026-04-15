@@ -40,8 +40,8 @@ import * as msal from '@azure/msal-node';
  *   7. Exchange code + verifier for access/refresh tokens
  *   8. MSAL caches tokens via the cache plugin
  */
-export async function interactiveLogin(msalClient) {
-  const scopes = getScopes();
+export async function interactiveLogin(msalClient, options = {}) {
+  const scopes = options.scopes || getScopes();
   const redirectUri = getRedirectUri();
   const port = getRedirectPort();
 
@@ -163,7 +163,7 @@ export async function interactiveLogin(msalClient) {
  * @param {object} options - Options from CLI (verbose flag, etc.)
  */
 export async function deviceCodeLogin(msalClient, options = {}) {
-  const scopes = getScopes();
+  const scopes = options.scopes || getScopes();
 
   // STEP 1: Pre-flight diagnostic.
   // Why we do this: MSAL v5 has a bug where `deviceCodeCallback` is called with

@@ -36,14 +36,21 @@ export async function createGraphClient(accountAlias, accountConfig, options = {
     accountConfig.tenantId
   );
 
-  return new GraphClient(msalClient, accountAlias, options.delegateFor);
+  // Pass account mode and custom scopes so token acquisition uses the right scopes
+  const scopeOptions = {
+    customScopes: accountConfig.scopes,
+    mode: accountConfig.mode,
+  };
+
+  return new GraphClient(msalClient, accountAlias, options.delegateFor, scopeOptions);
 }
 
 class GraphClient {
-  constructor(msalClient, accountAlias, delegateFor) {
+  constructor(msalClient, accountAlias, delegateFor, scopeOptions = {}) {
     this.msalClient = msalClient;
     this.accountAlias = accountAlias;
     this.delegateFor = delegateFor || null;
+    this.scopeOptions = scopeOptions;
     this._cachedToken = null;  // In-memory token cache (avoids disk reads on every call)
     this._tokenExpiry = 0;     // Epoch ms when cached token expires
   }
@@ -86,7 +93,7 @@ class GraphClient {
 
     let tokenResponse;
     try {
-      tokenResponse = await acquireTokenSilently(this.msalClient);
+      tokenResponse = await acquireTokenSilently(this.msalClient, this.scopeOptions);
     } catch (err) {
       // Network errors during token refresh — don't mislead user about auth state
       if (err instanceof NetworkError) {

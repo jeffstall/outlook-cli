@@ -108,11 +108,11 @@ describe('upgrade – G1/G2/G3', () => {
       const result = migrateConfigFile('accounts.json', 'accounts', data);
       expect(result.migrated).toBe(true);
       expect(result.fromVersion).toBe(1);
-      expect(result.toVersion).toBe(2);
+      expect(result.toVersion).toBe(3);
 
       // Verify file was updated on disk
       const updated = JSON.parse(readFileSync(filePath, 'utf-8'));
-      expect(updated._schema).toBe(2);
+      expect(updated._schema).toBe(3);
     });
 
     it('returns migrated=false when already current', () => {
@@ -143,11 +143,11 @@ describe('upgrade – G1/G2/G3', () => {
       const { messages, errors } = runStartupMigration();
       expect(errors).toHaveLength(0);
       expect(messages.length).toBeGreaterThan(0);
-      expect(messages[0]).toMatch(/Migrated accounts\.json from schema v1 → v2/);
+      expect(messages[0]).toMatch(/Migrated accounts\.json from schema v1 → v3/);
 
       // Verify the file was actually migrated
       const updated = JSON.parse(readFileSync(join(CONFIG_DIR, 'accounts.json'), 'utf-8'));
-      expect(updated._schema).toBe(2);
+      expect(updated._schema).toBe(3);
     });
 
     it('throws on config from newer version (G3 breaking change)', () => {
@@ -217,7 +217,7 @@ describe('upgrade – G1/G2/G3', () => {
 
       const accountsResult = result.results.find(r => r.component === 'accounts.json');
       expect(accountsResult.status).toBe('fixed');
-      expect(accountsResult.detail).toMatch(/v1 → v2/);
+      expect(accountsResult.detail).toMatch(/v1 → v3/);
     });
 
     it('returns exitCode 2 when config is from newer version', () => {

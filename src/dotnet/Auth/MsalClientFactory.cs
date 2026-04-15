@@ -95,6 +95,34 @@ public static class MsalClientFactory
     }
 
     /// <summary>
+    /// Read-only scopes preset — only read permissions, no write/send capabilities.
+    /// Used when an account is configured with mode: "read-only".
+    /// </summary>
+    public static readonly string[] ReadOnlyScopes =
+    {
+        "User.Read",
+        "Mail.Read",
+        "Mail.Read.Shared",
+        "Calendars.Read",
+        "Calendars.Read.Shared",
+        "Contacts.Read",
+        "offline_access",
+    };
+
+    /// <summary>
+    /// Get the scopes for a specific account, respecting per-account configuration.
+    /// Priority: custom scopes > read-only preset > global defaults.
+    /// </summary>
+    public static string[] GetScopesForAccount(Accounts.AccountConfig? account)
+    {
+        if (account?.Scopes is { Count: > 0 })
+            return account.Scopes.ToArray();
+        if (account?.IsReadOnly == true)
+            return ReadOnlyScopes;
+        return Scopes;
+    }
+
+    /// <summary>
     /// Attempt silent token acquisition using the cached refresh token.
     ///
     /// This is the primary token acquisition path — called before every Graph API request.
@@ -106,7 +134,8 @@ public static class MsalClientFactory
     /// Returns null if no cached account exists or if reauth is needed.
     /// Throws network errors so callers can distinguish "network down" from "token expired".
     /// </summary>
-    public static async Task<AuthenticationResult?> AcquireTokenSilently(IPublicClientApplication app)
+    public static async Task<AuthenticationResult?> AcquireTokenSilently(
+        IPublicClientApplication app, Accounts.AccountConfig? accountConfig = null)
     {
         var accounts = await app.GetAccountsAsync();
         var account = accounts.FirstOrDefault();
@@ -116,7 +145,8 @@ public static class MsalClientFactory
 
         try
         {
-            return await app.AcquireTokenSilent(Scopes, account).ExecuteAsync();
+            var scopes = GetScopesForAccount(accountConfig);
+            return await app.AcquireTokenSilent(scopes, account).ExecuteAsync();
         }
         catch (MsalUiRequiredException)
         {

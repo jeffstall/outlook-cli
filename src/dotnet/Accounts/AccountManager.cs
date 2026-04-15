@@ -55,6 +55,24 @@ public class AccountConfig
 
     [JsonPropertyName("homeAccountId")]
     public string? HomeAccountId { get; set; }
+
+    /// <summary>
+    /// Account permission mode: "full" (default) or "read-only".
+    /// Read-only accounts cannot perform write operations (send, draft, move, delete, etc.).
+    /// </summary>
+    [JsonPropertyName("mode")]
+    public string Mode { get; set; } = "full";
+
+    /// <summary>
+    /// Custom MSAL scopes for this account. When set, overrides the default global scopes.
+    /// Used for per-account permission tiers (e.g., read-only accounts request only read scopes).
+    /// </summary>
+    [JsonPropertyName("scopes")]
+    public List<string>? Scopes { get; set; }
+
+    /// <summary>Returns true if this account is configured as read-only.</summary>
+    [JsonIgnore]
+    public bool IsReadOnly => string.Equals(Mode, "read-only", StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>
@@ -116,7 +134,7 @@ public class AccountManager
         }
     }
 
-    private void Save()
+    public void Save()
     {
         EnsureConfigDir();
         var json = JsonSerializer.Serialize(_data, OutlookCliJsonContext.Default.AccountsData);
@@ -141,7 +159,7 @@ public class AccountManager
     /// Auto-promotes the first account added to be the default.
     /// </summary>
     public void AddAccount(string alias, string clientId, string tenantId = "common",
-        string? email = null, string? homeAccountId = null)
+        string? email = null, string? homeAccountId = null, string? mode = null, List<string>? scopes = null)
     {
         if (_data.Accounts.TryGetValue(alias, out var existing))
         {
@@ -149,6 +167,8 @@ public class AccountManager
             existing.TenantId = tenantId;
             if (email != null) existing.Email = email;
             if (homeAccountId != null) existing.HomeAccountId = homeAccountId;
+            if (mode != null) existing.Mode = mode;
+            if (scopes != null) existing.Scopes = scopes;
         }
         else
         {
@@ -158,7 +178,9 @@ public class AccountManager
                 ClientId = clientId,
                 TenantId = tenantId,
                 Email = email,
-                HomeAccountId = homeAccountId
+                HomeAccountId = homeAccountId,
+                Mode = mode ?? "full",
+                Scopes = scopes
             };
         }
 

@@ -34,15 +34,17 @@ public class GraphClient
     private readonly string _accountAlias;
     private readonly string? _delegateFor;
     private readonly HttpClient _httpClient;
+    private readonly Accounts.AccountConfig? _accountConfig;
 
     private string? _cachedToken;  // In-memory token cache (avoids disk reads on every call)
     private long _tokenExpiry;     // Epoch ms when cached token expires
 
-    private GraphClient(IPublicClientApplication msalClient, string accountAlias, string? delegateFor)
+    private GraphClient(IPublicClientApplication msalClient, string accountAlias, string? delegateFor, Accounts.AccountConfig? accountConfig = null)
     {
         _msalClient = msalClient;
         _accountAlias = accountAlias;
         _delegateFor = delegateFor;
+        _accountConfig = accountConfig;
         _httpClient = new HttpClient();
     }
 
@@ -60,7 +62,7 @@ public class GraphClient
         var msalClient = MsalClientFactory.CreateMsalClient(
             accountAlias, config.ClientId, config.TenantId);
 
-        return new GraphClient(msalClient, accountAlias, delegateFor);
+        return new GraphClient(msalClient, accountAlias, delegateFor, config);
     }
 
     /// <summary>
@@ -99,7 +101,7 @@ public class GraphClient
 
         try
         {
-            var result = await MsalClientFactory.AcquireTokenSilently(_msalClient);
+            var result = await MsalClientFactory.AcquireTokenSilently(_msalClient, _accountConfig);
             if (result == null)
                 throw AuthException.NoToken(_accountAlias);
 

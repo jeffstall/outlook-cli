@@ -73,6 +73,7 @@ npx vitest run test/integration/mail-read.test.js
 | `calendar-lifecycle.test.js` | 8 | Create→view→today-check→delete, location, body |
 | `contacts.test.js` | 7 | Contact search, alias CRUD lifecycle |
 | `output-formats.test.js` | 6 | JSON/markdown/HTML formats, file output |
+| `account-readonly.test.js` | 11 | Read-only account: add, list, write guard (all write commands blocked), mode change |
 
 ## Writing Tests
 

@@ -87,10 +87,34 @@ export async function createMsalClient(accountAlias, clientId, tenantId = 'commo
 }
 
 /**
- * Get the standard scopes for Graph API access.
- * Returns a copy to prevent callers from modifying the canonical list.
+ * Read-only scopes preset — only read permissions, no write/send capabilities.
+ * Used when an account is configured with mode: "read-only".
  */
-export function getScopes() {
+const READ_ONLY_SCOPES = [
+  'User.Read',
+  'Mail.Read',
+  'Mail.Read.Shared',
+  'Calendars.Read',
+  'Calendars.Read.Shared',
+  'Contacts.Read',
+  'offline_access',
+];
+
+/**
+ * Get the scopes for Graph API access.
+ *
+ * @param {object} [options] - Options for scope selection
+ * @param {string[]} [options.customScopes] - Per-account custom scopes (overrides defaults)
+ * @param {string} [options.mode] - Account mode: "read-only" uses read-only preset
+ * @returns {string[]} Copy of the applicable scopes array
+ */
+export function getScopes(options = {}) {
+  if (options.customScopes && options.customScopes.length > 0) {
+    return [...options.customScopes];
+  }
+  if (options.mode === 'read-only') {
+    return [...READ_ONLY_SCOPES];
+  }
   return [...SCOPES];
 }
 
@@ -117,13 +141,19 @@ export function getRedirectPort() {
  *   2. If access token expired but refresh token is valid → exchanges for new tokens
  *   3. If both expired → returns null (caller must initiate interactive login)
  *
+ * @param {object} msalClient - MSAL PublicClientApplication instance
+ * @param {object} [options] - Options for scope selection
+ * @param {string[]} [options.customScopes] - Per-account custom scopes
+ * @param {string} [options.mode] - Account mode ("read-only" uses read-only preset)
+ *
  * Returns { result, reason } where:
  *   - result is the AuthenticationResult or null
  *   - reason explains why result is null (for user-facing diagnostics)
  *
  * Throws network errors so callers can distinguish "network down" from "token expired".
  */
-export async function acquireTokenSilently(msalClient) {
+export async function acquireTokenSilently(msalClient, options = {}) {
+  const scopes = getScopes(options);
   const cache = msalClient.getTokenCache();
   const accounts = await cache.getAllAccounts();
 
@@ -137,7 +167,7 @@ export async function acquireTokenSilently(msalClient) {
     // accounts in a single PCA.
     const result = await msalClient.acquireTokenSilent({
       account: accounts[0],
-      scopes: SCOPES,
+      scopes,
     });
     return { result, reason: null };
   } catch (err) {

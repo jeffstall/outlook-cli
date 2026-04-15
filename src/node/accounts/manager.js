@@ -150,6 +150,28 @@ class AccountManager {
   getConfigDir() {
     return CONFIG_DIR;
   }
+
+  /**
+   * Check if an account is configured as read-only.
+   * Read-only accounts cannot perform write operations (send, draft, move, delete, etc.).
+   */
+  isReadOnly(alias) {
+    const account = this.getAccount(alias);
+    return account?.mode === 'read-only';
+  }
+
+  /**
+   * Get the MSAL scopes for an account. Returns custom scopes if configured,
+   * otherwise returns null (caller should use global defaults).
+   *
+   * Per-account scopes allow different accounts to request different
+   * permissions at login time. For example, a read-only account requests
+   * only Mail.Read, Calendars.Read, etc.
+   */
+  getCustomScopes(alias) {
+    const account = this.getAccount(alias);
+    return account?.scopes || null;
+  }
 }
 
 /**
