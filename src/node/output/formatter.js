@@ -18,6 +18,8 @@
  * and a Strategy pattern for text/markdown/html selection.
  */
 
+import { htmlToText, isHtml } from './html-to-text.js';
+
 // ── Utility functions ──
 
 /**
@@ -162,7 +164,12 @@ export function mailDetail(message) {
   lines.push(`ID:      ${message.id}`);
   lines.push('─'.repeat(60));
   lines.push('');
-  lines.push(message.body?.content || message.bodyPreview || '(empty body)');
+
+  // Convert HTML body to readable text for CLI display
+  const bodyContent = message.body?.content || message.bodyPreview || '(empty body)';
+  const isBodyHtml = message.body?.contentType === 'HTML' || isHtml(bodyContent);
+  lines.push(isBodyHtml ? htmlToText(bodyContent) : bodyContent);
+
   lines.push('');
   return lines.join('\n');
 }
@@ -248,7 +255,8 @@ export function eventDetail(event) {
 
   if (event.body?.content) {
     lines.push('');
-    lines.push(event.body.content);
+    const eventBodyHtml = event.body?.contentType === 'HTML' || isHtml(event.body.content);
+    lines.push(eventBodyHtml ? htmlToText(event.body.content) : event.body.content);
   }
   lines.push('');
   return lines.join('\n');
