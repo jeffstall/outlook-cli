@@ -2,17 +2,41 @@
 
 ## Test Framework
 
-**Vitest 4.x** with Jest-compatible API. No vitest.config file — defaults work. The project is ESM (`"type": "module"`).
+**Vitest 4.x** with Jest-compatible API. Config in `vitest.config.js` (JSON reporter for test dashboard). The project is ESM (`"type": "module"`).
 
 ```bash
-npm test                                          # Run all tests
+npm test                                          # Run all tests (unit only)
 npm run test:verbose                              # With detailed reporter
-npx vitest run test/node/graph/client.test.js     # Single file
+npx vitest run test/unit/graph/mail.test.js       # Single file
 npx vitest run -t "should handle network"         # Pattern match
-npx vitest run test/node/graph/                   # All in directory
+npx vitest run test/unit/graph/                   # All in directory
 npm run test:watch                                # Watch mode (re-runs on save)
 npm run test:coverage                             # Coverage report
+npm run test:report                               # Run tests + generate dashboard report
+npm run test:report:json                          # Dashboard report in JSON format
+npm run test:report:markdown                      # Dashboard report in markdown (for PRs)
+npm run test:ci                                   # CI mode: tests + JSON report
 ```
+
+## Test Reporting Dashboard
+
+After running `npm run test:report`, a dashboard is generated showing:
+- **Summary**: total/passed/failed/skipped, overall duration
+- **Per-file breakdown**: test count, pass/fail, duration per file
+- **Top 10 slowest tests**: helps identify Graph API bottlenecks
+- **Category counts**: unit vs integration vs stress/soak/performance
+- **Failure details**: full error messages for failed tests
+
+The report generator is at `scripts/test-report.js`. Raw JSON data is written to `test-results/vitest-report.json`.
+
+## Test Fixtures
+
+Realistic email bodies for testing are in `test/fixtures/email-bodies/`:
+- `newsletter.html` — marketing email with images, tables, CSS
+- `corporate-reply.html` — Outlook reply chain with MsoNormal classes
+- `invoice.html` — structured HTML with tables, addresses, payment details
+- `plain-text.txt` — professional multi-paragraph email
+- `unicode-intl.txt` — Japanese, Chinese, French, Arabic, emoji
 
 ## Test Organization
 

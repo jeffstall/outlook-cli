@@ -103,6 +103,7 @@ outlook-cli mail read 1 --json           # Full message as JSON
 | `--plain` | Request the plain-text body from Graph API instead of HTML. Not all messages have a plain-text version; Graph may return an empty body. | HTML body |
 | `--body-preview` | Show only the body preview (~255 characters) instead of the full body. Useful for scanning large HTML emails without rendering the full content. | Full body |
 | `--truncate <chars>` | Truncate the body to the specified number of characters. Shows a notice with the full body length. Useful for large emails (newsletters, marketing emails with embedded HTML/CSS). | No truncation |
+| `--attachments` | Include attachment details (name, size, type, inline status) in the output. When using `--json`, attachments are automatically included if the message has them. | Not included |
 | `--input <file>` | Load options from a JSON file. | — |
 
 **Example output (text):**
@@ -113,6 +114,7 @@ To:      you@outlook.com
 Subject: Quarterly Report
 Date:    Wed, Jan 15, 2026, 09:30 AM
 Read:    no
+Attachments: yes
 ID:      AQMkADAwATMwMAEx...
 ────────────────────────────────────────────────────────────
 Hi team,
@@ -120,7 +122,22 @@ Hi team,
 Please find attached the Q4 quarterly report...
 ```
 
-The header block always shows From, To, Subject, Date, Read status, and the full Graph ID. The body follows the separator line.
+**With `--attachments`:**
+```
+────────────────────────────────────────────────────────────
+From:    Alice Johnson <alice@example.com>
+To:      you@outlook.com
+Subject: Quarterly Report
+Date:    Wed, Jan 15, 2026, 09:30 AM
+Read:    no
+Attachments: yes
+  📎 Q4-Report-2025.pdf (2.4 MB)
+  📎 summary-chart.png (145.0 KB) [inline]
+ID:      AQMkADAwATMwMAEx...
+────────────────────────────────────────────────────────────
+```
+
+The header block always shows From, To, Subject, Date, Read status, and the full Graph ID. When `--attachments` is used, each attachment is listed with its name, size, and whether it's an inline image (embedded in the email body via CID reference).
 
 ---
 
@@ -202,6 +219,54 @@ The folder names shown here are what you pass to `--folder` in other commands: `
 
 ---
 
+## `mail attachments <messageId>`
+
+List all attachments on a message. Shows name, size, content type, and whether the attachment is inline (embedded in the HTML body, e.g., images referenced by CID).
+
+```bash
+outlook-cli mail attachments 1              # Short ID from last inbox/search
+outlook-cli mail attachments 1 --json       # Full metadata as JSON (includes attachment IDs)
+```
+
+**Example output (text):**
+```
+Attachments:
+────────────────────────────────────────────────────────────────────────────────
+Name                                Size         Type                      Inline
+────────────────────────────────────────────────────────────────────────────────
+Q4-Report-2025.pdf                  2.4 MB       application/pdf           no
+summary-chart.png                   145.0 KB     image/png                 yes
+
+2 attachment(s)
+```
+
+To download an attachment, copy the attachment ID from the JSON output and use `mail download-attachment`.
+
+---
+
+## `mail download-attachment <messageId> <attachmentId>`
+
+Download a specific attachment to a local file. The attachment ID comes from `mail attachments --json`.
+
+```bash
+# Get attachment IDs first
+outlook-cli mail attachments 1 --json | jq '.[].id'
+
+# Download to current directory
+outlook-cli mail download-attachment 1 "AAMkADAwATMw..."
+
+# Download to a specific directory
+outlook-cli mail download-attachment 1 "AAMkADAwATMw..." --output-dir ./downloads
+```
+
+| Option | Description | Default |
+|---|---|---|
+| `--output-dir <dir>` | Directory to save the downloaded file. Created if it doesn't exist. | `.` (current directory) |
+
+The file is saved with its original filename. If a file with the same name already exists, it will be overwritten.
+
+---
+
 ## `mail draft`
 
 Create a draft message in the Drafts folder. The draft is **not sent** unless you also pass `--send` or later run `mail send`.
@@ -221,6 +286,9 @@ outlook-cli mail draft --input draft-template.json --yes --json
 
 # Draft and send immediately
 outlook-cli mail draft --to "bob@example.com" --subject "Quick note" --body "Done!" --yes --send
+
+# Draft with file attachments
+outlook-cli mail draft --to "bob@example.com" --subject "Report" --body "See attached" --attach report.pdf --attach chart.png --yes
 ```
 
 | Option | Description | Default |
@@ -233,6 +301,7 @@ outlook-cli mail draft --to "bob@example.com" --subject "Quick note" --body "Don
 | `--cc <emails>` | CC recipients, comma-separated. | — |
 | `--bcc <emails>` | BCC recipients, comma-separated. | — |
 | `--importance <level>` | Message importance: `low`, `normal`, or `high`. | `normal` |
+| `--attach <file...>` | Attach one or more files to the draft. Can be specified multiple times. Files up to 3MB are attached inline; larger files require upload sessions (not yet automated). MIME type is auto-detected from file extension. | — |
 | `--send` | Send the draft immediately after creating it. Equivalent to `mail draft` followed by `mail send`. | — |
 | `--yes` | Skip the confirmation prompt. Required for non-interactive use (scripts, agents). | Prompt |
 | `--input <file>` | Load all parameters from a JSON file. CLI flags override JSON values. | — |
@@ -410,3 +479,36 @@ for id in $(outlook-cli mail inbox --unread --json | jq -r '.[].id'); do
     outlook-cli mail flag "$id"
 done
 ```
+
+### Working with attachments
+```bash
+# List inbox, find message with attachments
+outlook-cli mail inbox                        # Look for 📎 indicator
+outlook-cli mail read 3 --attachments         # See attachment details
+
+# List attachments to get IDs
+outlook-cli mail attachments 3 --json         # Get attachment IDs
+
+# Download a specific attachment
+ATT_ID=$(outlook-cli mail attachments 3 --json | jq -r '.[0].id')
+outlook-cli mail download-attachment 3 "$ATT_ID" --output-dir ./downloads
+
+# Send a message with attachments
+outlook-cli mail draft --to "bob@example.com" --subject "Files" \
+    --body "Here are the files" --attach report.pdf --attach image.png --yes
+```
+
+---
+
+## `mail delete <messageId>`
+
+Delete a message (soft-delete). The message is moved to Deleted Items. If it's already in Deleted Items, it is permanently deleted.
+
+```bash
+outlook-cli mail delete 1 --yes
+```
+
+| Option | Description | Default |
+|---|---|---|
+| `--yes` | Skip the "are you sure?" confirmation. | Prompt |
+| `--input <file>` | Load options from a JSON file. | — |
