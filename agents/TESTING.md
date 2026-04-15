@@ -17,12 +17,62 @@ npm run test:coverage                             # Coverage report
 ## Test Organization
 
 ```
-test/node/           → Unit tests for Node.js modules (mirrors src/node/ structure)
-test/dotnet/         → NativeAOT binary tests (vitest spawning the .exe)
-test/shared/         → CLI integration tests (work with either runtime)
-test/e2e/            → Real API tests (gated behind OUTLOOK_CLI_E2E=1)
+test/unit/           → Unit tests for Node.js modules (mirrors src/node/ structure)
+test/integration/    → Real API tests against a live Microsoft Graph account
+                       Gated behind OUTLOOK_CLI_E2E=1 environment variable
+test/shared/         → CLI integration tests (work with either runtime, offline)
 test/stress/         → Scale, performance, integrity, soak tests
 ```
+
+### Integration tests (test/integration/)
+
+Integration tests run against a real Microsoft Graph account and validate
+end-to-end behavior that unit tests cannot catch (auth flows, eventual
+consistency, JSON shape differences between runtimes). Each test file has a
+comprehensive JSDoc header explaining:
+
+- **WHAT** it tests (commands, API endpoints, scenarios)
+- **WHY** it exists (what bugs/regressions it catches)
+- **HOW** to debug failures (common causes, manual reproduction steps)
+- **CROSS-RUNTIME** notes (JSON shape differences between Node.js and C#)
+- **Graph API citations** (links to relevant Microsoft documentation)
+
+**Running integration tests:**
+
+```bash
+# Prerequisites
+export OUTLOOK_CLI_E2E=1
+export OUTLOOK_CLI_TEST_ACCOUNT=ac-jstall-ms
+
+# Run all integration tests (one file at a time to avoid rate limits)
+for f in test/integration/*.test.js; do npx vitest run "$f"; done
+
+# Run against C# binary instead of Node.js
+export OUTLOOK_CLI_BIN="publish/win-x64/outlook-cli.exe"
+for f in test/integration/*.test.js; do npx vitest run "$f"; done
+
+# Run a single test file
+npx vitest run test/integration/mail-read.test.js
+```
+
+**Integration test files and what they cover:**
+
+| File | Tests | What it covers |
+|------|-------|----------------|
+| `account-local.test.js` | 7 | Local commands: account list, auth status, log, doctor |
+| `mail-read.test.js` | 11 | Inbox listing, message read, search, folder listing |
+| `mail-lifecycle.test.js` | 10 | Full lifecycle: draft→send→read→flag→mark-read→move→search→delete |
+| `mail-send.test.js` | 6 | Draft creation, send, double-send error |
+| `mail-draft-options.test.js` | 8 | CC, BCC, importance, HTML body, body-file, auto-detection |
+| `mail-reply-forward.test.js` | 5 | Reply/forward drafts, subject prefixes, "me" resolution |
+| `mail-move-delete.test.js` | 5 | Move to folder, soft-delete, ID-change-on-move |
+| `mail-errors.test.js` | 6 | Error handling for invalid IDs and missing args |
+| `error-messages.test.js` | 5 | Cross-command error quality, stack trace suppression |
+| `short-ids.test.js` | 5 | Short ID cache population, overwrite, resolution, range errors |
+| `calendar-read.test.js` | 8 | Today/week/range views, timezone, list-calendars |
+| `calendar-lifecycle.test.js` | 8 | Create→view→today-check→delete, location, body |
+| `contacts.test.js` | 7 | Contact search, alias CRUD lifecycle |
+| `output-formats.test.js` | 6 | JSON/markdown/HTML formats, file output |
 
 ## Writing Tests
 

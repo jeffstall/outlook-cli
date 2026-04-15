@@ -7,10 +7,13 @@
     "outlook-cli": "./bin/outlook-cli.js"
   },
   "scripts": {
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "test:verbose": "vitest run --reporter=verbose",
-    "test:coverage": "vitest run --coverage",
+    "test": "vitest run --exclude 'test/integration/**'",
+    "test:unit": "vitest run --exclude 'test/integration/**'",
+    "test:integration": "vitest run --pool=forks --poolOptions.forks.singleFork test/integration/",
+    "test:all": "vitest run --pool=forks --poolOptions.forks.singleFork",
+    "test:watch": "vitest --exclude 'test/integration/**'",
+    "test:verbose": "vitest run --reporter=verbose --exclude 'test/integration/**'",
+    "test:coverage": "vitest run --coverage --exclude 'test/integration/**'",
     "start": "node bin/outlook-cli.js"
   },
   "engines": {

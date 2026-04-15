@@ -241,5 +241,34 @@ export function registerCalendarCommands(program) {
       await output(result, 'generic', globalOpts);
     });
 
+  calendar
+    .command('delete [eventId]')
+    .description('Delete a calendar event')
+    .option('--input <file>', 'load options from JSON file (use "-" for stdin)')
+    .option('--yes', 'skip confirmation')
+    .action(async (eventId, options) => {
+      const globalOpts = program.opts();
+      const jsonInput = await loadInput(options.input);
+      const id = eventId || jsonInput.eventId;
+
+      if (!id) {
+        console.error('Error: eventId is required (positional arg or "eventId" in --input JSON)');
+        process.exit(1);
+      }
+
+      const client = await buildClient(globalOpts);
+
+      if (needsConfirmation(globalOpts, options)) {
+        const ok = await confirm(`Delete event ${id}?`);
+        if (!ok) {
+          console.log('Cancelled.');
+          return;
+        }
+      }
+
+      const result = await calendarApi.deleteEvent(client, id);
+      await output(result, 'generic', globalOpts);
+    });
+
   program.addCommand(calendar);
 }

@@ -1,11 +1,39 @@
 /**
- * E2E tests for mail draft creation and send commands.
+ * Integration tests: mail draft creation and send commands.
  *
- * Covers:
- *   - Creating a draft via `mail draft`
- *   - Sending a draft via `mail send`
- *   - Error: sending a non-existent message ID
- *   - Error: sending an already-sent message
+ * WHAT THIS TESTS:
+ *   - `mail draft` — creating a draft message (POST /me/messages)
+ *   - `mail send <draftId>` — sending a draft (POST /me/messages/{id}/send)
+ *   - Verifying sent messages arrive in the inbox (eventual consistency)
+ *   - Error: sending a non-existent message ID (Graph 404)
+ *   - Error: sending an already-sent message (Graph 404, draft no longer exists)
+ *
+ * WHY THIS TEST EXISTS:
+ *   Draft→send is the primary workflow for agents composing email. These tests
+ *   validate both the happy path and critical error paths:
+ *   1. Draft creation returns a usable message ID
+ *   2. Draft appears in the Drafts folder (confirming persistence)
+ *   3. Sending the draft delivers it (confirmed via inbox search)
+ *   4. Sending a non-existent ID returns a clear error (not a crash)
+ *   5. Double-sending the same draft returns a clear error (draft is consumed by send)
+ *
+ * IMPORTANT — DOUBLE-SEND SEMANTICS:
+ *   When you send a draft, Graph DELETES the draft from the Drafts folder and
+ *   creates a new message in SentItems. The original draftId becomes invalid.
+ *   Attempting to send the same ID again should return HTTP 404, which the CLI
+ *   must translate into a non-zero exit code with an error message.
+ *
+ * DEBUGGING FAILURES:
+ *   - "creates a draft" fails → Auth problem or missing Mail.ReadWrite scope
+ *   - "draft appears in Drafts" fails → The draft was created but folder listing
+ *     doesn't find it. Check folder name mapping ("Drafts" not "Draft").
+ *   - "message arrives in inbox" times out → Self-send delivery can take up to
+ *     2 minutes. Graph needs to process send + route + index for search.
+ *   - "double-send" unexpectedly succeeds (exit 0) → The CLI is not propagating
+ *     the Graph 404 error. Check error handling in mail send command.
+ *
+ * @see https://learn.microsoft.com/en-us/graph/api/user-post-messages — create draft
+ * @see https://learn.microsoft.com/en-us/graph/api/message-send — send draft
  */
 
 import { expect, it, describe, afterAll } from 'vitest';
@@ -57,7 +85,7 @@ describeE2E('mail send (E2E)', () => {
           () => {},
         );
       }
-    });
+    }, E2E_SUITE_TIMEOUT);
   });
 
   // ── Send ──────────────────────────────────────────────────────────────

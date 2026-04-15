@@ -331,3 +331,74 @@ var opt = new Option<string>("--account") { Description = "Filter by account" };
 ```
 
 This is especially easy to miss because the beta4 API used `new Option<T>(name, description)` — the exact pattern that now breaks.
+
+---
+
+## 23. Cross-Runtime JSON Shape Differences in Integration Tests
+
+Node.js and C# return DIFFERENT JSON shapes for some operations. If you write a test that works on Node.js, it may fail on C# (and vice versa). Common differences:
+
+| Operation | Node.js shape | C# shape |
+|-----------|---------------|----------|
+| `mail flag` | `{success: true, flagged: true}` | `{flag: {flagStatus: "flagged"}, ...}` |
+| `mail mark-read` | `{success: true, isRead: true}` | `{isRead: true, id: "AAMk..."}` |
+| `mail move` | `{success: true, newId: "AAMk..."}` | `{id: "AAMk...", subject: "..."}` |
+| `mail delete` | `{success: true, deleted: true}` | `{success: true, ...}` |
+| `doctor --json` | `{checks: [{status: "pass"}]}` | `{checks: [{status: "ok"}]}` |
+
+**Write assertions that accept both shapes:**
+```javascript
+// WRONG — only works for Node.js
+expect(result.success).toBe(true);
+
+// CORRECT — works for both runtimes
+expect(result.success === true || result.id).toBeTruthy();
+const id = result.messageId ?? result.id;
+```
+
+---
+
+## 24. Vitest afterAll Hook Timeout (10 Seconds Default)
+
+Vitest's default `hookTimeout` is **10 seconds**. Integration test cleanup hooks (afterAll) that delete multiple messages via Graph API easily exceed this — each deletion takes 1-2 seconds plus throttle pauses.
+
+If afterAll is killed mid-cleanup, stale test messages accumulate in the test account. The timeout is silent — no error message, just abandoned cleanup.
+
+**Always pass E2E_SUITE_TIMEOUT as the second argument:**
+```javascript
+// WRONG — uses default 10s timeout, cleanup may be killed
+afterAll(async () => { ... });
+
+// CORRECT — generous timeout for API-based cleanup
+afterAll(async () => { ... }, E2E_SUITE_TIMEOUT);  // 15 minutes
+```
+
+---
+
+## 25. C# Exit Code Swallowed by InvokeAsync
+
+Setting `Environment.ExitCode = 1` inside a System.CommandLine `SetAction` handler does NOT guarantee the process exits with code 1. `InvokeAsync()` returns its own result (typically 0 if the handler didn't throw), and that's what `Main` returns.
+
+**Fix in Program.cs:**
+```csharp
+var result = await rootCommand.Parse(args).InvokeAsync();
+return result != 0 ? result : Environment.ExitCode;
+```
+
+Without this, commands that set `Environment.ExitCode = 1` for Graph API errors still exit with code 0, and integration tests that check `result.code !== 0` will fail.
+
+---
+
+## 26. Graph Eventual Consistency in Integration Tests
+
+After a write operation (send, create event), the item may NOT be immediately visible in queries:
+
+| Operation | Typical delay | Worst case |
+|-----------|--------------|------------|
+| Send self-email → inbox search | 3–5 seconds | 2 minutes |
+| Create event → calendarView | 5–10 seconds | 60 seconds |
+| Move message → folder listing | 1–3 seconds | 10 seconds |
+
+**Always use `pollUntil()` after writes, never assume immediate visibility.**
+
+For calendar events, use `calendar week` (broader window) instead of `calendar today` to avoid timezone edge-cases at midnight where the event might technically be "tomorrow" in UTC.
