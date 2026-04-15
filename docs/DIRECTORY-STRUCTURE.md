@@ -147,6 +147,7 @@ outlook-cli/
 │   ├── JSON-INPUT.md              # JSON input file format
 │   ├── DELEGATE-ACCESS.md         # Delegate access and aliases
 │   ├── WATCH-MODE.md              # Watch modes (poll/fast-poll/webhook)
+│   ├── DIAGNOSTICS.md             # Operations log, telemetry, doctor command
 │   ├── TESTING.md                 # Testing guide
 │   └── DIRECTORY-STRUCTURE.md     # This file
 │

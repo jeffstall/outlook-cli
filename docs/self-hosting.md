@@ -16,8 +16,9 @@ A step-by-step guide to setting up outlook-cli for yourself or your team. No pri
 8. [Configure Permissions](#8-configure-permissions)
 9. [Set Up Watch Mode](#9-set-up-watch-mode)
 10. [OpenClaw / NanoClaw Integration](#10-openclaw--nanoclaw-integration)
-11. [Rolling Out to Your Team](#11-rolling-out-to-your-team)
-12. [Troubleshooting](#12-troubleshooting)
+11. [Diagnostics — Logs, Telemetry, Doctor](#11-diagnostics--logs-telemetry-doctor)
+12. [Rolling Out to Your Team](#12-rolling-out-to-your-team)
+13. [Troubleshooting](#13-troubleshooting)
 
 ---
 
@@ -919,7 +920,51 @@ Without a tunnel, the gateway scripts automatically fall back to fast-poll mode 
 
 ---
 
-## 11. Rolling Out to Your Team
+## 11. Diagnostics — Logs, Telemetry, Doctor
+
+outlook-cli includes built-in diagnostics for troubleshooting and monitoring. For full details, see [DIAGNOSTICS.md](DIAGNOSTICS.md).
+
+### Operations Log
+
+Every CLI command is automatically recorded in a SQLite database at `~/.outlook-cli/outlook-cli.db`:
+
+```bash
+# Show recent operations
+outlook-cli log search
+
+# Filter by account or status
+outlook-cli log search --account work --status failed
+
+# Summary dashboard (last 7 days)
+outlook-cli log summary
+
+# Trace a specific operation chain
+outlook-cli log search --correlation-id <id>
+```
+
+### Doctor (Health Check)
+
+Run a comprehensive health check of your setup:
+
+```bash
+outlook-cli doctor
+```
+
+This validates Node.js version, config files, token cache encryption, Graph API connectivity, and granted scopes. Each check reports ✅/❌ with fix instructions.
+
+### Telemetry (Optional)
+
+Disabled by default. Enable for detailed API and performance metrics:
+
+```bash
+OUTLOOK_CLI_TELEMETRY=1 outlook-cli mail inbox
+```
+
+All data stays local — nothing is sent externally. See [DIAGNOSTICS.md](DIAGNOSTICS.md) for details.
+
+---
+
+## 12. Rolling Out to Your Team
 
 ### Share the Client ID
 
@@ -987,7 +1032,7 @@ This is a one-time action that approves the app for all users in the organizatio
 
 ---
 
-## 12. Troubleshooting
+## 13. Troubleshooting
 
 ### "AADSTS700016: Application not found"
 
