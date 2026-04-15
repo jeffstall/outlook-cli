@@ -226,3 +226,14 @@ export async function markRead(client, messageId, isRead) {
 export async function sendDraft(client, messageId) {
   return client.post(`${client.userPath}/messages/${encodeURIComponent(messageId)}/send`, null);
 }
+
+/**
+ * Delete a message (soft-delete).
+ *
+ * Graph endpoint: DELETE {userPath}/messages/{id}
+ * This performs a soft-delete: the message is moved to Deleted Items.
+ * If the message is already in Deleted Items, it is permanently deleted.
+ */
+export async function deleteMessage(client, messageId) {
+  return client.delete(`${client.userPath}/messages/${encodeURIComponent(messageId)}`);
+}

@@ -113,11 +113,10 @@ describeE2E('mail lifecycle (E2E)', () => {
 
   // ── 8. Move to a test folder ──────────────────────────────────────────
 
-  it('moves the message to a test folder', async () => {
+  it('moves the message to Deleted Items', async () => {
     await throttle();
-    testFolderName = 'outlook-cli-e2e-tests';
 
-    const result = await runCliJson(['mail', 'move', receivedId, '--folder', testFolderName]);
+    const result = await runCliJson(['mail', 'move', receivedId, '--folder', 'DeletedItems']);
     expect(result.success).toBe(true);
   }, E2E_TEST_TIMEOUT);
 
@@ -146,10 +145,8 @@ describeE2E('mail lifecycle (E2E)', () => {
       const id = msg.id ?? msg.messageId;
       if (id) {
         await throttle(500);
-        // Use raw runCli because delete may not return JSON
-        await runCli(['mail', 'delete', id, '--json', '--yes'], { timeout: 30_000 });
+        await runCliJson(['mail', 'delete', id]);
       }
     }
-    // If delete isn't available, the test folder keeps messages isolated
   }, E2E_TEST_TIMEOUT);
 }, E2E_SUITE_TIMEOUT);
