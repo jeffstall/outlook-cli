@@ -568,3 +568,35 @@ See: `src/node/auth/token-cache.js`, `src/dotnet/Auth/TokenCacheHelper.cs`
 
 See: `src/node/auth/msal-client.js:33-50` (Node.js scopes), `src/dotnet/Auth/MsalClientFactory.cs:37-52` (C# scopes), `src/node/graph/client.js:111-130` (error handling)
 
+## 44. OneDrive/Files Scopes Are Opt-In — Not in Default Scope List
+
+Unlike Mail and Calendar scopes, `Files.Read` and `Files.ReadWrite` are **not** included in the default MSAL scope list. This is intentional:
+
+1. Most users' Azure App Registrations don't have Files permissions configured
+2. Requesting unconfigured scopes causes `AADSTS70000` — Azure rejects the *entire* token request
+3. This breaks ALL commands, not just drive commands — the user can't even read email
+
+**When adding optional features that need new scopes:**
+- Add the scope constants as a separate exported array (e.g., `DRIVE_SCOPES`)
+- Do NOT add them to the default `SCOPES` or `READ_ONLY_SCOPES` arrays
+- Document the Azure Portal setup steps in `docs/self-hosting.md`
+- The `drive` commands should check for Files scopes and give a helpful error if they're missing
+
+See: `src/node/auth/msal-client.js` — `DRIVE_SCOPES` array, `src/dotnet/Auth/MsalClientFactory.cs` — `DriveScopes` array
+
+## 45. Microsoft Rate Limits on Token Requests (AADSTS70000 Abuse Detection)
+
+Rapid repeated token requests (e.g., calling `acquireTokenSilent` in a tight loop, or many failed auth attempts) can trigger Microsoft's abuse detection:
+
+- Error: `AADSTS70000: User account is found to be in service abuse mode`
+- Error code: `invalid_grant` (same code as expired tokens — must check message text)
+- Cooldown: 5–10 minutes before the account can request tokens again
+
+**This is NOT a token expiry issue.** The fix is to wait, not to re-authenticate.
+
+**Prevention:**
+- Don't call `acquireTokenSilent` on every CLI invocation if you have a cached access token
+- GraphClient already caches tokens in-memory with a 60-second buffer (`_cachedToken`, `_tokenExpiry`)
+- In scripts, add delays between CLI calls or batch operations into a single invocation
+
+See: `src/node/auth/msal-client.js` — `rate_limited` reason, `src/node/graph/client.js` — `AUTH_RATE_LIMITED` error code

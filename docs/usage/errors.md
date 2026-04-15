@@ -68,6 +68,33 @@ outlook-cli auth login --account <alias>
 
 **Technical detail:** MSAL's `acquireTokenSilent` compares requested scopes against the cached token's scopes. If the requested set is broader, it throws `InteractionRequiredAuthError` (Node.js) or `MsalUiRequiredException` (C#). There is no automatic incremental consent flow for silent token acquisition.
 
+### `API scopes not authorized in Azure App Registration`
+
+**Cause (AUTH_SCOPES_UNAUTHORIZED):** The CLI requested API scopes that are not configured in the Azure App Registration. For example, if the app registration doesn't have `Files.Read` permission and the CLI requests it, Azure AD rejects the entire token request.
+
+**Fix:**
+1. Re-authenticate: `outlook-cli auth login --account <alias>`
+2. If the error persists, add the missing permissions in Azure Portal → App registrations → your app → API permissions
+3. Grant admin consent if required by your organization
+
+**Note:** OneDrive/Files scopes are opt-in. They are not included in the default scope list. To use OneDrive features, you must first add `Files.Read` and/or `Files.ReadWrite` permissions to your Azure App Registration, then configure custom scopes for your account.
+
+### `Too many authentication attempts` (rate limited)
+
+**Cause (AUTH_RATE_LIMITED):** Microsoft Entra ID detected too many token requests in a short period and activated abuse protection (AADSTS70000). This is temporary.
+
+**Common triggers:**
+- Rapid repeated CLI invocations (e.g., in a tight script loop)
+- Multiple failed authentication attempts
+- Re-authenticating many accounts in quick succession
+
+**Fix:** Wait 5–10 minutes, then try again. If the problem persists:
+```bash
+outlook-cli auth login --account <alias>
+```
+
+**Prevention:** Add delays between CLI calls in automation scripts. Use `--json` output and cache results instead of re-querying.
+
 ---
 
 ## Permission Errors
