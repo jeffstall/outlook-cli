@@ -179,9 +179,22 @@ If your validation code assumes all tokens are JWTs, it will crash for personal 
 
 ---
 
-## 12. Upgrading System.CommandLine Past beta4
+## 12. PowerShell `#` Treats CLI Arguments as Comments
 
-The C# project pins `System.CommandLine` at `2.0.0-beta4`. Later betas and the stable release changed the API significantly. Do not upgrade without a complete rewrite of the command registration in Program.cs.
+PowerShell interprets `#` as the start of a comment. If your CLI displays message numbers as `#1`, `#2`, `#3` and the user types `outlook-cli mail read #2`, PowerShell silently drops everything from `#2` onward. The command receives no message ID argument.
+
+**Symptoms**: "messageId is required" error when the user clearly typed an ID.
+
+**Prevention**: Never use `#` prefix in displayed IDs. Use bare numbers (`1`, `2`, `3`). The `resolveId()` function in both Node.js (`src/node/output/last-results.js`) and C# (`src/dotnet/Output/LastResults.cs`) strips `#` if present for backward compatibility, but the display should never suggest `#N` syntax.
+
+```powershell
+# These all work:
+outlook-cli mail read 2
+outlook-cli mail read "2"
+
+# This FAILS silently — #2 is eaten by PowerShell's comment parser:
+outlook-cli mail read #2
+```
 
 ---
 
@@ -226,3 +239,95 @@ const url = `${client.userPath}/messages/${id}`;
 Config resolution order: defaults → env vars → **config file** → account settings → CLI flags.
 
 The config file (`~/.outlook-cli/config.json`) **intentionally overrides** environment variables. This is by design (see `Object.assign` in `src/node/config.js`). Don't assume `OUTLOOK_CLI_CLIENT_ID` always wins — a config file setting overrides it.
+
+If you see a value being used that doesn't match your environment variable, check `~/.outlook-cli/config.json` first. This is counterintuitive since most tools use env vars to override config files, but outlook-cli inverts this so that explicit local configuration wins.
+
+---
+
+## 17. Short IDs Are Ephemeral and Global
+
+The short ID system (`mail read 1` instead of `mail read AAMkAGI2...`) uses `~/.outlook-cli/last-results.json` as a mapping file. Key behaviors that cause confusion:
+
+- **Overwritten on every list command**: `mail inbox` overwrites the mapping, then `mail search "foo"` overwrites it again. ID `1` now refers to the first search result, not the first inbox message.
+- **Single global file**: If two terminal windows run inbox queries simultaneously, they clobber each other's mapping. There's no per-session or per-process isolation.
+- **When to use full IDs**: For scripts, automation, or multi-window workflows, always use the full Graph message ID. Short IDs are a convenience for interactive single-window use only.
+
+```bash
+# This works if you just ran inbox:
+outlook-cli mail read 1
+
+# But if you ran search after inbox, '1' now refers to the first SEARCH result
+outlook-cli mail search "meeting"   # Overwrites last-results.json
+outlook-cli mail read 1             # Reads first search result, not first inbox message
+```
+
+---
+
+## 18. Not Testing Both Node.js AND C# Implementations
+
+The most insidious bugs are commands that exist in Node.js but were never ported to C#. The `log` command was missing from C# for an extended period and nobody noticed because:
+
+1. The parity test only checked `auth, account, mail, calendar, contacts` — it didn't check `log` or `watch`
+2. Developers tested with Node.js and assumed C# "just works"
+3. The C# binary compiled fine — a missing command doesn't cause a build error
+
+**Rules**:
+- After adding any command to Node.js, always add the equivalent to C#'s `Program.cs`
+- After adding any command to C#, always add it to the parity check in `test/dotnet/native-binary.test.js`
+- When making changes, build and run both: `npm test` AND `dotnet publish ... && publish\win-x64\outlook-cli.exe --help`
+
+---
+
+## 19. System.CommandLine API Differences (Beta vs Stable)
+
+The C# project was upgraded from System.CommandLine `2.0.0-beta4` to stable `2.0.5`. The API changed significantly. If you see old code examples or documentation referencing the beta patterns, use the stable equivalents:
+
+| Beta4 Pattern | Stable 2.0.5 Pattern |
+|---|---|
+| `command.SetHandler(async (context) => { ... })` | `command.SetAction(async (parseResult) => { ... })` |
+| `context.ParseResult.GetValueForOption(opt)` | `parseResult.GetValue(opt)` |
+| `context.ParseResult.GetValueForArgument(arg)` | `parseResult.GetValue(arg)` |
+| `command.AddOption(opt)` | `command.Options.Add(opt)` |
+| `command.AddCommand(sub)` | `command.Subcommands.Add(sub)` |
+| `command.AddArgument(arg)` | `command.Arguments.Add(arg)` |
+| `rootCommand.AddGlobalOption(opt)` | `opt.Recursive = true; rootCommand.Options.Add(opt)` |
+| `new Option<T>(name, description)` | `new Option<T>(name) { Description = description }` |
+| `new Option<T>(name, () => default, desc)` | `new Option<T>(name) { Description = desc, DefaultValueFactory = _ => default }` |
+| `context.ExitCode = 1` | `Environment.ExitCode = 1` |
+| `rootCommand.InvokeAsync(args)` | `rootCommand.Parse(args).InvokeAsync()` |
+
+---
+
+## 20. NativeAOT Binary Works in Debug but Crashes in Release
+
+A common pattern: code compiles and runs fine with `dotnet run`, but the published NativeAOT binary crashes. This happens because:
+
+1. **Missing JSON types**: `JsonSerializer.Serialize(obj)` works with reflection in debug but NativeAOT has `JsonSerializerIsReflectionEnabledByDefault=false`. Every serialized type needs an entry in `OutlookCliJsonContext.cs`.
+2. **Missing SQLite provider**: NativeAOT trims unused code. Without `raw.SetProvider(new SQLite3Provider_e_sqlite3())` called before any database access, the native binary throws a missing provider exception.
+3. **Trimming warnings**: Suppress trimming warnings for SQLitePCLRaw assemblies in the `.csproj` (`TrimmerRootAssembly` entries).
+
+**Always test with the published binary** (`publish\win-x64\outlook-cli.exe`), not `dotnet run`.
+
+---
+
+## 21. Watch Mode Process Managers Kill "Idle" Processes
+
+Process managers (systemd, PM2, Docker health checks) may kill the watch process if it appears idle between polling intervals. The 30-60 second delta query interval means the process does nothing for extended periods.
+
+**Solution**: The watch implementation emits periodic heartbeat events (a JSON `{"type":"heartbeat"}` line in JSONL mode, or a silent timer reset) to signal it's still alive. If running under a process manager, configure a generous timeout (at least 2× the polling interval).
+
+---
+
+## 22. Option Descriptions Passed as Aliases in System.CommandLine
+
+In System.CommandLine 2.0.5, the `Option<T>` constructor is `new Option<T>(name, params string[] aliases)`. If you accidentally pass a description string as the second argument, it becomes an alias:
+
+```csharp
+// WRONG — "Filter by account" becomes an alias, crashes on whitespace validation
+var opt = new Option<string>("--account", "Filter by account");
+
+// CORRECT — Description is a property, not a constructor parameter
+var opt = new Option<string>("--account") { Description = "Filter by account" };
+```
+
+This is especially easy to miss because the beta4 API used `new Option<T>(name, description)` — the exact pattern that now breaks.
