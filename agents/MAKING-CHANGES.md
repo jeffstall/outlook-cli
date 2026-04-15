@@ -151,8 +151,8 @@ Example: adding `--priority` flag to `mail inbox`.
 
 1. **Define the option** in `src/dotnet/Program.cs` (find the `mail inbox` command section):
    ```csharp
-   var priorityOption = new Option<string>("--priority", "Filter by priority (low, normal, high)");
-   inboxCommand.AddOption(priorityOption);
+   var priorityOption = new Option<string>("--priority") { Description = "Filter by priority (low, normal, high)" };
+   inboxCommand.Options.Add(priorityOption);
    ```
 
 2. **Use it** in the command handler and pass to `MailService`.
@@ -178,14 +178,356 @@ Example: adding `--priority` flag to `mail inbox`.
    });
    ```
 
+## Worked Example: Adding a New Command End-to-End
+
+This walkthrough adds a hypothetical `mail attachments <message-id>` command that lists attachments for a given email. It touches every layer: Graph API module, CLI command, output formatting, tests, and the C# mirror.
+
+### Node.js Side
+
+#### 1. Create the Graph API module — `src/node/graph/attachments.js`
+
+```javascript
+// src/node/graph/attachments.js
+import { buildQueryString } from './query.js';
+
+export async function listAttachments(client, messageId, options = {}) {
+    if (!messageId) {
+        throw new Error('Message ID is required. Use `outlook-cli mail inbox` to find message IDs.');
+    }
+
+    const params = [];
+    params.push("$select=id,name,contentType,size,isInline,lastModifiedDateTime");
+
+    if (options.top) {
+        params.push(`$top=${options.top}`);
+    }
+
+    const query = buildQueryString(params);
+    const endpoint = `${client.userPath}/messages/${messageId}/attachments${query}`;
+    const data = await client.get(endpoint);
+    return data.value || [];
+}
+```
+
+Key points:
+- Named export (`export function`), no default export
+- Validate `messageId` immediately with an actionable error message
+- Use `client.userPath` so delegate access (`--as`) works automatically
+- Limit fields with `$select` to reduce payload size
+
+#### 2. Add the command handler in `src/node/cli/mail.js`
+
+```javascript
+// In src/node/cli/mail.js — add after existing subcommands
+
+mail
+    .command('attachments <message-id>')
+    .description('List attachments for a message')
+    .option('--top <n>', 'Maximum number of attachments', '25')
+    .option('-o, --output <format>', 'Output format (text, json, markdown, html)', 'text')
+    .option('--as <email>', 'Access a shared/delegate mailbox')
+    .action(async (messageId, options) => {
+        const client = await createAuthenticatedClient(options);
+        const attachments = await listAttachments(client, messageId, options);
+        await output('attachmentList', attachments, options);
+    });
+```
+
+The command is registered as a subcommand of `mail`, so users invoke it as `outlook-cli mail attachments <id>`. No changes to `src/node/cli/index.js` are needed — `mail.js` already registers all mail subcommands.
+
+#### 3. Add output formatting — `src/node/output/formatter.js`
+
+```javascript
+// In src/node/output/formatter.js — add alongside mailList, eventList, etc.
+
+export function attachmentList(attachments) {
+    if (!attachments || attachments.length === 0) {
+        return 'No attachments found.';
+    }
+
+    const lines = [];
+    const header = 'Name'.padEnd(40) + 'Size'.padStart(12) + '  Type'.padEnd(30) + '  Inline';
+    lines.push(header);
+    lines.push('─'.repeat(header.length));
+
+    for (const att of attachments) {
+        const name = (att.name || '(unnamed)').substring(0, 38).padEnd(40);
+        const size = formatFileSize(att.size).padStart(12);
+        const type = ('  ' + (att.contentType || 'unknown')).padEnd(30);
+        const inline = att.isInline ? '  Yes' : '  No';
+        lines.push(`${name}${size}${type}${inline}`);
+    }
+
+    return lines.join('\n');
+}
+
+function formatFileSize(bytes) {
+    if (bytes == null) return '—';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+```
+
+Optionally add `attachmentList` to `markdown.js` and `html.js` as well. The `render.js` dispatcher will fall back to `formatter.js` (text format) if a format-specific function is not found.
+
+#### 4. Registration in `src/node/cli/index.js`
+
+No changes needed. Mail subcommands are registered inside `src/node/cli/mail.js` itself. The `index.js` file already imports and registers the top-level `mail` command group.
+
+#### 5. Add tests — `test/node/graph/attachments.test.js`
+
+```javascript
+// test/node/graph/attachments.test.js
+import { describe, it, expect, vi } from 'vitest';
+import { listAttachments } from '../../../src/node/graph/attachments.js';
+
+function createMockClient(responseData = { value: [] }) {
+    return {
+        userPath: '/me',
+        get: vi.fn().mockResolvedValue(responseData),
+    };
+}
+
+describe('listAttachments', () => {
+    it('should call correct Graph API endpoint', async () => {
+        const client = createMockClient();
+        await listAttachments(client, 'AAMkADEz');
+        expect(client.get).toHaveBeenCalledWith(
+            expect.stringContaining('/me/messages/AAMkADEz/attachments')
+        );
+    });
+
+    it('should include $select in query', async () => {
+        const client = createMockClient();
+        await listAttachments(client, 'AAMkADEz');
+        expect(client.get).toHaveBeenCalledWith(
+            expect.stringContaining('$select=id,name,contentType,size')
+        );
+    });
+
+    it('should throw when messageId is missing', async () => {
+        const client = createMockClient();
+        await expect(listAttachments(client, '')).rejects.toThrow('Message ID is required');
+    });
+
+    it('should respect --top option', async () => {
+        const client = createMockClient();
+        await listAttachments(client, 'AAMkADEz', { top: 10 });
+        expect(client.get).toHaveBeenCalledWith(
+            expect.stringContaining('$top=10')
+        );
+    });
+
+    it('should use delegate path when userPath is set', async () => {
+        const client = createMockClient();
+        client.userPath = '/users/shared@example.com';
+        await listAttachments(client, 'AAMkADEz');
+        expect(client.get).toHaveBeenCalledWith(
+            expect.stringContaining('/users/shared@example.com/messages/')
+        );
+    });
+
+    it('should return empty array when no attachments exist', async () => {
+        const client = createMockClient({ value: [] });
+        const result = await listAttachments(client, 'AAMkADEz');
+        expect(result).toEqual([]);
+    });
+});
+```
+
+### C# Side
+
+#### 1. Add to `src/dotnet/Graph/MailService.cs`
+
+```csharp
+// In MailService.cs — add a new static method
+
+public static async Task<JsonElement> ListAttachmentsAsync(
+    GraphClient client, string messageId, int top = 25)
+{
+    if (string.IsNullOrEmpty(messageId))
+        throw new ArgumentException("Message ID is required. Use `outlook-cli mail inbox` to find message IDs.");
+
+    var select = "$select=id,name,contentType,size,isInline,lastModifiedDateTime";
+    var endpoint = $"{client.UserPath}/messages/{messageId}/attachments?{select}&$top={top}";
+    return await client.GetAsync(endpoint);
+}
+```
+
+#### 2. Add command in `src/dotnet/Program.cs`
+
+```csharp
+// In Program.cs — find the mail command group, add:
+
+var attachmentsCommand = new Command("attachments", "List attachments for a message");
+var msgIdArg = new Argument<string>("message-id", "The message ID");
+var topOption = new Option<int>("--top", () => 25, "Maximum number of attachments");
+attachmentsCommand.AddArgument(msgIdArg);
+attachmentsCommand.AddOption(topOption);
+attachmentsCommand.AddOption(outputOption);   // reuse global output option
+attachmentsCommand.AddOption(asOption);       // reuse delegate access option
+
+attachmentsCommand.SetAction(async (parseResult, cancellationToken) =>
+{
+    var messageId = parseResult.GetValue(msgIdArg)!;
+    var top = parseResult.GetValue(topOption);
+    var outputFormat = parseResult.GetValue(outputOption) ?? "text";
+    var asEmail = parseResult.GetValue(asOption);
+
+    var client = await CreateClient(parseResult, asEmail, cancellationToken);
+    var result = await MailService.ListAttachmentsAsync(client, messageId, top);
+    OutputFormatter.PrintAttachmentList(result, outputFormat);
+});
+
+mailCommand.AddCommand(attachmentsCommand);
+```
+
+#### 3. Register types in `OutlookCliJsonContext.cs`
+
+If you define any new DTOs for the attachment response, register them:
+
+```csharp
+// In OutlookCliJsonContext.cs
+[JsonSerializable(typeof(AttachmentResponse))]
+[JsonSerializable(typeof(List<AttachmentItem>))]  // if needed
+internal partial class OutlookCliJsonContext : JsonSerializerContext { }
+```
+
+In practice, `ListAttachmentsAsync` returns `JsonElement` directly (matching the existing pattern in `MailService`), so no new DTOs may be needed unless you add strongly-typed models.
+
+#### 4. Add to `src/dotnet/Output/OutputFormatter.cs`
+
+```csharp
+// In OutputFormatter.cs
+
+public static void PrintAttachmentList(JsonElement data, string format)
+{
+    var attachments = data.GetProperty("value").EnumerateArray().ToList();
+    if (attachments.Count == 0)
+    {
+        Console.WriteLine("No attachments found.");
+        return;
+    }
+
+    if (format == "json")
+    {
+        Console.WriteLine(data.GetRawText());
+        return;
+    }
+
+    Console.WriteLine($"{"Name",-40}{"Size",12}  {"Type",-28}  Inline");
+    Console.WriteLine(new string('─', 86));
+
+    foreach (var att in attachments)
+    {
+        var name = Truncate(att.GetPropertyOrDefault("name", "(unnamed)"), 38);
+        var size = FormatFileSize(att.GetPropertyOrDefault("size", 0));
+        var type = att.GetPropertyOrDefault("contentType", "unknown");
+        var isInline = att.GetPropertyOrDefault("isInline", false) ? "Yes" : "No";
+        Console.WriteLine($"{name,-40}{size,12}  {type,-28}  {isInline}");
+    }
+}
+```
+
+Column widths must match the Node.js `formatter.js` implementation exactly — the binary parity tests compare output structure.
+
+#### 5. Republish the NativeAOT binary
+
+```powershell
+dotnet publish src\dotnet\OutlookCli.csproj -r win-x64 --self-contained /p:PublishAot=true -o publish\win-x64
+```
+
+### Testing the Complete Feature
+
+#### 1. Unit tests (already shown above)
+
+Run during development:
+
+```bash
+npx vitest run test/node/graph/attachments.test.js
+```
+
+#### 2. Binary parity test — `test/dotnet/native-binary.test.js`
+
+```javascript
+it('should show mail attachments help', async () => {
+    const { stdout, exitCode } = await run(['mail', 'attachments', '--help']);
+    expect(exitCode).toBe(0);
+    expect(stdout).toContain('attachments');
+    expect(stdout).toContain('message-id');
+    expect(stdout).toContain('--top');
+});
+```
+
+#### 3. CLI integration test — `test/shared/cli.test.js`
+
+If the command has user-visible behavior worth testing end-to-end (e.g., output structure), add a test here. For a simple list command, the unit tests and binary parity tests are usually sufficient.
+
+#### 4. Full verification
+
+```powershell
+npm test                                   # All Node.js tests pass
+dotnet build src\dotnet                    # C# builds with 0 errors
+dotnet publish src\dotnet\OutlookCli.csproj -r win-x64 --self-contained /p:PublishAot=true -o publish\win-x64
+npm test                                   # Binary tests pass against fresh publish
+```
+
+---
+
+## Paired Files — Must Stay in Sync
+
+When you modify behavior in one implementation, you **must** update the corresponding file in the other implementation. This table lists every paired file and what they share:
+
+| Node.js File | C# File | What They Share |
+|---|---|---|
+| `src/node/output/formatter.js` | `src/dotnet/Output/OutputFormatter.cs` | Column widths, field selection, date formatting, table layout |
+| `src/node/security/crypto.js` | `src/dotnet/Security/CryptoService.cs` | Binary format `[salt:32][iv:12][authTag:16][ciphertext]`, PBKDF2 iteration count (310,000), key derivation params |
+| `src/node/security/token-validator.js` | `src/dotnet/Security/TokenValidator.cs` | Forbidden scope list, JWT parsing logic, opaque token handling |
+| `src/node/graph/mail.js` | `src/dotnet/Graph/MailService.cs` | API endpoints, query parameters, OData `$select` fields |
+| `src/node/graph/calendar.js` | `src/dotnet/Graph/CalendarService.cs` | Calendar view endpoints, date range handling, timezone logic |
+| `src/node/graph/contacts.js` | `src/dotnet/Graph/ContactsService.cs` | People API endpoints, search behavior |
+| `src/node/graph/client.js` | `src/dotnet/Graph/GraphClient.cs` | Retry logic (401 clear+retry, 429 backoff), pagination, `userPath` pattern |
+| `src/node/auth/token-cache.js` | `src/dotnet/Auth/TokenCacheHelper.cs` | Cache file naming (`cache-{alias}.enc`), encryption/decryption calls |
+| `src/node/accounts/manager.js` | `src/dotnet/Accounts/AccountManager.cs` | `accounts.json` schema, alias resolution, default account logic |
+| `src/node/db/database.js` | `src/dotnet/Database/OperationsDb.cs` | SQLite schema (tables, columns), migration versioning |
+| `src/node/config.js` | `src/dotnet/Config/ConfigManager.cs` | Config resolution order, environment variable names, defaults |
+| `src/node/errors.js` | `src/dotnet/Errors/OutlookCliException.cs` | Error categories, exit codes, user-facing message format |
+
+### The Sync Contract
+
+When you change behavior in any paired file, you **MUST** update the corresponding file in the other implementation. This is the fundamental contract of the dual-implementation architecture.
+
+The CI test suite catches **some** drift automatically — binary parity tests verify that both implementations accept the same command-line arguments, produce similar `--help` output, and return matching exit codes. However, **logic differences are not caught by automated tests**. For example, if you change the `$select` fields in a Graph API query in Node.js but forget to update C#, both implementations will still pass all tests independently — they'll just return different data from Microsoft Graph. Similarly, if you change column widths in `formatter.js` but not `OutputFormatter.cs`, the text output will differ between runtimes with no test failure.
+
+The only reliable defense is discipline: every PR that touches a paired file must include changes to both sides. Code reviewers should check the paired files table above and flag any one-sided changes.
+
 ## Step-by-Step: Fixing a Bug
 
-1. **Reproduce** — Write a failing test that demonstrates the bug
-2. **Fix in Node.js** — Make the test pass
-3. **Check if C# has the same bug** — It usually does
-4. **Fix in C#** — Mirror the fix
-5. **Rebuild NativeAOT** — The binary test suite runs against the published binary
-6. **Run all tests** — Ensure no regressions
+1. **Reproduce** — Write a failing test that demonstrates the bug. This is the most important step — if you can't reproduce it in a test, you may not understand the root cause.
+2. **Fix in Node.js** — Make the test pass. Node.js is the reference implementation; fix it there first.
+3. **Check if C# has the same bug** — It almost always does. Both implementations share the same architecture, so architectural bugs (wrong API endpoint, incorrect error handling, missing retry logic) appear in both.
+4. **Fix in C#** — Mirror the fix. The C# fix may look different syntactically but should address the same root cause.
+5. **Rebuild NativeAOT** — The binary test suite runs against the published binary, not `dotnet run`. If you skip this step, your fix isn't tested in the production binary.
+6. **Run all tests** — `npm test` twice (before and after C# rebuild) to catch regressions.
+
+## Before You Commit — Checklist
+
+Use this checklist for every commit that changes behavior:
+
+```
+□ All npm test pass (~750 tests)
+□ If C# changed: dotnet build succeeds
+□ If C# changed: NativeAOT binary republished
+□ If C# changed: npm test passes AGAIN with fresh binary
+□ New behavior has tests (both unit and binary if applicable)
+□ Error messages are actionable ("Run `outlook-cli X` to fix" not just "Error")
+□ No secrets, tokens, or personal data in code or test fixtures
+□ If adding new JSON types in C#: registered in OutlookCliJsonContext.cs
+□ If changing file formats: both implementations read/write the same format
+□ If changing CLI options: both implementations accept the same flags
+□ Documentation updated if user-facing behavior changed
+```
 
 ## Error Handling Conventions
 
@@ -253,7 +595,7 @@ catch (MsalUiRequiredException) {
 - **All JSON types** registered in `OutlookCliJsonContext.cs`
 - **GraphClient accepts `string? bodyJson`** (pre-serialized JSON, avoids reflection)
 - **Use `JsonObject`/`JsonArray`** from `System.Text.Json.Nodes` for building request bodies
-- **System.CommandLine stays at beta4** — do not upgrade
+- **System.CommandLine at stable 2.0.5** — see `agents/BUILDING.md` for the API reference and `agents/COMMON-PITFALLS.md` §19 for migration notes
 - **`Dns.GetHostName()`** for hostname (not `Environment.MachineName` which uppercases on Windows — breaks crypto interop)
 
 ## Security Constraints — CRITICAL
@@ -263,3 +605,29 @@ catch (MsalUiRequiredException) {
 - **Token validation runs on every request** — this is defense-in-depth, never bypass it
 - **Never log or display tokens** — not even in verbose mode
 - **AES-256-GCM IV must be 12 bytes** (not 16) for .NET AesGcm compatibility
+
+## Before-You-Commit Checklist
+
+Run through this checklist before pushing any change. Not every item applies to every PR — check the ones relevant to your change.
+
+```
+- [ ] All `npm test` tests pass (~750 tests)
+- [ ] If Node.js code changed: relevant unit tests added/updated in `test/node/`
+- [ ] If C# code changed: `dotnet build src\dotnet` succeeds with 0 errors
+- [ ] If C# code changed: NativeAOT binary republished (`dotnet publish ... -o publish\win-x64`)
+- [ ] If C# code changed: `npm test` passes again (binary tests run against fresh publish)
+- [ ] If new type added in C#: registered in `OutlookCliJsonContext.cs`
+- [ ] If CLI interface changed: both Node.js and C# implementations updated
+- [ ] If CLI interface changed: `test/shared/cli.test.js` updated
+- [ ] If CLI interface changed: `test/dotnet/native-binary.test.js` updated
+- [ ] If output format changed: `formatter.js` and `OutputFormatter.cs` both updated
+- [ ] If error messages changed: same message in both runtimes
+- [ ] If file format changed (accounts.json, etc.): both runtimes read/write the new format
+- [ ] If crypto or auth changed: real-world validation performed (see REAL-WORLD-VALIDATION.md)
+- [ ] If security-sensitive: token-validator.js and TokenValidator.cs both updated
+- [ ] No secrets, tokens, or credentials in code or comments
+- [ ] Test names start with "should"
+- [ ] Temp directories cleaned up in afterEach
+- [ ] No `export default` in Node.js modules
+- [ ] All imports use `.js` extensions
+```
