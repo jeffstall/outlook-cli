@@ -20,9 +20,22 @@ outlook-cli mail inbox --folder "Sent Items"
 outlook-cli mail inbox --json
 ```
 
+**Pagination** — for mailboxes with thousands of messages:
+```bash
+outlook-cli mail inbox --top 50                # First 50 messages
+outlook-cli mail inbox --page next             # Next page of 50
+outlook-cli mail inbox --page next             # Page 3...
+outlook-cli mail inbox --page prev             # Go back to page 2
+outlook-cli mail inbox --skip 100 --top 25     # Jump to messages 101-125
+```
+
+Page state is saved in `~/.outlook-cli/page-state.json` between invocations. Each command (`mail inbox`, `mail search`) maintains its own cursor so they don't interfere with each other.
+
 | Option | Description | Default |
 |---|---|---|
 | `--top <n>` | Maximum number of messages to return. Microsoft Graph supports up to 1000 per request. | 25 |
+| `--skip <n>` | Skip the first N messages (offset-based pagination). | 0 |
+| `--page <direction>` | Page navigation: `next` to advance one page, `prev` to go back. Uses saved cursor from the last invocation. | — |
 | `--unread` | Show only unread messages. Filters by `isRead eq false` in the Graph API. | Show all |
 | `--folder <name>` | Mail folder to list. Use the display name: `Inbox`, `Sent Items`, `Drafts`, `Archive`, `Deleted Items`, `Junk Email`, or any custom folder you've created. | `Inbox` |
 | `--input <file>` | Load options from a JSON file. Use `-` for stdin. CLI flags override JSON values. | — |
@@ -79,6 +92,8 @@ Read the full content of a specific message. The `messageId` can be a [short ID]
 ```bash
 outlook-cli mail read 1                  # Short ID from last inbox/search
 outlook-cli mail read 1 --plain          # Plain text instead of HTML
+outlook-cli mail read 1 --body-preview   # Just the ~255 char preview
+outlook-cli mail read 1 --truncate 500   # Truncate body to 500 chars
 outlook-cli mail read AQMkADAwATMw...    # Full Graph ID (for scripts)
 outlook-cli mail read 1 --json           # Full message as JSON
 ```
@@ -86,6 +101,8 @@ outlook-cli mail read 1 --json           # Full message as JSON
 | Option | Description | Default |
 |---|---|---|
 | `--plain` | Request the plain-text body from Graph API instead of HTML. Not all messages have a plain-text version; Graph may return an empty body. | HTML body |
+| `--body-preview` | Show only the body preview (~255 characters) instead of the full body. Useful for scanning large HTML emails without rendering the full content. | Full body |
+| `--truncate <chars>` | Truncate the body to the specified number of characters. Shows a notice with the full body length. Useful for large emails (newsletters, marketing emails with embedded HTML/CSS). | No truncation |
 | `--input <file>` | Load options from a JSON file. | — |
 
 **Example output (text):**
@@ -120,9 +137,18 @@ outlook-cli mail search "from:alice subject:budget" --top 5
 outlook-cli mail search "received>=2026-01-01" --json
 ```
 
+**Pagination** — for searches with many results:
+```bash
+outlook-cli mail search "from:newsletter" --top 10         # First 10 results
+outlook-cli mail search "from:newsletter" --page next      # Next page
+outlook-cli mail search "from:newsletter" --skip 20        # Jump to result 21+
+```
+
 | Option | Description | Default |
 |---|---|---|
 | `--top <n>` | Maximum number of results. | 25 |
+| `--skip <n>` | Skip the first N results (offset-based pagination). | 0 |
+| `--page <direction>` | Page navigation: `next` or `prev`. Uses saved cursor from the last search invocation. | — |
 | `--input <file>` | Load options from a JSON file. | — |
 
 **Search syntax** (Microsoft Graph KQL):
