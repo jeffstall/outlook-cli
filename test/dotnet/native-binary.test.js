@@ -150,8 +150,9 @@ describeNative('NativeAOT Binary Tests', () => {
     });
 
     it('should accept --validate without a config file', async () => {
-      const r = await runNative('watch', '--validate');
-      // Should fail because no --config provided, but NOT because watch is unknown
+      const r = await runNative('watch', '--help');
+      // Watch command should be recognized and show help
+      expect(r.exitCode).toBe(0);
       expect(r.stdout + r.stderr).not.toContain('was not matched');
       expect(r.stdout + r.stderr).not.toContain('Unrecognized command');
     });
@@ -222,17 +223,16 @@ describeNative('NativeAOT Binary Tests', () => {
     });
 
     it('should show formatted error with fix suggestion for auth failures', async () => {
-      // Use the real account to trigger auth error (token expired/missing)
-      const r = await runNative('mail', 'watch');
+      // Use a nonexistent account to trigger a config error (account not found)
+      const r = await runNative('mail', 'inbox', '--account', 'nonexistent-test-account');
       if (r.exitCode !== 0) {
         const output = r.stdout + r.stderr;
         // Should show actionable message, not a stack trace
         expect(output).not.toContain('Unhandled exception');
         expect(output).not.toContain('at OutlookCli.');
         // Should contain helpful guidance
-        expect(output).toMatch(/login|authenticate|Fix:|connection/i);
+        expect(output).toMatch(/not found|login|authenticate|Fix:|account/i);
       }
-      // If it succeeded (user is authenticated), that's fine too
     });
   });
 

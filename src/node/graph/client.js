@@ -84,9 +84,9 @@ class GraphClient {
       return this._cachedToken;
     }
 
-    let result;
+    let tokenResponse;
     try {
-      result = await acquireTokenSilently(this.msalClient);
+      tokenResponse = await acquireTokenSilently(this.msalClient);
     } catch (err) {
       // Network errors during token refresh — don't mislead user about auth state
       if (err instanceof NetworkError) {
@@ -98,8 +98,43 @@ class GraphClient {
       throw err;
     }
 
+    const { result, reason } = tokenResponse;
+
     if (!result) {
-      throw AuthError.noToken(this.accountAlias);
+      // Provide specific error messages based on WHY the token is unavailable
+      switch (reason) {
+        case 'no_account':
+          throw AuthError.noToken(this.accountAlias);
+        case 'refresh_token_expired':
+          throw AuthError.tokenExpired(this.accountAlias);
+        case 'password_changed':
+          throw new AuthError(
+            `Password changed for account "${this.accountAlias}".`,
+            {
+              code: 'AUTH_PASSWORD_CHANGED',
+              suggestedAction: `Run \`outlook-cli auth login --account ${this.accountAlias}\` to re-authenticate with your new password.`,
+            }
+          );
+        case 'mfa_required':
+          throw new AuthError(
+            `Multi-factor authentication required for account "${this.accountAlias}".`,
+            {
+              code: 'AUTH_MFA_REQUIRED',
+              suggestedAction: `Run \`outlook-cli auth login --account ${this.accountAlias}\` to complete MFA.`,
+            }
+          );
+        case 'interaction_required':
+          throw new AuthError(
+            `Re-authentication required for account "${this.accountAlias}".`,
+            {
+              code: 'AUTH_INTERACTION_REQUIRED',
+              suggestedAction: `Run \`outlook-cli auth login --account ${this.accountAlias}\` to re-authenticate.`,
+              technicalDetail: 'The identity provider requires interactive authentication.',
+            }
+          );
+        default:
+          throw AuthError.noToken(this.accountAlias);
+      }
     }
 
     // Defense-in-depth: validate scopes on every token acquisition.
