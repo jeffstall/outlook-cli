@@ -626,10 +626,12 @@ var topOption = new Option<int?>("--top") { Description = "Number of messages" }
 var unreadOption = new Option<bool>("--unread") { Description = "Show unread only" };
 var folderOption = new Option<string?>("--folder") { Description = "Folder name (default: Inbox)" };
 var skipOption = new Option<int?>("--skip") { Description = "Number of messages to skip" };
+var pageOption = new Option<string?>("--page") { Description = "Page navigation: next or prev" };
 inboxCommand.Options.Add(topOption);
 inboxCommand.Options.Add(unreadOption);
 inboxCommand.Options.Add(folderOption);
 inboxCommand.Options.Add(skipOption);
+inboxCommand.Options.Add(pageOption);
 
 inboxCommand.SetAction(async (parseResult) =>
 {
@@ -642,13 +644,58 @@ inboxCommand.SetAction(async (parseResult) =>
     var unread = parseResult.GetValue(unreadOption);
     var folder = parseResult.GetValue(folderOption) ?? "Inbox";
     var skip = parseResult.GetValue(skipOption) ?? 0;
+    var page = parseResult.GetValue(pageOption);
+
+    // Handle --page next/prev
+    if (!string.IsNullOrEmpty(page))
+    {
+        var saved = PageState.Get("mail-inbox");
+        if (page == "next")
+        {
+            if (saved == null || !saved.Value.HasNextLink)
+            {
+                Console.Error.WriteLine("No more pages. You are at the last page of results.");
+                Environment.ExitCode = 1;
+                return;
+            }
+            skip = saved.Value.CurrentSkip + saved.Value.Top;
+        }
+        else if (page == "prev")
+        {
+            if (saved == null || saved.Value.CurrentSkip <= 0)
+            {
+                Console.Error.WriteLine("Already at the first page.");
+                Environment.ExitCode = 1;
+                return;
+            }
+            skip = Math.Max(0, saved.Value.CurrentSkip - saved.Value.Top);
+        }
+        else
+        {
+            Console.Error.WriteLine($"Invalid --page value: \"{page}\". Use \"next\" or \"prev\".");
+            Environment.ExitCode = 1;
+            return;
+        }
+    }
 
     try
     {
         var client = BuildClient(acct, asEmail);
-        var messages = await MailService.ListMessagesAsync(client, folder, top, unread, skip);
+        var (messages, hasNextLink) = await MailService.ListMessagesAsync(client, folder, top, unread, skip);
+
         if (messages.HasValue) LastResults.SaveResultIds(messages.Value);
+        PageState.Save("mail-inbox", skip, top,
+            messages.HasValue && messages.Value.ValueKind == JsonValueKind.Array ? messages.Value.GetArrayLength() : 0,
+            hasNextLink);
+
         await RenderOutput(messages, "mailList", fmt, isJson, outFile);
+
+        // Show pagination hints on stderr
+        var pageNum = skip / top + 1;
+        if (hasNextLink)
+            Console.Error.WriteLine($"\nPage {pageNum} — use --page next for more results");
+        else if (skip > 0)
+            Console.Error.WriteLine($"\nPage {pageNum} (last page) — use --page prev to go back");
     }
     catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
 });
@@ -693,9 +740,11 @@ var searchQueryArg = new Argument<string?>("query") { Description = "Search quer
 var searchCommand = new Command("search", "Search messages");
 var searchTopOption = new Option<int?>("--top") { Description = "Number of results" };
 var searchSkipOption = new Option<int?>("--skip") { Description = "Number of results to skip" };
+var searchPageOption = new Option<string?>("--page") { Description = "Page navigation: next or prev" };
 searchCommand.Arguments.Add(searchQueryArg);
 searchCommand.Options.Add(searchTopOption);
 searchCommand.Options.Add(searchSkipOption);
+searchCommand.Options.Add(searchPageOption);
 
 searchCommand.SetAction(async (parseResult) =>
 {
@@ -707,20 +756,64 @@ searchCommand.SetAction(async (parseResult) =>
     var query = parseResult.GetValue(searchQueryArg);
     var top = parseResult.GetValue(searchTopOption) ?? 25;
     var searchSkip = parseResult.GetValue(searchSkipOption) ?? 0;
+    var searchPage = parseResult.GetValue(searchPageOption);
 
-    if (string.IsNullOrEmpty(query))
+    if (string.IsNullOrEmpty(query) && string.IsNullOrEmpty(searchPage))
     {
         Console.Error.WriteLine("Error: query is required");
         Environment.ExitCode = 1;
         return;
     }
 
+    // Handle --page next/prev
+    if (!string.IsNullOrEmpty(searchPage))
+    {
+        var saved = PageState.Get("mail-search");
+        if (searchPage == "next")
+        {
+            if (saved == null || !saved.Value.HasNextLink)
+            {
+                Console.Error.WriteLine("No more pages. You are at the last page of results.");
+                Environment.ExitCode = 1;
+                return;
+            }
+            searchSkip = saved.Value.CurrentSkip + saved.Value.Top;
+        }
+        else if (searchPage == "prev")
+        {
+            if (saved == null || saved.Value.CurrentSkip <= 0)
+            {
+                Console.Error.WriteLine("Already at the first page.");
+                Environment.ExitCode = 1;
+                return;
+            }
+            searchSkip = Math.Max(0, saved.Value.CurrentSkip - saved.Value.Top);
+        }
+        else
+        {
+            Console.Error.WriteLine($"Invalid --page value: \"{searchPage}\". Use \"next\" or \"prev\".");
+            Environment.ExitCode = 1;
+            return;
+        }
+    }
+
     try
     {
         var client = BuildClient(acct, asEmail);
-        var messages = await MailService.SearchMessagesAsync(client, query, top, searchSkip);
+        var (messages, hasNextLink) = await MailService.SearchMessagesAsync(client, query ?? "", top, searchSkip);
+
         if (messages.HasValue) LastResults.SaveResultIds(messages.Value);
+        PageState.Save("mail-search", searchSkip, top,
+            messages.HasValue && messages.Value.ValueKind == JsonValueKind.Array ? messages.Value.GetArrayLength() : 0,
+            hasNextLink);
+
         await RenderOutput(messages, "mailList", fmt, isJson, outFile);
+
+        var pageNum = searchSkip / top + 1;
+        if (hasNextLink)
+            Console.Error.WriteLine($"\nPage {pageNum} — use --page next for more results");
+        else if (searchSkip > 0)
+            Console.Error.WriteLine($"\nPage {pageNum} (last page) — use --page prev to go back");
     }
     catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
 });
