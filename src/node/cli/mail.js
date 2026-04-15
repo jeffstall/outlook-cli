@@ -25,7 +25,7 @@ import { createGraphClient } from '../graph/client.js';
 import * as mailApi from '../graph/mail.js';
 import { output, resolveFormat } from '../output/render.js';
 import { loadInput, mergeInput, resolveBody } from '../input.js';
-import { resolveAlias, resolveRecipients } from '../contacts/aliases.js';
+import { resolveAlias } from '../contacts/aliases.js';
 import { saveResultIds, resolveId } from '../output/last-results.js';
 import { createInterface } from 'readline';
 
@@ -44,26 +44,56 @@ function confirm(question) {
 }
 
 /**
+ * Resolve a single recipient token, handling the special "me" keyword.
+ *
+ * Resolution order:
+ *   1. Contains "@" → literal email address
+ *   2. "me" keyword → current account's email (requires accountEmail)
+ *   3. Alias lookup → ~/.outlook-cli/aliases.json
+ *
+ * The "me" keyword is resolved here (not in generic alias resolution) because
+ * it depends on account context — which account is active via --account flag.
+ */
+function resolveRecipientToken(token, accountEmail) {
+  const trimmed = token.trim();
+  if (trimmed.includes('@')) return trimmed;
+
+  if (trimmed.toLowerCase() === 'me') {
+    if (accountEmail) return accountEmail;
+    throw new Error(
+      '"me" cannot be resolved — no email on file for this account. ' +
+      'Run `outlook-cli auth login` first, or use a full email address.'
+    );
+  }
+
+  return resolveAlias(trimmed);
+}
+
+/**
  * Parse recipients from CLI string or JSON array into Graph API format.
  *
  * Each recipient token is resolved through the alias system — if a token
  * contains "@" it's treated as an email; otherwise it's looked up as an alias.
  * This lets users write `--to fred,jane` instead of full email addresses.
+ * The special keyword "me" resolves to the current account's email.
  *
  * @param {string|Array} value - Comma-separated string or array of email/alias tokens
+ * @param {string} [accountEmail] - Email of the active account (for "me" resolution)
  * @returns {Array<{emailAddress:{address:string}}>} Graph API recipient objects
  */
-function parseRecipients(value) {
+function parseRecipients(value, accountEmail) {
   if (!value) return [];
   if (Array.isArray(value)) {
     return value.map(a => {
-      const resolved = resolveAlias(a.trim());
+      const resolved = resolveRecipientToken(a, accountEmail);
       return { emailAddress: { address: resolved } };
     });
   }
-  // String path: resolve all aliases in the comma-separated list, then convert
-  const resolved = resolveRecipients(value);
-  return resolved.split(',').map(a => ({ emailAddress: { address: a.trim() } }));
+  // String path: split on comma, resolve each token, then convert
+  return value.split(',').map(token => {
+    const resolved = resolveRecipientToken(token, accountEmail);
+    return { emailAddress: { address: resolved.trim() } };
+  });
 }
 
 /**
@@ -83,6 +113,8 @@ function needsConfirmation(globalOpts, opts) {
 /**
  * Build a Graph API client for the current account, with optional delegate access.
  *
+ * Returns both the client and account email so callers can resolve "me" keyword.
+ *
  * Order of operations:
  *   1. Resolve --as alias to an email address (if delegate mode)
  *   2. Resolve account alias to account config (clientId, tenantId, etc.)
@@ -91,7 +123,8 @@ function needsConfirmation(globalOpts, opts) {
 async function buildClient(globalOpts) {
   const delegateFor = globalOpts.as ? resolveAlias(globalOpts.as) : undefined;
   const { account, alias } = await resolveAccount(globalOpts.account);
-  return createGraphClient(alias, account, { delegateFor });
+  const client = await createGraphClient(alias, account, { delegateFor });
+  return { client, accountEmail: account.email };
 }
 
 export function registerMailCommands(program) {
@@ -113,7 +146,7 @@ export function registerMailCommands(program) {
         top: options.top, unread: options.unread, folder: options.folder,
       });
 
-      const client = await buildClient(globalOpts);
+      const { client } = await buildClient(globalOpts);
 
       const messages = await mailApi.listMessages(client, {
         folder: opts.folder || 'Inbox',
@@ -141,7 +174,7 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      const client = await buildClient(globalOpts);
+      const { client } = await buildClient(globalOpts);
       const message = await mailApi.getMessage(client, id, { preferPlainText: opts.plain });
 
       await output(message, 'mailDetail', globalOpts);
@@ -163,7 +196,7 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      const client = await buildClient(globalOpts);
+      const { client } = await buildClient(globalOpts);
       const messages = await mailApi.searchMessages(client, q, { top: parseInt(opts.top || '25') });
 
       saveResultIds(messages);
@@ -176,7 +209,7 @@ export function registerMailCommands(program) {
     .option('--input <file>', 'load options from JSON file (use "-" for stdin)')
     .action(async (options) => {
       const globalOpts = program.opts();
-      const client = await buildClient(globalOpts);
+      const { client } = await buildClient(globalOpts);
       const folders = await mailApi.listFolders(client);
 
       await output(folders, 'folderList', globalOpts);
@@ -216,19 +249,19 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      const client = await buildClient(globalOpts);
+      const { client, accountEmail } = await buildClient(globalOpts);
 
       const bodyResult = await resolveBody(opts);
 
       const draft = {
         subject: opts.subject,
         body: bodyResult,
-        toRecipients: parseRecipients(opts.to),
+        toRecipients: parseRecipients(opts.to, accountEmail),
         importance: opts.importance || 'normal',
       };
 
-      if (opts.cc) draft.ccRecipients = parseRecipients(opts.cc);
-      if (opts.bcc) draft.bccRecipients = parseRecipients(opts.bcc);
+      if (opts.cc) draft.ccRecipients = parseRecipients(opts.cc, accountEmail);
+      if (opts.bcc) draft.bccRecipients = parseRecipients(opts.bcc, accountEmail);
 
       const toDisplay = Array.isArray(opts.to) ? opts.to.join(', ') : opts.to;
 
@@ -278,7 +311,7 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      const client = await buildClient(globalOpts);
+      const { client } = await buildClient(globalOpts);
 
       const replyAll = opts.replyAll || opts.all || false;
       const bodyResult = await resolveBody(opts);
@@ -335,7 +368,7 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      const client = await buildClient(globalOpts);
+      const { client } = await buildClient(globalOpts);
 
       let comment = opts.comment || '';
       if (opts.bodyFile) {
@@ -388,7 +421,7 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      const client = await buildClient(globalOpts);
+      const { client } = await buildClient(globalOpts);
 
       if (needsConfirmation(globalOpts, opts)) {
         const ok = await confirm(`Move message to "${opts.folder}"?`);
@@ -399,7 +432,7 @@ export function registerMailCommands(program) {
       }
 
       const result = await mailApi.moveMessage(client, id, opts.folder);
-      await output(result, 'generic', globalOpts);
+      await output({ success: true, messageId: id, movedTo: opts.folder, newId: result?.id }, 'generic', globalOpts);
     });
 
   mail
@@ -418,7 +451,7 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      const client = await buildClient(globalOpts);
+      const { client } = await buildClient(globalOpts);
 
       const flagged = !opts.unflag;
       await mailApi.flagMessage(client, id, flagged);
@@ -442,7 +475,7 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      const client = await buildClient(globalOpts);
+      const { client } = await buildClient(globalOpts);
 
       const isRead = !opts.unread;
       await mailApi.markRead(client, id, isRead);
@@ -470,7 +503,7 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      const client = await buildClient(globalOpts);
+      const { client } = await buildClient(globalOpts);
 
       if (needsConfirmation(globalOpts, opts)) {
         const msg = await mailApi.getMessage(client, id, {});
@@ -491,6 +524,38 @@ export function registerMailCommands(program) {
 
       await mailApi.sendDraft(client, id);
       await output({ success: true, messageId: id, sent: true }, 'generic', globalOpts);
+    });
+
+  // ── Delete command ─────────────────────────────────────
+
+  mail
+    .command('delete [messageId]')
+    .description('Delete a message (soft-delete to Deleted Items)')
+    .option('--input <file>', 'load options from JSON file (use "-" for stdin)')
+    .option('--yes', 'skip confirmation')
+    .action(async (messageId, options) => {
+      const globalOpts = program.opts();
+      const jsonInput = await loadInput(options.input);
+      const opts = mergeInput(jsonInput, { yes: options.yes });
+      const id = resolveId(messageId || opts.messageId);
+
+      if (!id) {
+        console.error('Error: messageId is required (positional arg or "messageId" in --input JSON)');
+        process.exit(1);
+      }
+
+      const { client } = await buildClient(globalOpts);
+
+      if (needsConfirmation(globalOpts, opts)) {
+        const ok = await confirm('Delete this message? (moves to Deleted Items)');
+        if (!ok) {
+          console.log('Cancelled.');
+          return;
+        }
+      }
+
+      await mailApi.deleteMessage(client, id);
+      await output({ success: true, messageId: id, deleted: true }, 'generic', globalOpts);
     });
 
   // ── Watch alias ─────────────────────────────────────────

@@ -300,6 +300,16 @@ public static class MailService
             $"{client.UserPath}/messages/{Uri.EscapeDataString(messageId)}/send", null);
     }
 
+    /// <summary>
+    /// Delete a message (soft-delete to Deleted Items).
+    /// If the message is already in Deleted Items, it is permanently deleted.
+    /// </summary>
+    public static async Task DeleteMessageAsync(GraphClient client, string messageId)
+    {
+        await client.DeleteAsync(
+            $"{client.UserPath}/messages/{Uri.EscapeDataString(messageId)}");
+    }
+
     /// <summary>Extract the "value" property from a Graph API response, or return the whole response.</summary>
     private static JsonElement? GetValue(JsonElement? response)
     {

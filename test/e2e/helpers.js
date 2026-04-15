@@ -36,7 +36,7 @@ function cliCommand() {
   if (bin) return { cmd: bin, baseArgs: [] };
   return {
     cmd: process.execPath, // current node binary
-    baseArgs: [resolve(PROJECT_ROOT, 'src', 'node', 'cli', 'index.js')],
+    baseArgs: [resolve(PROJECT_ROOT, 'bin', 'outlook-cli.js')],
   };
 }
 
@@ -77,7 +77,7 @@ export function runCli(args = [], { timeout = 60_000 } = {}) {
  * Throws if the command exits non-zero or stdout is not valid JSON.
  */
 export async function runCliJson(args, opts) {
-  const argsWithJson = [...args, '--json', '--yes'];
+  const argsWithJson = [...args, '--json'];
   const result = await runCli(argsWithJson, opts);
   if (result.code !== 0) {
     throw new Error(

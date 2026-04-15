@@ -62,12 +62,19 @@ rootCommand.Options.Add(verboseOption);
 
 // ── Helper functions ────────────────────────────────────
 
-/// <summary>Build a Graph client from the global options, resolving account and delegate.</summary>
-static GraphClient BuildClient(string? accountAlias, string? asEmail)
+/// <summary>Build a Graph client from the global options, resolving account and delegate. Returns client and account email for "me" resolution.</summary>
+static (GraphClient Client, string? AccountEmail) BuildClientWithEmail(string? accountAlias, string? asEmail)
 {
     var delegateFor = !string.IsNullOrEmpty(asEmail) ? AliasManager.ResolveAlias(asEmail) : null;
     var (account, alias) = AccountManager.ResolveAccount(accountAlias);
-    return GraphClient.CreateGraphClient(alias, account, delegateFor);
+    var client = GraphClient.CreateGraphClient(alias, account, delegateFor);
+    return (client, account.Email);
+}
+
+/// <summary>Build a Graph client from the global options, resolving account and delegate.</summary>
+static GraphClient BuildClient(string? accountAlias, string? asEmail)
+{
+    return BuildClientWithEmail(accountAlias, asEmail).Client;
 }
 
 /// <summary>Render and output a JsonElement using the formatter.</summary>
@@ -648,7 +655,7 @@ draftCommand.SetAction(async (parseResult) =>
 
     try
     {
-        var client = BuildClient(acct, asEmail);
+        var (client, accountEmail) = BuildClientWithEmail(acct, asEmail);
 
         // Resolve body content
         var bodyContent = body ?? "";
@@ -661,7 +668,7 @@ draftCommand.SetAction(async (parseResult) =>
         }
 
         // Parse recipients
-        var toRecipients = ParseRecipients(to);
+        var toRecipients = ParseRecipients(to, accountEmail);
         var draft = new JsonObject
         {
             ["subject"] = subject,
@@ -675,9 +682,9 @@ draftCommand.SetAction(async (parseResult) =>
         };
 
         if (!string.IsNullOrEmpty(cc))
-            draft["ccRecipients"] = ParseRecipients(cc);
+            draft["ccRecipients"] = ParseRecipients(cc, accountEmail);
         if (!string.IsNullOrEmpty(bcc))
-            draft["bccRecipients"] = ParseRecipients(bcc);
+            draft["bccRecipients"] = ParseRecipients(bcc, accountEmail);
 
         var result = await MailService.CreateDraftAsync(client, draft.ToJsonString());
         await RenderOutput(result, "generic", fmt, isJson, outFile);
@@ -937,6 +944,40 @@ sendCommand.SetAction(async (parseResult) =>
     catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
 });
 mailCommand.Subcommands.Add(sendCommand);
+
+// mail delete
+var deleteCommand = new Command("delete", "Delete a message (soft-delete to Deleted Items)");
+var deleteMsgIdArg = new Argument<string?>("messageId") { Description = "Message ID or short ID", Arity = ArgumentArity.ZeroOrOne };
+var deleteYesOption = new Option<bool>("--yes") { Description = "Skip confirmation" };
+deleteCommand.Arguments.Add(deleteMsgIdArg);
+deleteCommand.Options.Add(deleteYesOption);
+
+deleteCommand.SetAction(async (parseResult) =>
+{
+    var acct = parseResult.GetValue(accountOption);
+    var asEmail = parseResult.GetValue(asOption);
+    var fmt = parseResult.GetValue(formatOption);
+    var isJson = parseResult.GetValue(jsonOption);
+    var outFile = parseResult.GetValue(outputOption);
+    var msgId = LastResults.ResolveId(parseResult.GetValue(deleteMsgIdArg));
+
+    if (string.IsNullOrEmpty(msgId))
+    {
+        Console.Error.WriteLine("Error: messageId is required");
+        Environment.ExitCode = 1;
+        return;
+    }
+
+    try
+    {
+        var client = BuildClient(acct, asEmail);
+        await MailService.DeleteMessageAsync(client, msgId);
+        await RenderOutput(NodeToElement(new JsonObject { ["success"] = true, ["messageId"] = msgId, ["deleted"] = true }), "generic", fmt, isJson, outFile);
+    }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
+});
+mailCommand.Subcommands.Add(deleteCommand);
+
 rootCommand.Subcommands.Add(mailCommand);
 
 // ════════════════════════════════════════════════════════
@@ -1782,16 +1823,33 @@ watchCommand.SetAction(async (parseResult) =>
 rootCommand.Subcommands.Add(watchCommand);
 mailCommand.Subcommands.Add(watchCommand);
 
-// ── Helper: parse comma-separated recipients ──
-static JsonArray ParseRecipients(string value)
+// ── Helper: resolve a single recipient token, handling "me" keyword ──
+static string ResolveRecipientToken(string token, string? accountEmail)
 {
-    var resolved = AliasManager.ResolveRecipients(value);
-    var arr = new JsonArray();
-    foreach (var addr in resolved.Split(','))
+    var trimmed = token.Trim();
+    if (trimmed.Contains('@')) return trimmed;
+
+    if (trimmed.Equals("me", StringComparison.OrdinalIgnoreCase))
     {
+        if (!string.IsNullOrEmpty(accountEmail)) return accountEmail;
+        throw new InvalidOperationException(
+            "\"me\" cannot be resolved — no email on file for this account. " +
+            "Run `outlook-cli auth login` first, or use a full email address.");
+    }
+
+    return AliasManager.ResolveAlias(trimmed);
+}
+
+// ── Helper: parse comma-separated recipients ──
+static JsonArray ParseRecipients(string value, string? accountEmail = null)
+{
+    var arr = new JsonArray();
+    foreach (var token in value.Split(','))
+    {
+        var resolved = ResolveRecipientToken(token, accountEmail);
         arr.Add((JsonNode)new JsonObject
         {
-            ["emailAddress"] = new JsonObject { ["address"] = addr.Trim() }
+            ["emailAddress"] = new JsonObject { ["address"] = resolved.Trim() }
         });
     }
     return arr;
