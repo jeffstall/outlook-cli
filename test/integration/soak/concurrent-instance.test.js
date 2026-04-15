@@ -17,21 +17,22 @@ const E2E_ENABLED = process.env.OUTLOOK_CLI_E2E === '1';
 
 describe.skipIf(!E2E_ENABLED)('soak: concurrent instances', () => {
   it('should handle parallel list operations', { timeout: 300_000 }, async () => {
-    const { loadConfig } = await import('../../../src/node/config.js');
+    const { resolveAccount } = await import('../../../src/node/accounts/manager.js');
     const { createGraphClient } = await import('../../../src/node/graph/client.js');
     const { listMessages, listFolders } = await import('../../../src/node/graph/mail.js');
     const { ThrottleRunner } = await import('../throttle-runner.js');
 
-    const config = loadConfig();
+    const testAlias = process.env.OUTLOOK_CLI_TEST_ACCOUNT || 'default';
+    const { account, alias } = await resolveAccount(testAlias);
     const runner = new ThrottleRunner({ maxPerMinute: 40 });
 
     // Create multiple independent clients (simulating concurrent CLI instances)
     const INSTANCE_COUNT = 3;
     const clients = [];
     for (let i = 0; i < INSTANCE_COUNT; i++) {
-      const client = await createGraphClient('default', {
-        clientId: config.clientId,
-        tenantId: config.tenantId,
+      const client = await createGraphClient(alias, {
+        clientId: account.clientId,
+        tenantId: account.tenantId,
       });
       clients.push(client);
     }
@@ -66,17 +67,18 @@ describe.skipIf(!E2E_ENABLED)('soak: concurrent instances', () => {
   });
 
   it('should handle concurrent delta syncs without corruption', { timeout: 300_000 }, async () => {
-    const { loadConfig } = await import('../../../src/node/config.js');
+    const { resolveAccount } = await import('../../../src/node/accounts/manager.js');
     const { createGraphClient } = await import('../../../src/node/graph/client.js');
     const { executeDeltaQuery, buildMailDeltaUrl, createDeltaStore } = await import('../../../src/node/graph/delta.js');
     const { ThrottleRunner } = await import('../throttle-runner.js');
 
-    const config = loadConfig();
+    const testAlias = process.env.OUTLOOK_CLI_TEST_ACCOUNT || 'default';
+    const { account, alias } = await resolveAccount(testAlias);
     const runner = new ThrottleRunner({ maxPerMinute: 20 });
 
-    const client = await createGraphClient('default', {
-      clientId: config.clientId,
-      tenantId: config.tenantId,
+    const client = await createGraphClient(alias, {
+      clientId: account.clientId,
+      tenantId: account.tenantId,
     });
 
     // Create separate delta stores (simulating independent instances)

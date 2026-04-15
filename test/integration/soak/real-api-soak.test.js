@@ -22,15 +22,16 @@ const CYCLE_INTERVAL_MS = 15_000; // 15 seconds between cycles
 
 describe.skipIf(!E2E_ENABLED)('soak: real API continuous operation', () => {
   it('should sustain operations for the configured duration', { timeout: SOAK_DURATION_MS + 120_000 }, async () => {
-    const { loadConfig } = await import('../../../src/node/config.js');
+    const { resolveAccount } = await import('../../../src/node/accounts/manager.js');
     const { createGraphClient } = await import('../../../src/node/graph/client.js');
     const { listMessages, getMessage, listFolders } = await import('../../../src/node/graph/mail.js');
     const { ThrottleRunner } = await import('../throttle-runner.js');
 
-    const config = loadConfig();
-    const client = await createGraphClient('default', {
-      clientId: config.clientId,
-      tenantId: config.tenantId,
+    const testAlias = process.env.OUTLOOK_CLI_TEST_ACCOUNT || 'default';
+    const { account, alias } = await resolveAccount(testAlias);
+    const client = await createGraphClient(alias, {
+      clientId: account.clientId,
+      tenantId: account.tenantId,
     });
 
     const runner = new ThrottleRunner({ maxPerMinute: 30 });
