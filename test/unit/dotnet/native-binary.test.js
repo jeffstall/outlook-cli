@@ -14,7 +14,7 @@ import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
 import { existsSync } from 'node:fs';
 
-const PROJECT_ROOT = resolve(import.meta.dirname, '..', '..');
+const PROJECT_ROOT = resolve(import.meta.dirname, '..', '..', '..');
 const BINARY = resolve(PROJECT_ROOT, 'publish', 'win-x64', 'outlook-cli.exe');
 const IS_WINDOWS = process.platform === 'win32';
 const BINARY_EXISTS = existsSync(BINARY);

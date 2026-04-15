@@ -787,12 +787,15 @@ forwardCommand.SetAction(async (parseResult) =>
 
     try
     {
-        var client = BuildClient(acct, asEmail);
+        var (client, accountEmail) = BuildClientWithEmail(acct, asEmail);
 
         if (!string.IsNullOrEmpty(bodyFile) && File.Exists(bodyFile))
             comment = await File.ReadAllTextAsync(bodyFile);
 
-        var resolvedTo = AliasManager.ResolveRecipients(to);
+        // Resolve "me" and aliases in the --to value
+        var resolvedTokens = to.Split(',')
+            .Select(t => ResolveRecipientToken(t.Trim(), accountEmail));
+        var resolvedTo = string.Join(",", resolvedTokens);
         var result = await MailService.CreateForwardDraftAsync(client, msgId, resolvedTo, comment);
         await RenderOutput(result, "generic", fmt, isJson, outFile);
     }
@@ -1225,6 +1228,39 @@ createEventCommand.SetAction(async (parseResult) =>
     catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
 });
 calendarCommand.Subcommands.Add(createEventCommand);
+
+// calendar delete
+var deleteEventCommand = new Command("delete", "Delete a calendar event");
+var deleteEventIdArg = new Argument<string?>("eventId") { Description = "Event ID to delete", Arity = ArgumentArity.ZeroOrOne };
+var deleteEventYesOption = new Option<bool>("--yes") { Description = "Skip confirmation" };
+deleteEventCommand.Arguments.Add(deleteEventIdArg);
+deleteEventCommand.Options.Add(deleteEventYesOption);
+deleteEventCommand.SetAction(async (parseResult) =>
+{
+    var acct = parseResult.GetValue(accountOption);
+    var asEmail = parseResult.GetValue(asOption);
+    var fmt = parseResult.GetValue(formatOption);
+    var isJson = parseResult.GetValue(jsonOption);
+    var outFile = parseResult.GetValue(outputOption);
+    var eventId = parseResult.GetValue(deleteEventIdArg);
+
+    if (string.IsNullOrEmpty(eventId))
+    {
+        Console.Error.WriteLine("Error: eventId is required");
+        Environment.ExitCode = 1;
+        return;
+    }
+
+    try
+    {
+        var client = BuildClient(acct, asEmail);
+        await CalendarService.DeleteEventAsync(client, eventId);
+        await RenderOutput(NodeToElement(new JsonObject { ["success"] = true, ["eventId"] = eventId, ["deleted"] = true }), "generic", fmt, isJson, outFile);
+    }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
+});
+calendarCommand.Subcommands.Add(deleteEventCommand);
+
 rootCommand.Subcommands.Add(calendarCommand);
 
 // ════════════════════════════════════════════════════════
@@ -1546,51 +1582,85 @@ static string Pad(string str, int width)
 var doctorCommand = new Command("doctor") { Description = "Check system health and configuration" };
 doctorCommand.SetAction((parseResult) =>
 {
-    Console.WriteLine("outlook-cli doctor (C# / NativeAOT)");
-    Console.WriteLine("─────────────────────────────────────");
+    var fmt = parseResult.GetValue(formatOption);
+    var isJson = parseResult.GetValue(jsonOption);
 
-    // Runtime info
-    Console.WriteLine($"  Runtime:           dotnet (NativeAOT)");
-    Console.WriteLine($"  CLR version:       {Environment.Version}");
-    Console.WriteLine($"  OS:                {Environment.OSVersion}");
-
-    // Config directory
+    // Gather checks
     var configDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".outlook-cli");
-    Console.WriteLine($"  Config dir:        {configDir}");
-    Console.WriteLine($"  Config exists:     {(Directory.Exists(configDir) ? "✓ yes" : "✗ no")}");
-
-    // Database
+    var configExists = Directory.Exists(configDir);
     var dbPath = OperationsDb.DefaultDbPath;
-    Console.WriteLine($"  Database:          {(File.Exists(dbPath) ? "✓ exists" : "✗ not found")}");
+    var dbExists = File.Exists(dbPath);
 
-    // Accounts
+    int accountCount = 0;
+    string? defaultAccount = null;
+    int cacheCount = 0;
+    bool accountsReadable = true;
+    bool cachesReadable = true;
+
     try
     {
         var manager = AccountManager.Instance;
         var accounts = manager.ListAccounts();
-        Console.WriteLine($"  Accounts:          {accounts.Count} configured");
-        Console.WriteLine($"  Default account:   {manager.GetDefaultAlias() ?? "(none)"}");
+        accountCount = accounts.Count;
+        defaultAccount = manager.GetDefaultAlias();
     }
-    catch
-    {
-        Console.WriteLine("  Accounts:          (unable to read)");
-    }
+    catch { accountsReadable = false; }
 
-    // Token caches
     try
     {
-        var cacheFiles = Directory.Exists(configDir)
-            ? Directory.GetFiles(configDir, "cache-*.enc")
-            : Array.Empty<string>();
-        Console.WriteLine($"  Token caches:      {cacheFiles.Length} encrypted cache file(s)");
+        cacheCount = configExists
+            ? Directory.GetFiles(configDir, "cache-*.enc").Length
+            : 0;
     }
-    catch
-    {
-        Console.WriteLine("  Token caches:      (unable to check)");
-    }
+    catch { cachesReadable = false; }
 
-    Console.WriteLine("");
-    Console.WriteLine("For detailed diagnostics, see: docs/DIAGNOSTICS.md");
+    if (isJson || (fmt != null && fmt.Equals("json", StringComparison.OrdinalIgnoreCase)))
+    {
+        // Structured JSON output matching Node.js format
+        var checks = new JsonArray();
+
+        void AddCheck(string name, string status, string message)
+        {
+            var check = new JsonObject
+            {
+                ["name"] = name,
+                ["status"] = status,
+                ["message"] = message,
+            };
+            checks.Add((JsonNode)check);
+        }
+
+        AddCheck("runtime", "ok", "dotnet (NativeAOT)");
+        AddCheck("clr_version", "ok", Environment.Version.ToString());
+        AddCheck("os", "ok", Environment.OSVersion.ToString());
+        AddCheck("config_directory", configExists ? "ok" : "warn", configExists ? configDir : $"{configDir} (not found)");
+        AddCheck("database", dbExists ? "ok" : "warn", dbExists ? "exists" : "not found");
+        AddCheck("accounts", accountsReadable ? "ok" : "warn",
+            accountsReadable ? $"{accountCount} configured" : "unable to read");
+        AddCheck("default_account", defaultAccount != null ? "ok" : "warn",
+            defaultAccount ?? "(none)");
+        AddCheck("token_caches", cachesReadable ? "ok" : "warn",
+            cachesReadable ? $"{cacheCount} encrypted cache file(s)" : "unable to check");
+
+        var result = new JsonObject { ["checks"] = checks };
+        Console.WriteLine(result.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+    }
+    else
+    {
+        Console.WriteLine("outlook-cli doctor (C# / NativeAOT)");
+        Console.WriteLine("─────────────────────────────────────");
+        Console.WriteLine($"  Runtime:           dotnet (NativeAOT)");
+        Console.WriteLine($"  CLR version:       {Environment.Version}");
+        Console.WriteLine($"  OS:                {Environment.OSVersion}");
+        Console.WriteLine($"  Config dir:        {configDir}");
+        Console.WriteLine($"  Config exists:     {(configExists ? "✓ yes" : "✗ no")}");
+        Console.WriteLine($"  Database:          {(dbExists ? "✓ exists" : "✗ not found")}");
+        Console.WriteLine($"  Accounts:          {(accountsReadable ? $"{accountCount} configured" : "(unable to read)")}");
+        Console.WriteLine($"  Default account:   {(defaultAccount ?? "(none)")}");
+        Console.WriteLine($"  Token caches:      {(cachesReadable ? $"{cacheCount} encrypted cache file(s)" : "(unable to check)")}");
+        Console.WriteLine("");
+        Console.WriteLine("For detailed diagnostics, see: docs/DIAGNOSTICS.md");
+    }
 });
 rootCommand.Subcommands.Add(doctorCommand);
 
@@ -1858,7 +1928,11 @@ static JsonArray ParseRecipients(string value, string? accountEmail = null)
 // ── Run the CLI with global error handling ──
 try
 {
-    return await rootCommand.Parse(args).InvokeAsync();
+    var result = await rootCommand.Parse(args).InvokeAsync();
+    // System.CommandLine returns 0 from InvokeAsync() even when handlers set
+    // Environment.ExitCode = 1.  Respect both to ensure non-zero exit codes
+    // propagate to callers (tests, CI, scripts).
+    return result != 0 ? result : Environment.ExitCode;
 }
 catch (OutlookCliException ex)
 {

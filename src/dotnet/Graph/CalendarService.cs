@@ -142,6 +142,17 @@ public static class CalendarService
         return await client.PostAsync($"{client.UserPath}/events", eventDataJson);
     }
 
+    /// <summary>
+    /// Delete a calendar event.
+    ///
+    /// Graph endpoint: DELETE {userPath}/events/{id}
+    /// This permanently removes the event (no soft-delete to trash like mail).
+    /// </summary>
+    public static async Task DeleteEventAsync(GraphClient client, string eventId)
+    {
+        await client.DeleteAsync($"{client.UserPath}/events/{Uri.EscapeDataString(eventId)}");
+    }
+
     /// <summary>Extract the "value" property from a Graph API response, or return the whole response.</summary>
     private static JsonElement? GetValue(JsonElement? response)
     {

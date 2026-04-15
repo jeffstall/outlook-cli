@@ -113,3 +113,14 @@ export async function listCalendars(client) {
 export async function createEvent(client, event) {
   return client.post(`${client.userPath}/events`, event);
 }
+
+/**
+ * Delete a calendar event.
+ *
+ * Graph endpoint: DELETE {userPath}/events/{id}
+ * This permanently removes the event (no soft-delete to trash like mail).
+ */
+export async function deleteEvent(client, eventId) {
+  await client.delete(`${client.userPath}/events/${encodeURIComponent(eventId)}`);
+  return { success: true, eventId, deleted: true };
+}
