@@ -30,6 +30,7 @@ import { saveResultIds, resolveId } from '../output/last-results.js';
 import { savePageState, getPageState } from '../output/page-state.js';
 import { createInterface } from 'readline';
 import { assertWriteAllowed } from '../security/write-guard.js';
+import { createRedactor } from '../security/redactor.js';
 
 /** Format byte count as human-readable file size (e.g., "2.4 MB"). */
 function formatFileSize(bytes) {
@@ -151,6 +152,7 @@ export function registerMailCommands(program) {
     .option('--page <direction>', 'page navigation: next or prev')
     .option('--unread', 'show unread only')
     .option('--folder <name>', 'folder name (default: Inbox)')
+    .option('--redact', 'redact PII from subject and preview')
     .action(async (options) => {
       const globalOpts = program.opts();
       const jsonInput = await loadInput(options.input);
@@ -201,6 +203,15 @@ export function registerMailCommands(program) {
 
       saveResultIds(result.messages);
 
+      // Redact PII from subjects and previews if requested
+      if (options.redact) {
+        const redactor = createRedactor();
+        for (const msg of result.messages) {
+          if (msg.subject) msg.subject = redactor.redact(msg.subject).redacted;
+          if (msg.bodyPreview) msg.bodyPreview = redactor.redact(msg.bodyPreview).redacted;
+        }
+      }
+
       // Show pagination info if there are more pages
       if (result.nextLink) {
         await output(result.messages, 'mailList', globalOpts);
@@ -223,6 +234,7 @@ export function registerMailCommands(program) {
     .option('--body-preview', 'show only the body preview (~255 chars) instead of full body')
     .option('--truncate <chars>', 'truncate body to specified number of characters')
     .option('--attachments', 'include attachment list in output')
+    .option('--redact', 'redact PII (emails, phones, SSNs, etc.) from output')
     .action(async (messageId, options) => {
       const globalOpts = program.opts();
       const jsonInput = await loadInput(options.input);
@@ -260,6 +272,27 @@ export function registerMailCommands(program) {
         }
       }
 
+      // Redact PII if requested
+      if (opts.redact || options.redact) {
+        const redactor = createRedactor();
+        if (message.body?.content) {
+          const { redacted } = redactor.redact(message.body.content);
+          message.body.content = redacted;
+        }
+        if (message.bodyPreview) {
+          const { redacted } = redactor.redact(message.bodyPreview);
+          message.bodyPreview = redacted;
+        }
+        if (message.subject) {
+          const { redacted } = redactor.redact(message.subject);
+          message.subject = redacted;
+        }
+        // Include mapping in JSON output for agent round-trips
+        if (globalOpts.format === 'json') {
+          message._redactionMapping = redactor.getMapping();
+        }
+      }
+
       await output(message, 'mailDetail', globalOpts);
     });
 
@@ -270,6 +303,7 @@ export function registerMailCommands(program) {
     .option('--top <n>', 'number of results')
     .option('--skip <n>', 'skip first N results (for pagination)')
     .option('--page <direction>', 'page navigation: next or prev')
+    .option('--redact', 'redact PII from results')
     .action(async (query, options) => {
       const globalOpts = program.opts();
       const jsonInput = await loadInput(options.input);
@@ -318,6 +352,16 @@ export function registerMailCommands(program) {
       });
 
       saveResultIds(result.messages);
+
+      // Redact PII from results if requested
+      if (options.redact) {
+        const redactor = createRedactor();
+        for (const msg of result.messages) {
+          if (msg.subject) msg.subject = redactor.redact(msg.subject).redacted;
+          if (msg.bodyPreview) msg.bodyPreview = redactor.redact(msg.bodyPreview).redacted;
+        }
+      }
+
       await output(result.messages, 'mailList', globalOpts);
 
       if (result.nextLink) {
