@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+  body { font-family: Arial, Helvetica, sans-serif; margin: 0; padding: 0; background-color: #f4f4f4; }
+  .container { max-width: 600px; margin: 0 auto; background-color: #ffffff; }
+  .header { background-color: #1a73e8; color: #ffffff; padding: 20px 30px; }
+  .header h1 { margin: 0; font-size: 24px; }
+  .content { padding: 30px; }
+  .feature-grid { display: flex; flex-wrap: wrap; gap: 15px; }
+  .feature { flex: 1 1 45%; padding: 15px; border: 1px solid #e0e0e0; border-radius: 8px; }
+  .feature h3 { color: #1a73e8; margin-top: 0; }
+  .cta-button { display: inline-block; background-color: #1a73e8; color: #ffffff; padding: 12px 24px; border-radius: 4px; text-decoration: none; font-weight: bold; margin: 20px 0; }
+  .footer { background-color: #f8f8f8; padding: 20px 30px; font-size: 12px; color: #666666; border-top: 1px solid #e0e0e0; }
+  table { width: 100%; border-collapse: collapse; margin: 15px 0; }
+  th, td { padding: 10px; text-align: left; border-bottom: 1px solid #e0e0e0; }
+  th { background-color: #f5f5f5; font-weight: bold; }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <h1>Contoso Monthly Digest — July 2025</h1>
+    <p style="margin: 5px 0 0;">Your personalized summary of what's new</p>
+  </div>
+  <div class="content">
+    <p>Hi {{FirstName}},</p>
+    <p>Here's your monthly roundup of product updates, upcoming events, and resources curated for your team.</p>
+
+    <h2>📊 Usage Summary</h2>
+    <table>
+      <tr><th>Metric</th><th>This Month</th><th>Last Month</th><th>Change</th></tr>
+      <tr><td>API Calls</td><td>142,587</td><td>128,340</td><td style="color: green;">+11.1%</td></tr>
+      <tr><td>Active Users</td><td>834</td><td>791</td><td style="color: green;">+5.4%</td></tr>
+      <tr><td>Storage Used</td><td>2.4 TB</td><td>2.1 TB</td><td style="color: green;">+14.3%</td></tr>
+      <tr><td>Avg. Response Time</td><td>145ms</td><td>162ms</td><td style="color: green;">-10.5%</td></tr>
+    </table>
+
+    <h2>🚀 New Features</h2>
+    <div class="feature-grid">
+      <div class="feature">
+        <h3>Advanced Search</h3>
+        <p>Full-text search across all your documents with support for Boolean operators, wildcards, and proximity matching. Results return in under 200ms for libraries up to 1M documents.</p>
+      </div>
+      <div class="feature">
+        <h3>Audit Trail v2</h3>
+        <p>Enhanced audit logging with immutable event records, configurable retention policies (30–365 days), and export to Azure Monitor, Splunk, or your SIEM of choice.</p>
+      </div>
+      <div class="feature">
+        <h3>Teams Integration</h3>
+        <p>Receive real-time notifications in Microsoft Teams channels when documents are shared, edited, or require approval. Supports adaptive cards with action buttons.</p>
+      </div>
+      <div class="feature">
+        <h3>API Rate Limits Update</h3>
+        <p>Rate limits increased from 1,000 to 5,000 requests per minute for Enterprise plans. Standard plans remain at 1,000 RPM. Custom limits available on request.</p>
+      </div>
+    </div>
+
+    <a href="https://contoso.example.com/changelog" class="cta-button">View Full Changelog →</a>
+
+    <h2>📅 Upcoming Events</h2>
+    <table>
+      <tr><th>Date</th><th>Event</th><th>Format</th></tr>
+      <tr><td>Jul 15, 2025</td><td>API Best Practices Workshop</td><td>Virtual (90 min)</td></tr>
+      <tr><td>Jul 22, 2025</td><td>Security & Compliance Deep Dive</td><td>Virtual (2 hrs)</td></tr>
+      <tr><td>Aug 5–7, 2025</td><td>ContosoConf 2025</td><td>In-person, Seattle</td></tr>
+    </table>
+
+    <h2>📚 Resources</h2>
+    <ul>
+      <li><a href="https://docs.contoso.example.com/migration-guide">Migration Guide: v3 → v4</a> — Step-by-step instructions for upgrading, including breaking changes and deprecation timeline.</li>
+      <li><a href="https://docs.contoso.example.com/api-reference">API Reference (v4.2)</a> — Complete endpoint documentation with interactive examples.</li>
+      <li><a href="https://contoso.example.com/case-studies/acme">Case Study: How Acme Corp reduced document processing time by 73%</a></li>
+    </ul>
+
+    <p>Questions? Reply to this email or reach us at <a href="mailto:support@contoso.example.com">support@contoso.example.com</a>.</p>
+    <p>Best regards,<br><strong>The Contoso Product Team</strong></p>
+  </div>
+  <div class="footer">
+    <p>Contoso, Inc. · 1234 Innovation Drive, Suite 500 · Redmond, WA 98052</p>
+    <p>You're receiving this because you're subscribed to the Contoso Monthly Digest.</p>
+    <p><a href="https://contoso.example.com/preferences">Update preferences</a> · <a href="https://contoso.example.com/unsubscribe?id=abc123">Unsubscribe</a></p>
+  </div>
+</div>
+</body>
+</html>

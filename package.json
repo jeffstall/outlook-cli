@@ -14,6 +14,10 @@
     "test:watch": "vitest --exclude 'test/integration/**'",
     "test:verbose": "vitest run --reporter=verbose --exclude 'test/integration/**'",
     "test:coverage": "vitest run --coverage --exclude 'test/integration/**'",
+    "test:report": "vitest run --pool=forks --poolOptions.forks.singleFork && node scripts/test-report.js",
+    "test:report:json": "vitest run --pool=forks --poolOptions.forks.singleFork && node scripts/test-report.js --json",
+    "test:report:markdown": "vitest run --pool=forks --poolOptions.forks.singleFork && node scripts/test-report.js --markdown",
+    "test:ci": "vitest run --pool=forks --poolOptions.forks.singleFork --reporter=json --outputFile=test-results/vitest-report.json && node scripts/test-report.js --json > test-results/dashboard.json",
     "start": "node bin/outlook-cli.js"
   },
   "engines": {
