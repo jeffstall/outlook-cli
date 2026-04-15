@@ -179,12 +179,12 @@ public static class OutputFormatter
                 var date = FormatDate(GetStr(msg, "receivedDateTime"));
 
                 lines.Add(PadColumns(
-                    ($"#{index}", 4), ($"{readMarker}{flagMarker}", 2), (from, 30), (subject, 55), (date, 16)));
+                ($"{index}", 4), ($"{readMarker}{flagMarker}", 2), (from, 30), (subject, 55), (date, 16)));
                 index++;
             }
 
             lines.Add("");
-            lines.Add($"{messages.GetArrayLength()} message(s) \u2014 use N (or \"#N\") with read, reply, forward, move, flag, mark-read, send");
+            lines.Add($"{messages.GetArrayLength()} message(s) \u2014 use N with read, reply, forward, move, flag, mark-read, send");
             return string.Join('\n', lines);
         }
 

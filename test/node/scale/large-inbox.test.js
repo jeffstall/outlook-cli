@@ -182,9 +182,9 @@ describe('large-inbox: short ID uniqueness at scale', () => {
     const messages = generateMessages(1000);
     const output = mailList(messages);
 
-    // Count lines that start with # followed by a digit (data rows)
+    // Count data rows: digit(s) followed by whitespace then read/flag marker
     const lines = output.split('\n');
-    const dataLines = lines.filter(l => /^#\d/.test(l));
+    const dataLines = lines.filter(l => /^\d+\s/.test(l) && !l.includes('message(s)'));
     expect(dataLines).toHaveLength(1000);
   });
 
@@ -193,7 +193,7 @@ describe('large-inbox: short ID uniqueness at scale', () => {
     const output = mailList(messages);
     const lines = output.split('\n');
 
-    const dataLines = lines.filter(l => /^#\d/.test(l));
+    const dataLines = lines.filter(l => /^\d+\s/.test(l) && !l.includes('message(s)'));
     expect(dataLines).toHaveLength(5000);
   });
 
