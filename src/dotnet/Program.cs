@@ -717,11 +717,13 @@ var plainOption = new Option<bool>("--plain") { Description = "Request plain tex
 var bodyPreviewOption = new Option<bool>("--body-preview") { Description = "Show only body preview (~255 chars)" };
 var truncateOption = new Option<int?>("--truncate") { Description = "Truncate body to N characters" };
 var readAttachmentsOption = new Option<bool>("--attachments") { Description = "Include attachment list in output" };
+var readRedactOption = new Option<bool>("--redact") { Description = "Redact PII (emails, phones, SSNs, etc.)" };
 readCommand.Arguments.Add(readMsgIdArg);
 readCommand.Options.Add(plainOption);
 readCommand.Options.Add(bodyPreviewOption);
 readCommand.Options.Add(truncateOption);
 readCommand.Options.Add(readAttachmentsOption);
+readCommand.Options.Add(readRedactOption);
 
 readCommand.SetAction(async (parseResult) =>
 {
@@ -735,6 +737,7 @@ readCommand.SetAction(async (parseResult) =>
     var usePreview = parseResult.GetValue(bodyPreviewOption);
     var truncateLen = parseResult.GetValue(truncateOption);
     var showAttachments = parseResult.GetValue(readAttachmentsOption);
+    var redactPii = parseResult.GetValue(readRedactOption);
 
     if (string.IsNullOrEmpty(msgId))
     {
@@ -780,6 +783,23 @@ readCommand.SetAction(async (parseResult) =>
             catch (Exception attEx)
             {
                 Console.Error.WriteLine($"Warning: Could not fetch attachments: {attEx.Message}");
+            }
+        }
+
+        // Redact PII if requested
+        if (redactPii && message.HasValue)
+        {
+            var redactor = new OutlookCli.Security.Redactor();
+            var obj = JsonNode.Parse(message.Value.GetRawText())?.AsObject();
+            if (obj != null)
+            {
+                if (obj["subject"] is JsonNode subj)
+                    obj["subject"] = redactor.Redact(subj.GetValue<string>()).Redacted;
+                if (obj["bodyPreview"] is JsonNode preview)
+                    obj["bodyPreview"] = redactor.Redact(preview.GetValue<string>()).Redacted;
+                if (obj["body"] is JsonObject body && body["content"] is JsonNode content)
+                    body["content"] = redactor.Redact(content.GetValue<string>()).Redacted;
+                message = JsonDocument.Parse(obj.ToJsonString()).RootElement.Clone();
             }
         }
 
