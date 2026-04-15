@@ -15,10 +15,38 @@
  * This is NOT a general-purpose key-value cache — it stores the serialized
  * MSAL token cache which includes access tokens, refresh tokens, and account metadata.
  */
-import { readFileSync, writeFileSync, existsSync } from 'fs';
+import { readFileSync, writeFileSync, existsSync, chmodSync, mkdirSync, statSync } from 'fs';
 import { join } from 'path';
+import { platform } from 'os';
 import { encrypt, decrypt, getPassphrase } from '../security/crypto.js';
 import { getAccountManager } from '../accounts/manager.js';
+
+/**
+ * Set restrictive file permissions on Unix systems (no-op on Windows).
+ * Cache files contain encrypted tokens — restrict to owner read/write only.
+ */
+function setRestrictivePermissions(filePath) {
+  if (platform() === 'win32') return;
+  try {
+    chmodSync(filePath, 0o600);
+  } catch {
+    // Best-effort: don't crash if chmod fails (e.g., unsupported filesystem)
+  }
+}
+
+/**
+ * Ensure the config directory has restrictive permissions on Unix.
+ */
+function ensureDirectoryPermissions(dirPath) {
+  if (platform() === 'win32') return;
+  try {
+    if (existsSync(dirPath)) {
+      chmodSync(dirPath, 0o700);
+    }
+  } catch {
+    // Best-effort
+  }
+}
 
 /**
  * Create an MSAL-compatible cache plugin for a specific account.
@@ -28,8 +56,12 @@ import { getAccountManager } from '../accounts/manager.js';
  */
 export function createCachePlugin(accountAlias) {
   const manager = getAccountManager();
-  const cacheFile = join(manager.getConfigDir(), `cache-${accountAlias}.enc`);
+  const configDir = manager.getConfigDir();
+  const cacheFile = join(configDir, `cache-${accountAlias}.enc`);
   const passphrase = getPassphrase(accountAlias);
+
+  // Ensure config directory has restrictive permissions (Unix only)
+  ensureDirectoryPermissions(configDir);
 
   // Track decryption failures so getToken() can surface the real cause
   // instead of a misleading "no valid token" message.
@@ -68,6 +100,7 @@ export function createCachePlugin(accountAlias) {
         // Each write uses a fresh random salt + IV (from crypto.js), so the
         // ciphertext is different even if the content hasn't changed.
         writeFileSync(cacheFile, encryptedData);
+        setRestrictivePermissions(cacheFile);
       }
     },
 

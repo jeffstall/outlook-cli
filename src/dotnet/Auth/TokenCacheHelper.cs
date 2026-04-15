@@ -22,6 +22,7 @@
 using Microsoft.Identity.Client;
 using OutlookCli.Accounts;
 using OutlookCli.Security;
+using System.Runtime.InteropServices;
 
 namespace OutlookCli.Auth;
 
@@ -74,7 +75,26 @@ public static class TokenCacheHelper
                 // Each write uses a fresh random salt + IV (from CryptoService), so the
                 // ciphertext is different even if the content hasn't changed.
                 await File.WriteAllBytesAsync(cacheFile, encryptedData);
+                SetRestrictivePermissions(cacheFile);
             }
         });
+    }
+
+    /// <summary>
+    /// Set restrictive file permissions on Unix systems (no-op on Windows).
+    /// Cache files contain encrypted tokens — restrict to owner read/write only (0600).
+    /// </summary>
+    private static void SetRestrictivePermissions(string filePath)
+    {
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            return;
+        try
+        {
+            File.SetUnixFileMode(filePath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+        catch
+        {
+            // Best-effort: don't crash if chmod fails (e.g., unsupported filesystem)
+        }
     }
 }
