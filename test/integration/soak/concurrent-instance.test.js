@@ -43,9 +43,9 @@ describe.skipIf(!E2E_ENABLED)('soak: concurrent instances', () => {
       const promises = clients.map(async (client, idx) => {
         try {
           // Each "instance" does a list + folder check
-          const msgs = await runner.execute(() => listMessages(client, { top: 5 }));
+          const result = await runner.execute(() => listMessages(client, { top: 5 }));
           const folders = await runner.execute(() => listFolders(client));
-          return { instance: idx, messages: msgs.length, folders: folders.length };
+          return { instance: idx, messages: result.messages.length, folders: folders.length };
         } catch (err) {
           results.errors.push({ instance: idx, round, error: err.message });
           return null;

@@ -138,25 +138,27 @@ export function registerMailCommands(program) {
     .description('List inbox messages')
     .option('--input <file>', 'load options from JSON file (use "-" for stdin)')
     .option('--top <n>', 'number of messages')
+    .option('--skip <n>', 'skip first N messages (for pagination)')
     .option('--unread', 'show unread only')
     .option('--folder <name>', 'folder name (default: Inbox)')
     .action(async (options) => {
       const globalOpts = program.opts();
       const jsonInput = await loadInput(options.input);
       const opts = mergeInput(jsonInput, {
-        top: options.top, unread: options.unread, folder: options.folder,
+        top: options.top, skip: options.skip, unread: options.unread, folder: options.folder,
       });
 
       const { client } = await buildClient(globalOpts);
 
-      const messages = await mailApi.listMessages(client, {
+      const result = await mailApi.listMessages(client, {
         folder: opts.folder || 'Inbox',
         top: parseInt(opts.top || '25'),
+        skip: parseInt(opts.skip || '0'),
         unreadOnly: opts.unread,
       });
 
-      saveResultIds(messages);
-      await output(messages, 'mailList', globalOpts);
+      saveResultIds(result.messages);
+      await output(result.messages, 'mailList', globalOpts);
     });
 
   mail
@@ -186,10 +188,11 @@ export function registerMailCommands(program) {
     .description('Search messages')
     .option('--input <file>', 'load options from JSON file (use "-" for stdin)')
     .option('--top <n>', 'number of results')
+    .option('--skip <n>', 'skip first N results (for pagination)')
     .action(async (query, options) => {
       const globalOpts = program.opts();
       const jsonInput = await loadInput(options.input);
-      const opts = mergeInput(jsonInput, { top: options.top });
+      const opts = mergeInput(jsonInput, { top: options.top, skip: options.skip });
       const q = query || opts.query;
 
       if (!q) {
@@ -198,10 +201,13 @@ export function registerMailCommands(program) {
       }
 
       const { client } = await buildClient(globalOpts);
-      const messages = await mailApi.searchMessages(client, q, { top: parseInt(opts.top || '25') });
+      const result = await mailApi.searchMessages(client, q, {
+        top: parseInt(opts.top || '25'),
+        skip: parseInt(opts.skip || '0'),
+      });
 
-      saveResultIds(messages);
-      await output(messages, 'mailList', globalOpts);
+      saveResultIds(result.messages);
+      await output(result.messages, 'mailList', globalOpts);
     });
 
   mail
@@ -226,7 +232,7 @@ export function registerMailCommands(program) {
     .option('--subject <subject>', 'email subject')
     .option('--body <body>', 'email body text')
     .option('--body-file <path>', 'read body from file (text or HTML)')
-    .option('--body-content-type <type>', 'body content type: Text or HTML', 'Text')
+    .option('--body-content-type <type>', 'body content type: Text or HTML (auto-detected from .html/.htm file extension)')
     .option('--cc <addresses>', 'CC recipients (comma-separated)')
     .option('--bcc <addresses>', 'BCC recipients (comma-separated)')
     .option('--importance <level>', 'importance: low, normal, high', 'normal')
@@ -295,7 +301,7 @@ export function registerMailCommands(program) {
     .option('--input <file>', 'load options from JSON file (use "-" for stdin)')
     .option('--body <body>', 'reply body text')
     .option('--body-file <path>', 'read body from file (text or HTML)')
-    .option('--body-content-type <type>', 'body content type: Text or HTML', 'Text')
+    .option('--body-content-type <type>', 'body content type: Text or HTML (auto-detected from .html/.htm file extension)')
     .option('--all', 'reply to all recipients')
     .option('--yes', 'skip confirmation')
     .action(async (messageId, options) => {
@@ -350,7 +356,7 @@ export function registerMailCommands(program) {
     .option('--to <address>', 'forward to address(es), comma-separated')
     .option('--comment <text>', 'add a comment')
     .option('--body-file <path>', 'read comment from file')
-    .option('--body-content-type <type>', 'comment content type: Text or HTML', 'Text')
+    .option('--body-content-type <type>', 'comment content type: Text or HTML (auto-detected from .html/.htm file extension)')
     .option('--yes', 'skip confirmation')
     .action(async (messageId, options) => {
       const globalOpts = program.opts();

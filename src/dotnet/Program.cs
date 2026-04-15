@@ -625,9 +625,11 @@ var inboxCommand = new Command("inbox", "List inbox messages");
 var topOption = new Option<int?>("--top") { Description = "Number of messages" };
 var unreadOption = new Option<bool>("--unread") { Description = "Show unread only" };
 var folderOption = new Option<string?>("--folder") { Description = "Folder name (default: Inbox)" };
+var skipOption = new Option<int?>("--skip") { Description = "Number of messages to skip" };
 inboxCommand.Options.Add(topOption);
 inboxCommand.Options.Add(unreadOption);
 inboxCommand.Options.Add(folderOption);
+inboxCommand.Options.Add(skipOption);
 
 inboxCommand.SetAction(async (parseResult) =>
 {
@@ -639,11 +641,12 @@ inboxCommand.SetAction(async (parseResult) =>
     var top = parseResult.GetValue(topOption) ?? 25;
     var unread = parseResult.GetValue(unreadOption);
     var folder = parseResult.GetValue(folderOption) ?? "Inbox";
+    var skip = parseResult.GetValue(skipOption) ?? 0;
 
     try
     {
         var client = BuildClient(acct, asEmail);
-        var messages = await MailService.ListMessagesAsync(client, folder, top, unread);
+        var messages = await MailService.ListMessagesAsync(client, folder, top, unread, skip);
         if (messages.HasValue) LastResults.SaveResultIds(messages.Value);
         await RenderOutput(messages, "mailList", fmt, isJson, outFile);
     }
@@ -689,8 +692,10 @@ mailCommand.Subcommands.Add(readCommand);
 var searchQueryArg = new Argument<string?>("query") { Description = "Search query (KQL)", DefaultValueFactory = _ => null! };
 var searchCommand = new Command("search", "Search messages");
 var searchTopOption = new Option<int?>("--top") { Description = "Number of results" };
+var searchSkipOption = new Option<int?>("--skip") { Description = "Number of results to skip" };
 searchCommand.Arguments.Add(searchQueryArg);
 searchCommand.Options.Add(searchTopOption);
+searchCommand.Options.Add(searchSkipOption);
 
 searchCommand.SetAction(async (parseResult) =>
 {
@@ -701,6 +706,7 @@ searchCommand.SetAction(async (parseResult) =>
     var outFile = parseResult.GetValue(outputOption);
     var query = parseResult.GetValue(searchQueryArg);
     var top = parseResult.GetValue(searchTopOption) ?? 25;
+    var searchSkip = parseResult.GetValue(searchSkipOption) ?? 0;
 
     if (string.IsNullOrEmpty(query))
     {
@@ -712,7 +718,7 @@ searchCommand.SetAction(async (parseResult) =>
     try
     {
         var client = BuildClient(acct, asEmail);
-        var messages = await MailService.SearchMessagesAsync(client, query, top);
+        var messages = await MailService.SearchMessagesAsync(client, query, top, searchSkip);
         if (messages.HasValue) LastResults.SaveResultIds(messages.Value);
         await RenderOutput(messages, "mailList", fmt, isJson, outFile);
     }
