@@ -493,5 +493,32 @@ export function registerMailCommands(program) {
       await output({ success: true, messageId: id, sent: true }, 'generic', globalOpts);
     });
 
+  // ── Watch alias ─────────────────────────────────────────
+  // Delegates to the top-level watch command so users can type either
+  // `outlook-cli watch` or `outlook-cli mail watch`.
+
+  mail
+    .command('watch')
+    .description('Watch for mail changes in real-time (alias for top-level watch)')
+    .option('--interval <seconds>', 'poll interval in seconds (min: 30, default: 60)', '60')
+    .option('--no-mail', 'don\'t watch mail changes')
+    .option('--no-calendar', 'don\'t watch calendar changes')
+    .option('--folder <name>', 'mail folder to watch (default: Inbox)', 'Inbox')
+    .option('--jsonl', 'output events as JSON Lines')
+    .option('--heartbeat', 'emit periodic heartbeat events')
+    .option('--heartbeat-interval <seconds>', 'heartbeat interval (default: 300)', '300')
+    .option('--config <path>', 'path to watch config JSON file')
+    .option('--validate', 'validate the config file and exit')
+    .action(async (options) => {
+      // Re-dispatch to the top-level watch command handler
+      const watchCmd = program.commands.find(c => c.name() === 'watch');
+      if (watchCmd) {
+        await watchCmd._actionHandler(options);
+      } else {
+        console.error('Error: watch command not found. Use `outlook-cli watch` instead.');
+        process.exitCode = 1;
+      }
+    });
+
   program.addCommand(mail);
 }

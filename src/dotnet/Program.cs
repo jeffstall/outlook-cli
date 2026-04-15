@@ -1474,6 +1474,7 @@ watchCommand.SetHandler(async (context) =>
 });
 
 rootCommand.AddCommand(watchCommand);
+mailCommand.AddCommand(watchCommand);
 
 // ── Helper: parse comma-separated recipients ──
 static JsonArray ParseRecipients(string value)
