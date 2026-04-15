@@ -438,3 +438,48 @@ The `AcquireTokenSilently` call must use per-account scopes, not the global defa
 **C#**: `GraphClient.GetTokenAsync()` passes `_accountConfig` to `MsalClientFactory.AcquireTokenSilently()`.
 
 If you change the scope resolution logic, verify that `auth login` and `GraphClient` both use `GetScopesForAccount()` consistently.
+
+---
+
+## 29. listMessages/searchMessages Return Objects, Not Arrays
+
+As of the pagination upgrade, `listMessages()` and `searchMessages()` return `{ messages, nextLink, count }` objects in Node.js, and `(JsonElement? Messages, bool HasNextLink)` tuples in C#. **Not plain arrays.**
+
+If you write code that does `const msgs = await listMessages(...); msgs.forEach(...)`, it will crash. Use `result.messages` to get the array.
+
+```javascript
+// WRONG — result is an object, not an array
+const result = await listMessages(client);
+result.forEach(msg => console.log(msg.subject));  // TypeError
+
+// CORRECT
+const result = await listMessages(client);
+result.messages.forEach(msg => console.log(msg.subject));
+```
+
+---
+
+## 30. Commander.js Default Values Suppress Auto-Detection
+
+Don't set default values on Commander.js options if the presence/absence of the option drives behavior. The `--body-content-type` option had `'Text'` as a default, which made `options.bodyContentType` always truthy, suppressing auto-detection from file extensions.
+
+```javascript
+// WRONG — default value makes auto-detection unreachable
+.option('--body-content-type <type>', 'Content type', 'Text')
+
+// CORRECT — no default; resolveBody() handles the fallback
+.option('--body-content-type <type>', 'Content type')
+```
+
+The auto-detection logic in `resolveBody()` checks `!options.bodyContentType` before inferring HTML from `.html`/`.htm` extensions.
+
+---
+
+## 31. Page State and Short IDs Are Independent Files
+
+Pagination state (`~/.outlook-cli/page-state.json`) and short ID mapping (`~/.outlook-cli/last-results.json`) are **separate files with different lifecycles**:
+
+- `last-results.json`: Overwritten by every `inbox` or `search` command. Maps `1 → AAMkAG...`
+- `page-state.json`: Tracks cursor position per command. Updated (not overwritten) by inbox/search.
+
+When implementing `--page next`, the short IDs update to reflect the new page's messages, but the page cursor continues from where it left off. Don't confuse the two systems.
