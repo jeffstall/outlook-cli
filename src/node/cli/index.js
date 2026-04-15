@@ -47,7 +47,7 @@ export function createProgram() {
     .option('--telemetry', 'enable telemetry (also OUTLOOK_CLI_TELEMETRY=1)');
 
   // Initialize telemetry early — before any commands run.
-  // Uses in-memory ring buffer only (SQLite persistence done lazily in preAction hook).
+  // DB persistence is wired lazily in the action wrapper (async context).
   const telemetryEnabled = process.argv.includes('--telemetry') ||
     process.env.OUTLOOK_CLI_TELEMETRY === '1';
   if (telemetryEnabled) {
@@ -112,6 +112,18 @@ function installGlobalErrorHandler(program) {
       cmd._actionHandler = async (...args) => {
         const { getTelemetry } = await import('../telemetry/collector.js');
         const telemetry = getTelemetry();
+
+        // Wire SQLite persistence on first action (async context available)
+        if (telemetry.enabled && !telemetry.db) {
+          try {
+            const { getDatabase } = await import('../db/database.js');
+            telemetry.db = getDatabase();
+            telemetry._ensureTable();
+          } catch {
+            // SQLite unavailable — in-memory only
+          }
+        }
+
         const commandName = cmd.name?.() || 'unknown';
         const startTime = Date.now();
 
@@ -125,6 +137,7 @@ function installGlobalErrorHandler(program) {
             durationMs: Date.now() - startTime,
             success: true,
           });
+          telemetry.stop(); // Flush pending events to SQLite
           return result;
         } catch (error) {
           telemetry.emit({
@@ -134,6 +147,7 @@ function installGlobalErrorHandler(program) {
             success: false,
             metadata: { error: error.message },
           });
+          telemetry.stop(); // Flush pending events to SQLite
           handleCommandError(error, cmd);
         }
       };

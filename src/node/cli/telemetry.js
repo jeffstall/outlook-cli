@@ -26,20 +26,36 @@ export function registerTelemetryCommands(program) {
     .option('--event <type>', 'filter by event type (e.g., graph.request)')
     .action(async (options) => {
       const globalOpts = program.opts();
-      const collector = getTelemetry();
+      let collector = getTelemetry();
 
-      // Try to load persisted events from SQLite if in-memory buffer is empty
-      let events = collector.getRecent({
-        limit: parseInt(options.limit, 10),
-        event: options.event,
-      });
+      // Always connect to SQLite for telemetry show — user wants to see
+      // persisted data even if --telemetry wasn't passed to this invocation.
+      if (!collector.db) {
+        try {
+          const { getDatabase } = await import('../db/database.js');
+          collector.db = getDatabase();
+          collector._ensureTable();
+        } catch {
+          // SQLite unavailable — show in-memory only
+        }
+      }
 
-      if (events.length === 0 && collector.db) {
+      // Prefer SQLite (persisted across invocations) over in-memory buffer
+      const limit = parseInt(options.limit, 10);
+      let events = [];
+      if (collector.db) {
         events = collector.export({
           fromDb: true,
-          limit: parseInt(options.limit, 10),
+          limit,
           event: options.event,
         });
+        // Populate buffer from DB so getSummary() works correctly
+        if (collector.buffer.length === 0) {
+          collector.buffer = collector.export({ fromDb: true, limit: 1000 });
+        }
+      }
+      if (events.length === 0) {
+        events = collector.getRecent({ limit, event: options.event });
       }
 
       const isJson = globalOpts.json || globalOpts.format === 'json';
@@ -83,6 +99,24 @@ export function registerTelemetryCommands(program) {
     .action(async () => {
       const globalOpts = program.opts();
       const collector = getTelemetry();
+
+      // Connect to SQLite for persistent data
+      if (!collector.db) {
+        try {
+          const { getDatabase } = await import('../db/database.js');
+          collector.db = getDatabase();
+          collector._ensureTable();
+        } catch {
+          // SQLite unavailable
+        }
+      }
+
+      // Load events from DB into buffer for summary calculation
+      if (collector.db && collector.buffer.length === 0) {
+        const dbEvents = collector.export({ fromDb: true, limit: 1000 });
+        collector.buffer = dbEvents;
+      }
+
       const summary = collector.getSummary();
 
       const isJson = globalOpts.json || globalOpts.format === 'json';
