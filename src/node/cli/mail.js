@@ -212,10 +212,14 @@ export function registerMailCommands(program) {
     .description('Read a message')
     .option('--input <file>', 'load options from JSON file (use "-" for stdin)')
     .option('--plain', 'request plain text body')
+    .option('--body-preview', 'show only the body preview (~255 chars) instead of full body')
+    .option('--truncate <chars>', 'truncate body to specified number of characters')
     .action(async (messageId, options) => {
       const globalOpts = program.opts();
       const jsonInput = await loadInput(options.input);
-      const opts = mergeInput(jsonInput, { plain: options.plain });
+      const opts = mergeInput(jsonInput, {
+        plain: options.plain, bodyPreview: options.bodyPreview, truncate: options.truncate,
+      });
       const id = resolveId(messageId || opts.messageId);
 
       if (!id) {
@@ -225,6 +229,16 @@ export function registerMailCommands(program) {
 
       const { client } = await buildClient(globalOpts);
       const message = await mailApi.getMessage(client, id, { preferPlainText: opts.plain });
+
+      // Apply body transformations for large email handling
+      if (opts.bodyPreview && message.bodyPreview) {
+        message.body = { contentType: 'Text', content: message.bodyPreview };
+      } else if (opts.truncate && message.body?.content) {
+        const maxChars = parseInt(opts.truncate);
+        if (message.body.content.length > maxChars) {
+          message.body.content = message.body.content.slice(0, maxChars) + '\n\n... [truncated at ' + maxChars + ' chars, full body is ' + message.body.content.length + ' chars]';
+        }
+      }
 
       await output(message, 'mailDetail', globalOpts);
     });
