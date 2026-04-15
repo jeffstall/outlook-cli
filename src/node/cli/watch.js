@@ -42,14 +42,17 @@ import { startWatcher } from '../watch/watcher.js';
 export function registerWatchCommands(program) {
   program
     .command('watch')
-    .description('Watch for mail and calendar changes in real-time (delta sync)')
-    .option('--interval <seconds>', 'poll interval in seconds (min: 30, default: 60)', '60')
+    .description('Watch for mail and calendar changes in real-time (delta sync or webhook push)')
+    .option('--mode <mode>', 'notification mode: poll (default), fast-poll, or webhook', 'poll')
+    .option('--interval <seconds>', 'poll interval in seconds (min: 30 for poll, 5 for fast-poll)', '60')
     .option('--no-mail', 'don\'t watch mail changes')
     .option('--no-calendar', 'don\'t watch calendar changes')
     .option('--folder <name>', 'mail folder to watch (default: Inbox)', 'Inbox')
     .option('--jsonl', 'output events as JSON Lines (one JSON object per line)')
     .option('--heartbeat', 'emit periodic heartbeat events')
     .option('--heartbeat-interval <seconds>', 'heartbeat interval in seconds (default: 300)', '300')
+    .option('--tunnel <type>', 'tunnel for webhook mode: cloudflared (default), localtunnel, ngrok', 'cloudflared')
+    .option('--webhook-port <port>', 'local port for webhook server (default: random)')
     .option('--config <path>', 'path to watch config JSON file (enables multi-job rules engine)')
     .option('--validate', 'validate the config file and exit (requires --config)')
     .action(async (options) => {
@@ -89,6 +92,14 @@ export function registerWatchCommands(program) {
         return;
       }
 
+      // Validate mode
+      const mode = options.mode;
+      if (!['poll', 'fast-poll', 'webhook'].includes(mode)) {
+        console.error(`⚠️  Unknown mode "${mode}". Use: poll, fast-poll, or webhook.`);
+        process.exitCode = 1;
+        return;
+      }
+
       // Resolve which account to use
       const delegateFor = globalOpts.as ? resolveAlias(globalOpts.as) : undefined;
       const { account, alias } = await resolveAccount(globalOpts.account);
@@ -104,14 +115,34 @@ export function registerWatchCommands(program) {
       }
 
       const interval = parseInt(options.interval, 10);
-      if (isNaN(interval) || interval < 30) {
-        console.error('⚠️  Minimum interval is 30 seconds (to respect API rate limits).');
+      const minInterval = mode === 'fast-poll' ? 5 : 30;
+      if (isNaN(interval) || interval < minInterval) {
+        console.error(`⚠️  Minimum interval for ${mode} mode is ${minInterval} seconds.`);
         process.exitCode = 1;
         return;
       }
 
+      // ── Webhook mode ─────────────────────────────────────────────────────
+      if (mode === 'webhook') {
+        const { startWebhookWatcher } = await import('../watch/webhook-watcher.js');
+        await startWebhookWatcher(client, alias, {
+          interval,
+          mail: options.mail,
+          calendar: options.calendar,
+          folder: options.folder,
+          format,
+          heartbeat: options.heartbeat || false,
+          heartbeatInterval: parseInt(options.heartbeatInterval, 10) || 300,
+          tunnel: options.tunnel,
+          webhookPort: options.webhookPort ? parseInt(options.webhookPort, 10) : 0,
+        });
+        return;
+      }
+
+      // ── Poll / fast-poll mode ────────────────────────────────────────────
       // Start the watch loop — this runs until Ctrl+C or SIGTERM
       await startWatcher(client, alias, {
+        mode,
         interval,
         mail: options.mail,
         calendar: options.calendar,

@@ -23,12 +23,17 @@
  *   │  └──────────────────────────────────┘               │
  *   └─────────────────────────────────────────────────────┘
  *
- * WHY DELTA QUERIES AND NOT WEBHOOKS:
+ * MODES:
+ *   - poll (default): Delta queries at 30–60s intervals. Efficient for general use.
+ *   - fast-poll: Delta queries at 5–10s with adaptive backoff. When changes are
+ *     detected, polling speeds up; during quiet periods, interval backs off.
+ *   - webhook: See webhook-watcher.js for push-based notifications.
+ *
+ * WHY DELTA QUERIES:
  *   Microsoft Graph webhooks require a publicly-reachable HTTPS endpoint for
- *   push notifications. A CLI tool on a developer machine or a NanoClaw container
- *   can't expose one. Delta queries are the official "pull-based" alternative:
+ *   push notifications. Delta queries are the official "pull-based" alternative:
  *   each call returns only what changed since the last sync, making even frequent
- *   polling (30–60s) efficient — typically returning empty responses.
+ *   polling efficient — typically returning empty responses.
  *
  * OUTPUT MODES:
  *   - text (default): Human-readable event notifications with timestamps
@@ -58,7 +63,7 @@ import {
  * Event types emitted by the watcher.
  * These map to the JSON event objects written to stdout in JSONL mode.
  */
-const EVENT_TYPES = {
+export const EVENT_TYPES = {
   MAIL_CHANGED: 'mail.changed',      // New or modified message
   MAIL_REMOVED: 'mail.removed',      // Deleted message
   CALENDAR_CHANGED: 'calendar.changed', // New or modified event
@@ -76,7 +81,8 @@ const EVENT_TYPES = {
  * @param {object} client - Authenticated GraphClient from graph/client.js
  * @param {string} accountAlias - Account alias for delta token storage
  * @param {object} options - Watch configuration
- * @param {number} options.interval - Seconds between polls (default: 60, min: 30)
+ * @param {string} [options.mode] - Watch mode: "poll" (default) or "fast-poll"
+ * @param {number} options.interval - Seconds between polls (default: 60, min: 30 for poll, 5 for fast-poll)
  * @param {boolean} options.mail - Watch mail changes (default: true)
  * @param {boolean} options.calendar - Watch calendar changes (default: true)
  * @param {string} options.folder - Mail folder to watch (default: "Inbox")
@@ -86,13 +92,22 @@ const EVENT_TYPES = {
  * @param {AbortSignal} [options.signal] - AbortSignal for graceful shutdown
  */
 export async function startWatcher(client, accountAlias, options = {}) {
-  const interval = options.interval || 60;  // CLI layer enforces minimum (30s)
+  const mode = options.mode || 'poll';
+  const baseInterval = options.interval || 60;  // CLI layer enforces minimum
   const watchMail = options.mail !== false;               // Default: watch mail
   const watchCalendar = options.calendar !== false;        // Default: watch calendar
   const folder = options.folder || 'Inbox';
   const format = options.format || 'text';
   const heartbeat = options.heartbeat || false;
   const heartbeatInterval = Math.max(60, options.heartbeatInterval || 300);
+  const isFastPoll = mode === 'fast-poll';
+
+  // Adaptive polling state (fast-poll mode only)
+  // After detecting changes, drop to minimum interval.
+  // When no changes are found, gradually increase toward baseInterval.
+  const FAST_POLL_MIN = 5;
+  const BACKOFF_MULTIPLIER = 1.5;
+  let currentInterval = isFastPoll ? FAST_POLL_MIN : baseInterval;
 
   const store = createDeltaStore(accountAlias);
   let running = true;
@@ -117,11 +132,12 @@ export async function startWatcher(client, accountAlias, options = {}) {
   emitEvent(format, EVENT_TYPES.SYNC_STATUS, {
     message: 'Watch started',
     account: accountAlias,
+    mode,
     watching: {
       mail: watchMail ? folder : false,
       calendar: watchCalendar,
     },
-    interval: `${interval}s`,
+    interval: isFastPoll ? `${FAST_POLL_MIN}–${baseInterval}s (adaptive)` : `${baseInterval}s`,
   });
 
   // ── Initial sync ──────────────────────────────────────────────────────
@@ -150,16 +166,18 @@ export async function startWatcher(client, accountAlias, options = {}) {
   let lastHeartbeat = Date.now();
 
   while (running) {
-    // Wait for the poll interval (or until shutdown signal)
-    await interruptibleSleep(interval * 1000, () => !running);
+    // Wait for the current poll interval (or until shutdown signal)
+    await interruptibleSleep(currentInterval * 1000, () => !running);
 
     if (!running) break;
 
     syncCount++;
+    let changesDetected = false;
 
     try {
       if (watchMail) {
-        await doMailSync(client, store, folder, format, false);
+        const mailChanges = await doMailSync(client, store, folder, format, false);
+        if (mailChanges > 0) changesDetected = true;
       }
     } catch (err) {
       emitEvent(format, EVENT_TYPES.SYNC_STATUS, {
@@ -170,13 +188,26 @@ export async function startWatcher(client, accountAlias, options = {}) {
 
     try {
       if (watchCalendar) {
-        await doCalendarSync(client, store, format, false);
+        const calChanges = await doCalendarSync(client, store, format, false);
+        if (calChanges > 0) changesDetected = true;
       }
     } catch (err) {
       emitEvent(format, EVENT_TYPES.SYNC_STATUS, {
         message: `Calendar sync error: ${err.message}`,
         error: true,
       });
+    }
+
+    // Adaptive polling (fast-poll mode): speed up on activity, back off when quiet
+    if (isFastPoll) {
+      if (changesDetected) {
+        currentInterval = FAST_POLL_MIN;
+      } else {
+        currentInterval = Math.min(
+          baseInterval,
+          Math.round(currentInterval * BACKOFF_MULTIPLIER),
+        );
+      }
     }
 
     // Heartbeat: periodic liveness signal so agents know the watcher is alive
@@ -202,6 +233,7 @@ export async function startWatcher(client, accountAlias, options = {}) {
  * @param {string} folder - Mail folder name
  * @param {string} format - Output format (text/jsonl)
  * @param {boolean} suppressEvents - If true, don't emit events (initial sync)
+ * @returns {number} Number of changes detected
  */
 async function doMailSync(client, store, folder, format, suppressEvents) {
   const resourceKey = `mail:${folder}`;
@@ -210,13 +242,11 @@ async function doMailSync(client, store, folder, format, suppressEvents) {
   const result = await executeDeltaQuery(client, resourceKey, deltaUrl, store);
 
   // On initial sync, we just establish the baseline — no events emitted.
-  // This prevents flooding with hundreds of "new message" events for
-  // messages that were already in the inbox before the watcher started.
   if (suppressEvents || result.isInitialSync) {
     emitEvent(format, EVENT_TYPES.SYNC_STATUS, {
       message: `Mail baseline: ${result.changed.length} messages in ${folder}`,
     });
-    return;
+    return 0;
   }
 
   // Emit events for each changed (new/modified) message
@@ -240,6 +270,8 @@ async function doMailSync(client, store, folder, format, suppressEvents) {
       reason: msg.reason,
     });
   }
+
+  return result.changed.length + result.removed.length;
 }
 
 /**
@@ -247,6 +279,8 @@ async function doMailSync(client, store, folder, format, suppressEvents) {
  *
  * Calendar delta watches a rolling 30-day window from "now".
  * The window is set on the initial sync and baked into the delta token.
+ *
+ * @returns {number} Number of changes detected
  */
 async function doCalendarSync(client, store, format, suppressEvents) {
   const resourceKey = 'calendar:rolling30d';
@@ -258,7 +292,7 @@ async function doCalendarSync(client, store, format, suppressEvents) {
     emitEvent(format, EVENT_TYPES.SYNC_STATUS, {
       message: `Calendar baseline: ${result.changed.length} events in next 30 days`,
     });
-    return;
+    return 0;
   }
 
   for (const evt of result.changed) {
@@ -280,6 +314,8 @@ async function doCalendarSync(client, store, format, suppressEvents) {
       reason: evt.reason,
     });
   }
+
+  return result.changed.length + result.removed.length;
 }
 
 /**
@@ -294,7 +330,7 @@ async function doCalendarSync(client, store, format, suppressEvents) {
  * Each JSONL line is a self-contained event. An AI agent reads lines from
  * stdout, parses each as JSON, and reacts accordingly.
  */
-function emitEvent(format, type, data) {
+export function emitEvent(format, type, data) {
   const timestamp = new Date().toISOString();
 
   if (format === 'jsonl') {

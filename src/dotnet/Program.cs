@@ -1321,16 +1321,18 @@ rootCommand.AddCommand(contactsCommand);
 // WATCH COMMAND — multi-job delta-query based watching with rules engine
 // ═══════════════════════════════════════════════════════════════════════════
 
-var watchCommand = new Command("watch", "Watch for email/calendar changes with rules engine");
+var watchCommand = new Command("watch", "Watch for email/calendar changes (poll, fast-poll, or webhook)");
 
+var watchModeOption = new Option<string>("--mode", () => "poll", "Notification mode: poll (default), fast-poll, or webhook");
 var watchConfigOption = new Option<string?>("--config", "Path to watch config JSON file");
 var watchValidateOption = new Option<bool>("--validate", "Validate config file without running");
-var watchIntervalOption = new Option<int>("--interval", () => 60, "Polling interval in seconds (single-account mode)");
+var watchIntervalOption = new Option<int>("--interval", () => 60, "Polling interval in seconds (min: 30 for poll, 5 for fast-poll)");
 var watchJsonlOption = new Option<bool>("--jsonl", "Emit events as JSONL to stdout");
 var watchNoMailOption = new Option<bool>("--no-mail", "Skip mail watching (single-account mode)");
 var watchNoCalendarOption = new Option<bool>("--no-calendar", "Skip calendar watching (single-account mode)");
 var watchFolderOption = new Option<string>("--folder", () => "Inbox", "Mail folder to watch (single-account mode)");
 
+watchCommand.AddOption(watchModeOption);
 watchCommand.AddOption(watchConfigOption);
 watchCommand.AddOption(watchValidateOption);
 watchCommand.AddOption(watchIntervalOption);
@@ -1341,6 +1343,7 @@ watchCommand.AddOption(watchFolderOption);
 
 watchCommand.SetHandler(async (context) =>
 {
+    var mode = context.ParseResult.GetValueForOption(watchModeOption) ?? "poll";
     var configPath = context.ParseResult.GetValueForOption(watchConfigOption);
     var validate = context.ParseResult.GetValueForOption(watchValidateOption);
     var interval = context.ParseResult.GetValueForOption(watchIntervalOption);
@@ -1356,6 +1359,21 @@ watchCommand.SetHandler(async (context) =>
 
     // Determine JSONL mode
     if (isJson || fmt == "json") jsonl = true;
+
+    // Validate mode
+    if (mode != "poll" && mode != "fast-poll" && mode != "webhook")
+    {
+        Console.Error.WriteLine($"⚠️  Unknown mode \"{mode}\". Use: poll, fast-poll, or webhook.");
+        context.ExitCode = 1;
+        return;
+    }
+
+    if (mode == "webhook")
+    {
+        Console.Error.WriteLine("⚠️  Webhook mode is not yet implemented in the C# runtime. Use Node.js: outlook-cli watch --mode webhook");
+        context.ExitCode = 1;
+        return;
+    }
 
     if (!string.IsNullOrEmpty(configPath))
     {
@@ -1386,9 +1404,11 @@ watchCommand.SetHandler(async (context) =>
     else
     {
         // Single-account backward-compatible mode
-        if (interval < 30)
+        var isFastPoll = mode == "fast-poll";
+        var minInterval = isFastPoll ? 5 : 30;
+        if (interval < minInterval)
         {
-            Console.Error.WriteLine("⚠️  Minimum interval is 30 seconds.");
+            Console.Error.WriteLine($"⚠️  Minimum interval for {mode} mode is {minInterval} seconds.");
             context.ExitCode = 1;
             return;
         }
@@ -1397,7 +1417,13 @@ watchCommand.SetHandler(async (context) =>
         var store = new DeltaStore(acct ?? AccountManager.ResolveAccount(acct).Alias);
         var delta = new DeltaService(client, store);
 
-        Console.Error.WriteLine($"Watching every {interval}s (Ctrl+C to stop)...");
+        // Adaptive polling state (fast-poll mode)
+        const int FastPollMin = 5;
+        const double BackoffMultiplier = 1.5;
+        var currentInterval = isFastPoll ? FastPollMin : interval;
+
+        var intervalLabel = isFastPoll ? $"{FastPollMin}–{interval}s (adaptive)" : $"{interval}s";
+        Console.Error.WriteLine($"Watching in {mode} mode every {intervalLabel} (Ctrl+C to stop)...");
 
         // Initial sync (suppress output)
         try
@@ -1416,14 +1442,17 @@ watchCommand.SetHandler(async (context) =>
 
         while (!ct.IsCancellationRequested)
         {
-            try { await Task.Delay(interval * 1000, ct); }
+            try { await Task.Delay(currentInterval * 1000, ct); }
             catch (OperationCanceledException) { break; }
+
+            var changesDetected = false;
 
             try
             {
                 if (!noMail)
                 {
                     var mailResult = await delta.SyncMailAsync(folder, ct);
+                    if (mailResult.Changed.Count > 0) changesDetected = true;
                     foreach (var item in mailResult.Changed)
                     {
                         if (jsonl)
@@ -1450,6 +1479,7 @@ watchCommand.SetHandler(async (context) =>
                 if (!noCalendar)
                 {
                     var calResult = await delta.SyncCalendarAsync(ct);
+                    if (calResult.Changed.Count > 0) changesDetected = true;
                     foreach (var item in calResult.Changed)
                     {
                         if (jsonl)
@@ -1477,6 +1507,14 @@ watchCommand.SetHandler(async (context) =>
             catch (Exception ex)
             {
                 Console.Error.WriteLine($"  ⚠ Sync error: {ex.Message}");
+            }
+
+            // Adaptive polling (fast-poll mode)
+            if (isFastPoll)
+            {
+                currentInterval = changesDetected
+                    ? FastPollMin
+                    : Math.Min(interval, (int)Math.Round(currentInterval * BackoffMultiplier));
             }
         }
 
