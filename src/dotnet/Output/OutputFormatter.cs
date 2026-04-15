@@ -232,6 +232,12 @@ public static class OutputFormatter
                 body = GetStr(bodyObj, "content");
             if (string.IsNullOrEmpty(body))
                 body = GetStr(message, "bodyPreview", "(empty body)");
+
+            // Convert HTML body to readable text for CLI display
+            var contentType = message.TryGetProperty("body", out var bt) ? GetStr(bt, "contentType") : "";
+            if (contentType.Equals("HTML", StringComparison.OrdinalIgnoreCase) || HtmlToText.IsHtml(body))
+                body = HtmlToText.Convert(body);
+
             lines.Add(body);
             lines.Add("");
 
@@ -323,6 +329,10 @@ public static class OutputFormatter
                 var content = GetStr(body, "content");
                 if (!string.IsNullOrEmpty(content))
                 {
+                    // Convert HTML body to readable text for CLI display
+                    var ct = GetStr(body, "contentType");
+                    if (ct.Equals("HTML", StringComparison.OrdinalIgnoreCase) || HtmlToText.IsHtml(content))
+                        content = HtmlToText.Convert(content);
                     lines.Add("");
                     lines.Add(content);
                 }
