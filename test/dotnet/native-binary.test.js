@@ -90,6 +90,14 @@ describeNative('NativeAOT Binary Tests', () => {
       expect(r.stdout).toContain('move');
       expect(r.stdout).toContain('flag');
       expect(r.stdout).toContain('mark-read');
+      expect(r.stdout).toContain('watch');
+    });
+
+    it('should support mail watch as alias for top-level watch', async () => {
+      const r = await runNative('mail', 'watch', '--help');
+      expect(r.exitCode).toBe(0);
+      expect(r.stdout).toContain('--config');
+      expect(r.stdout).toContain('--interval');
     });
   });
 
@@ -218,7 +226,7 @@ describeNative('NativeAOT Binary Tests', () => {
     it('mail help should list the same subcommands', async () => {
       const r = await runNative('mail', '--help');
       for (const sub of ['inbox', 'read', 'search', 'draft', 'send', 'folders',
-        'reply', 'forward', 'move', 'flag', 'mark-read']) {
+        'reply', 'forward', 'move', 'flag', 'mark-read', 'watch']) {
         expect(r.stdout).toContain(sub);
       }
     });
