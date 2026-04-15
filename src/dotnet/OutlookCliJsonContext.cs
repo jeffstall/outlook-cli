@@ -50,6 +50,15 @@ namespace OutlookCli;
 
 // Database / operations log types
 [JsonSerializable(typeof(OperationsStats))]
+[JsonSerializable(typeof(OperationRecord))]
+[JsonSerializable(typeof(List<OperationRecord>))]
+[JsonSerializable(typeof(OperationsSummary))]
+[JsonSerializable(typeof(DayCount))]
+[JsonSerializable(typeof(CommandCount))]
+[JsonSerializable(typeof(AccountStats))]
+[JsonSerializable(typeof(List<DayCount>))]
+[JsonSerializable(typeof(List<CommandCount>))]
+[JsonSerializable(typeof(List<AccountStats>))]
 
 // Anonymous-type replacements (used in Program.cs output)
 [JsonSerializable(typeof(SuccessResponse))]

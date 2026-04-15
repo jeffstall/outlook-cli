@@ -26,7 +26,7 @@
     <PackageReference Include="SQLitePCLRaw.core" Version="2.*" />
     <PackageReference Include="SQLitePCLRaw.provider.e_sqlite3" Version="2.*" />
     <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.*" />
-    <PackageReference Include="System.CommandLine" Version="2.0.0-beta4.22272.1" />
+    <PackageReference Include="System.CommandLine" Version="2.0.5" />
   </ItemGroup>
 
   <!-- Ensure SQLitePCLRaw native interop survives NativeAOT trimming -->

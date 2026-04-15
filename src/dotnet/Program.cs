@@ -1,7 +1,7 @@
 /// <summary>
 /// Main entry point — central wiring of all subcommands and global options.
 ///
-/// Uses System.CommandLine (2.0.0-beta4) to build the CLI tree.
+/// Uses System.CommandLine (2.0.5 stable) to build the CLI tree.
 ///
 /// Global options defined here are available to every subcommand:
 ///   --account  — selects which authenticated account to use
@@ -28,6 +28,7 @@ using OutlookCli;
 using OutlookCli.Accounts;
 using OutlookCli.Auth;
 using OutlookCli.Contacts;
+using OutlookCli.Database;
 using OutlookCli.Errors;
 using OutlookCli.Graph;
 using OutlookCli.Output;
@@ -38,20 +39,26 @@ using OutlookCli.Watch;
 VersionInfo.StampVersion();
 
 // ── Global options ──────────────────────────────────────
-var accountOption = new Option<string?>(new[] { "--account", "-a" }, "Use specific account (default: default account)");
-var asOption = new Option<string?>("--as", "Access another user's mailbox as delegate");
-var formatOption = new Option<string?>("--format", "Output format: text, json, markdown, html (default: text)");
-var jsonOption = new Option<bool>("--json", "Shorthand for --format json");
-var outputOption = new Option<string?>("--output", "Write output to file instead of stdout");
-var verboseOption = new Option<bool>("--verbose", "Verbose logging");
+var accountOption = new Option<string?>("--account", "-a") { Description = "Use specific account (default: default account)" };
+var asOption = new Option<string?>("--as") { Description = "Access another user's mailbox as delegate" };
+var formatOption = new Option<string?>("--format") { Description = "Output format: text, json, markdown, html (default: text)" };
+var jsonOption = new Option<bool>("--json") { Description = "Shorthand for --format json" };
+var outputOption = new Option<string?>("--output") { Description = "Write output to file instead of stdout" };
+var verboseOption = new Option<bool>("--verbose") { Description = "Verbose logging" };
 
 var rootCommand = new RootCommand("Cross-platform CLI for Microsoft Outlook via Graph API");
-rootCommand.AddGlobalOption(accountOption);
-rootCommand.AddGlobalOption(asOption);
-rootCommand.AddGlobalOption(formatOption);
-rootCommand.AddGlobalOption(jsonOption);
-rootCommand.AddGlobalOption(outputOption);
-rootCommand.AddGlobalOption(verboseOption);
+accountOption.Recursive = true;
+rootCommand.Options.Add(accountOption);
+asOption.Recursive = true;
+rootCommand.Options.Add(asOption);
+formatOption.Recursive = true;
+rootCommand.Options.Add(formatOption);
+jsonOption.Recursive = true;
+rootCommand.Options.Add(jsonOption);
+outputOption.Recursive = true;
+rootCommand.Options.Add(outputOption);
+verboseOption.Recursive = true;
+rootCommand.Options.Add(verboseOption);
 
 // ── Helper functions ────────────────────────────────────
 
@@ -91,21 +98,21 @@ var authCommand = new Command("auth", "Authentication management");
 
 // auth login
 var loginCommand = new Command("login", "Authenticate with Microsoft (default account)");
-var deviceCodeOption = new Option<bool>("--device-code", "Use device code flow (for headless environments)");
-var loginTenantOption = new Option<string?>("--tenant", "Azure AD tenant ID (default: \"common\")");
-var loginClientIdOption = new Option<string?>("--client-id", "Azure app client ID");
-loginCommand.AddOption(deviceCodeOption);
-loginCommand.AddOption(loginTenantOption);
-loginCommand.AddOption(loginClientIdOption);
+var deviceCodeOption = new Option<bool>("--device-code") { Description = "Use device code flow (for headless environments)" };
+var loginTenantOption = new Option<string?>("--tenant") { Description = "Azure AD tenant ID (default: \"common\")" };
+var loginClientIdOption = new Option<string?>("--client-id") { Description = "Azure app client ID" };
+loginCommand.Options.Add(deviceCodeOption);
+loginCommand.Options.Add(loginTenantOption);
+loginCommand.Options.Add(loginClientIdOption);
 
-loginCommand.SetHandler(async (context) =>
+loginCommand.SetAction(async (parseResult) =>
 {
-    var accountAlias = context.ParseResult.GetValueForOption(accountOption);
-    var verbose = context.ParseResult.GetValueForOption(verboseOption);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
-    var useDeviceCode = context.ParseResult.GetValueForOption(deviceCodeOption);
-    var tenantOpt = context.ParseResult.GetValueForOption(loginTenantOption);
-    var clientIdOpt = context.ParseResult.GetValueForOption(loginClientIdOption);
+    var accountAlias = parseResult.GetValue(accountOption);
+    var verbose = parseResult.GetValue(verboseOption);
+    var isJson = parseResult.GetValue(jsonOption);
+    var useDeviceCode = parseResult.GetValue(deviceCodeOption);
+    var tenantOpt = parseResult.GetValue(loginTenantOption);
+    var clientIdOpt = parseResult.GetValue(loginClientIdOption);
 
     var manager = AccountManager.Instance;
     var alias = accountAlias ?? manager.GetDefaultAlias() ?? "default";
@@ -120,7 +127,7 @@ loginCommand.SetHandler(async (context) =>
         {
             Console.Error.WriteLine("Error: No client ID configured.");
             Console.Error.WriteLine("Provide --client-id, set OUTLOOK_CLI_CLIENT_ID env var, or add an account first.");
-            context.ExitCode = 1;
+            Environment.ExitCode = 1;
             return;
         }
 
@@ -194,17 +201,17 @@ loginCommand.SetHandler(async (context) =>
         }
 
         if (verbose) Console.Error.WriteLine(ex.ToString());
-        context.ExitCode = 1;
+        Environment.ExitCode = 1;
     }
 });
-authCommand.AddCommand(loginCommand);
+authCommand.Subcommands.Add(loginCommand);
 
 // auth logout
 var logoutCommand = new Command("logout", "Clear cached tokens for the current account");
-logoutCommand.SetHandler(async (context) =>
+logoutCommand.SetAction(async (parseResult) =>
 {
-    var accountAlias = context.ParseResult.GetValueForOption(accountOption);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
+    var accountAlias = parseResult.GetValue(accountOption);
+    var isJson = parseResult.GetValue(jsonOption);
 
     var manager = AccountManager.Instance;
     var alias = accountAlias ?? manager.GetDefaultAlias() ?? "default";
@@ -215,7 +222,7 @@ logoutCommand.SetHandler(async (context) =>
         if (account == null)
         {
             Console.Error.WriteLine($"No account found with alias: {alias}");
-            context.ExitCode = 1;
+            Environment.ExitCode = 1;
             return;
         }
 
@@ -242,17 +249,17 @@ logoutCommand.SetHandler(async (context) =>
     catch (Exception ex)
     {
         Console.Error.WriteLine($"Logout failed: {ex.Message}");
-        context.ExitCode = 1;
+        Environment.ExitCode = 1;
     }
 });
-authCommand.AddCommand(logoutCommand);
+authCommand.Subcommands.Add(logoutCommand);
 
 // auth status
 var statusCommand = new Command("status", "Show authentication status");
-statusCommand.SetHandler(async (context) =>
+statusCommand.SetAction(async (parseResult) =>
 {
-    var accountAlias = context.ParseResult.GetValueForOption(accountOption);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
+    var accountAlias = parseResult.GetValue(accountOption);
+    var isJson = parseResult.GetValue(jsonOption);
 
     var manager = AccountManager.Instance;
     var alias = accountAlias ?? manager.GetDefaultAlias() ?? "default";
@@ -300,11 +307,11 @@ statusCommand.SetHandler(async (context) =>
     catch (Exception ex)
     {
         Console.Error.WriteLine($"Status check failed: {ex.Message}");
-        context.ExitCode = 1;
+        Environment.ExitCode = 1;
     }
 });
-authCommand.AddCommand(statusCommand);
-rootCommand.AddCommand(authCommand);
+authCommand.Subcommands.Add(statusCommand);
+rootCommand.Subcommands.Add(authCommand);
 
 // ════════════════════════════════════════════════════════
 //  ACCOUNT COMMANDS
@@ -313,26 +320,26 @@ rootCommand.AddCommand(authCommand);
 var accountCommand = new Command("account", "Multi-account management");
 
 // account add
-var addAliasArg = new Argument<string>("alias", "Account alias name");
+var addAliasArg = new Argument<string>("alias") { Description = "Account alias name" };
 var addCommand = new Command("add", "Add a new account");
-var addClientIdOption = new Option<string?>("--client-id", "Azure app client ID");
-var addTenantOption = new Option<string?>("--tenant", "Azure AD tenant ID (default: \"common\")");
-addCommand.AddArgument(addAliasArg);
-addCommand.AddOption(addClientIdOption);
-addCommand.AddOption(addTenantOption);
+var addClientIdOption = new Option<string?>("--client-id") { Description = "Azure app client ID" };
+var addTenantOption = new Option<string?>("--tenant") { Description = "Azure AD tenant ID (default: \"common\")" };
+addCommand.Arguments.Add(addAliasArg);
+addCommand.Options.Add(addClientIdOption);
+addCommand.Options.Add(addTenantOption);
 
-addCommand.SetHandler((context) =>
+addCommand.SetAction((parseResult) =>
 {
-    var alias = context.ParseResult.GetValueForArgument(addAliasArg);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
-    var clientIdVal = context.ParseResult.GetValueForOption(addClientIdOption)
+    var alias = parseResult.GetValue(addAliasArg);
+    var isJson = parseResult.GetValue(jsonOption);
+    var clientIdVal = parseResult.GetValue(addClientIdOption)
         ?? Environment.GetEnvironmentVariable("OUTLOOK_CLI_CLIENT_ID");
-    var tenantVal = context.ParseResult.GetValueForOption(addTenantOption) ?? "common";
+    var tenantVal = parseResult.GetValue(addTenantOption) ?? "common";
 
     if (string.IsNullOrEmpty(clientIdVal))
     {
         Console.Error.WriteLine("Error: --client-id is required (or set OUTLOOK_CLI_CLIENT_ID env var)");
-        context.ExitCode = 1;
+        Environment.ExitCode = 1;
         return;
     }
 
@@ -354,22 +361,22 @@ addCommand.SetHandler((context) =>
         Console.WriteLine($"✓ Account \"{alias}\" added. Run `outlook-cli auth login --account {alias}` to authenticate.");
     }
 });
-accountCommand.AddCommand(addCommand);
+accountCommand.Subcommands.Add(addCommand);
 
 // account remove
-var removeAliasArg = new Argument<string>("alias", "Account alias to remove");
+var removeAliasArg = new Argument<string>("alias") { Description = "Account alias to remove" };
 var removeCommand = new Command("remove", "Remove an account");
-removeCommand.AddArgument(removeAliasArg);
-removeCommand.SetHandler((context) =>
+removeCommand.Arguments.Add(removeAliasArg);
+removeCommand.SetAction((parseResult) =>
 {
-    var alias = context.ParseResult.GetValueForArgument(removeAliasArg);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
+    var alias = parseResult.GetValue(removeAliasArg);
+    var isJson = parseResult.GetValue(jsonOption);
     var manager = AccountManager.Instance;
 
     if (manager.GetAccount(alias) == null)
     {
         Console.Error.WriteLine($"Account \"{alias}\" not found.");
-        context.ExitCode = 1;
+        Environment.ExitCode = 1;
         return;
     }
 
@@ -388,13 +395,13 @@ removeCommand.SetHandler((context) =>
         Console.WriteLine($"✓ Account \"{alias}\" removed.");
     }
 });
-accountCommand.AddCommand(removeCommand);
+accountCommand.Subcommands.Add(removeCommand);
 
 // account list
 var listAccountsCommand = new Command("list", "List all accounts");
-listAccountsCommand.SetHandler((context) =>
+listAccountsCommand.SetAction((parseResult) =>
 {
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
+    var isJson = parseResult.GetValue(jsonOption);
     var manager = AccountManager.Instance;
     var accounts = manager.ListAccounts();
     var defaultAlias = manager.GetDefaultAlias();
@@ -425,22 +432,22 @@ listAccountsCommand.SetHandler((context) =>
         }
     }
 });
-accountCommand.AddCommand(listAccountsCommand);
+accountCommand.Subcommands.Add(listAccountsCommand);
 
 // account set-default
-var setDefaultAliasArg = new Argument<string>("alias", "Account alias to set as default");
+var setDefaultAliasArg = new Argument<string>("alias") { Description = "Account alias to set as default" };
 var setDefaultCommand = new Command("set-default", "Set the default account");
-setDefaultCommand.AddArgument(setDefaultAliasArg);
-setDefaultCommand.SetHandler((context) =>
+setDefaultCommand.Arguments.Add(setDefaultAliasArg);
+setDefaultCommand.SetAction((parseResult) =>
 {
-    var alias = context.ParseResult.GetValueForArgument(setDefaultAliasArg);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
+    var alias = parseResult.GetValue(setDefaultAliasArg);
+    var isJson = parseResult.GetValue(jsonOption);
     var manager = AccountManager.Instance;
 
     if (manager.GetAccount(alias) == null)
     {
         Console.Error.WriteLine($"Account \"{alias}\" not found.");
-        context.ExitCode = 1;
+        Environment.ExitCode = 1;
         return;
     }
 
@@ -459,8 +466,8 @@ setDefaultCommand.SetHandler((context) =>
         Console.WriteLine($"✓ Default account set to \"{alias}\".");
     }
 });
-accountCommand.AddCommand(setDefaultCommand);
-rootCommand.AddCommand(accountCommand);
+accountCommand.Subcommands.Add(setDefaultCommand);
+rootCommand.Subcommands.Add(accountCommand);
 
 // ════════════════════════════════════════════════════════
 //  MAIL COMMANDS
@@ -470,23 +477,23 @@ var mailCommand = new Command("mail", "Email operations");
 
 // mail inbox
 var inboxCommand = new Command("inbox", "List inbox messages");
-var topOption = new Option<int?>("--top", "Number of messages");
-var unreadOption = new Option<bool>("--unread", "Show unread only");
-var folderOption = new Option<string?>("--folder", "Folder name (default: Inbox)");
-inboxCommand.AddOption(topOption);
-inboxCommand.AddOption(unreadOption);
-inboxCommand.AddOption(folderOption);
+var topOption = new Option<int?>("--top") { Description = "Number of messages" };
+var unreadOption = new Option<bool>("--unread") { Description = "Show unread only" };
+var folderOption = new Option<string?>("--folder") { Description = "Folder name (default: Inbox)" };
+inboxCommand.Options.Add(topOption);
+inboxCommand.Options.Add(unreadOption);
+inboxCommand.Options.Add(folderOption);
 
-inboxCommand.SetHandler(async (context) =>
+inboxCommand.SetAction(async (parseResult) =>
 {
-    var acct = context.ParseResult.GetValueForOption(accountOption);
-    var asEmail = context.ParseResult.GetValueForOption(asOption);
-    var fmt = context.ParseResult.GetValueForOption(formatOption);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
-    var outFile = context.ParseResult.GetValueForOption(outputOption);
-    var top = context.ParseResult.GetValueForOption(topOption) ?? 25;
-    var unread = context.ParseResult.GetValueForOption(unreadOption);
-    var folder = context.ParseResult.GetValueForOption(folderOption) ?? "Inbox";
+    var acct = parseResult.GetValue(accountOption);
+    var asEmail = parseResult.GetValue(asOption);
+    var fmt = parseResult.GetValue(formatOption);
+    var isJson = parseResult.GetValue(jsonOption);
+    var outFile = parseResult.GetValue(outputOption);
+    var top = parseResult.GetValue(topOption) ?? 25;
+    var unread = parseResult.GetValue(unreadOption);
+    var folder = parseResult.GetValue(folderOption) ?? "Inbox";
 
     try
     {
@@ -495,31 +502,31 @@ inboxCommand.SetHandler(async (context) =>
         if (messages.HasValue) LastResults.SaveResultIds(messages.Value);
         await RenderOutput(messages, "mailList", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
 });
-mailCommand.AddCommand(inboxCommand);
+mailCommand.Subcommands.Add(inboxCommand);
 
 // mail read
-var readMsgIdArg = new Argument<string?>("messageId", () => null!, "Message ID to read");
+var readMsgIdArg = new Argument<string?>("messageId") { Description = "Message ID to read", DefaultValueFactory = _ => null! };
 var readCommand = new Command("read", "Read a message");
-var plainOption = new Option<bool>("--plain", "Request plain text body");
-readCommand.AddArgument(readMsgIdArg);
-readCommand.AddOption(plainOption);
+var plainOption = new Option<bool>("--plain") { Description = "Request plain text body" };
+readCommand.Arguments.Add(readMsgIdArg);
+readCommand.Options.Add(plainOption);
 
-readCommand.SetHandler(async (context) =>
+readCommand.SetAction(async (parseResult) =>
 {
-    var acct = context.ParseResult.GetValueForOption(accountOption);
-    var asEmail = context.ParseResult.GetValueForOption(asOption);
-    var fmt = context.ParseResult.GetValueForOption(formatOption);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
-    var outFile = context.ParseResult.GetValueForOption(outputOption);
-    var msgId = LastResults.ResolveId(context.ParseResult.GetValueForArgument(readMsgIdArg));
-    var plain = context.ParseResult.GetValueForOption(plainOption);
+    var acct = parseResult.GetValue(accountOption);
+    var asEmail = parseResult.GetValue(asOption);
+    var fmt = parseResult.GetValue(formatOption);
+    var isJson = parseResult.GetValue(jsonOption);
+    var outFile = parseResult.GetValue(outputOption);
+    var msgId = LastResults.ResolveId(parseResult.GetValue(readMsgIdArg));
+    var plain = parseResult.GetValue(plainOption);
 
     if (string.IsNullOrEmpty(msgId))
     {
         Console.Error.WriteLine("Error: messageId is required");
-        context.ExitCode = 1;
+        Environment.ExitCode = 1;
         return;
     }
 
@@ -529,31 +536,31 @@ readCommand.SetHandler(async (context) =>
         var message = await MailService.GetMessageAsync(client, msgId, plain);
         await RenderOutput(message, "mailDetail", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
 });
-mailCommand.AddCommand(readCommand);
+mailCommand.Subcommands.Add(readCommand);
 
 // mail search
-var searchQueryArg = new Argument<string?>("query", () => null!, "Search query (KQL)");
+var searchQueryArg = new Argument<string?>("query") { Description = "Search query (KQL)", DefaultValueFactory = _ => null! };
 var searchCommand = new Command("search", "Search messages");
-var searchTopOption = new Option<int?>("--top", "Number of results");
-searchCommand.AddArgument(searchQueryArg);
-searchCommand.AddOption(searchTopOption);
+var searchTopOption = new Option<int?>("--top") { Description = "Number of results" };
+searchCommand.Arguments.Add(searchQueryArg);
+searchCommand.Options.Add(searchTopOption);
 
-searchCommand.SetHandler(async (context) =>
+searchCommand.SetAction(async (parseResult) =>
 {
-    var acct = context.ParseResult.GetValueForOption(accountOption);
-    var asEmail = context.ParseResult.GetValueForOption(asOption);
-    var fmt = context.ParseResult.GetValueForOption(formatOption);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
-    var outFile = context.ParseResult.GetValueForOption(outputOption);
-    var query = context.ParseResult.GetValueForArgument(searchQueryArg);
-    var top = context.ParseResult.GetValueForOption(searchTopOption) ?? 25;
+    var acct = parseResult.GetValue(accountOption);
+    var asEmail = parseResult.GetValue(asOption);
+    var fmt = parseResult.GetValue(formatOption);
+    var isJson = parseResult.GetValue(jsonOption);
+    var outFile = parseResult.GetValue(outputOption);
+    var query = parseResult.GetValue(searchQueryArg);
+    var top = parseResult.GetValue(searchTopOption) ?? 25;
 
     if (string.IsNullOrEmpty(query))
     {
         Console.Error.WriteLine("Error: query is required");
-        context.ExitCode = 1;
+        Environment.ExitCode = 1;
         return;
     }
 
@@ -564,19 +571,19 @@ searchCommand.SetHandler(async (context) =>
         if (messages.HasValue) LastResults.SaveResultIds(messages.Value);
         await RenderOutput(messages, "mailList", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
 });
-mailCommand.AddCommand(searchCommand);
+mailCommand.Subcommands.Add(searchCommand);
 
 // mail folders
 var foldersCommand = new Command("folders", "List mail folders");
-foldersCommand.SetHandler(async (context) =>
+foldersCommand.SetAction(async (parseResult) =>
 {
-    var acct = context.ParseResult.GetValueForOption(accountOption);
-    var asEmail = context.ParseResult.GetValueForOption(asOption);
-    var fmt = context.ParseResult.GetValueForOption(formatOption);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
-    var outFile = context.ParseResult.GetValueForOption(outputOption);
+    var acct = parseResult.GetValue(accountOption);
+    var asEmail = parseResult.GetValue(asOption);
+    var fmt = parseResult.GetValue(formatOption);
+    var isJson = parseResult.GetValue(jsonOption);
+    var outFile = parseResult.GetValue(outputOption);
 
     try
     {
@@ -584,58 +591,58 @@ foldersCommand.SetHandler(async (context) =>
         var folders = await MailService.ListFoldersAsync(client);
         await RenderOutput(folders, "folderList", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
 });
-mailCommand.AddCommand(foldersCommand);
+mailCommand.Subcommands.Add(foldersCommand);
 
 // mail draft
 var draftCommand = new Command("draft", "Create a draft email");
-var draftToOption = new Option<string?>("--to", "Recipient email(s), comma-separated");
-var draftSubjectOption = new Option<string?>("--subject", "Email subject");
-var draftBodyOption = new Option<string?>("--body", "Email body text");
-var draftBodyFileOption = new Option<string?>("--body-file", "Read body from file (text or HTML)");
-var draftBodyTypeOption = new Option<string>("--body-content-type", () => "Text", "Body content type: Text or HTML");
-var draftCcOption = new Option<string?>("--cc", "CC recipients (comma-separated)");
-var draftBccOption = new Option<string?>("--bcc", "BCC recipients (comma-separated)");
-var draftImportanceOption = new Option<string>("--importance", () => "normal", "Importance: low, normal, high");
-var yesOption = new Option<bool>("--yes", "Skip confirmation");
-draftCommand.AddOption(draftToOption);
-draftCommand.AddOption(draftSubjectOption);
-draftCommand.AddOption(draftBodyOption);
-draftCommand.AddOption(draftBodyFileOption);
-draftCommand.AddOption(draftBodyTypeOption);
-draftCommand.AddOption(draftCcOption);
-draftCommand.AddOption(draftBccOption);
-draftCommand.AddOption(draftImportanceOption);
-draftCommand.AddOption(yesOption);
+var draftToOption = new Option<string?>("--to") { Description = "Recipient email(s), comma-separated" };
+var draftSubjectOption = new Option<string?>("--subject") { Description = "Email subject" };
+var draftBodyOption = new Option<string?>("--body") { Description = "Email body text" };
+var draftBodyFileOption = new Option<string?>("--body-file") { Description = "Read body from file (text or HTML)" };
+var draftBodyTypeOption = new Option<string>("--body-content-type") { Description = "Body content type: Text or HTML", DefaultValueFactory = _ => "Text" };
+var draftCcOption = new Option<string?>("--cc") { Description = "CC recipients (comma-separated)" };
+var draftBccOption = new Option<string?>("--bcc") { Description = "BCC recipients (comma-separated)" };
+var draftImportanceOption = new Option<string>("--importance") { Description = "Importance: low, normal, high", DefaultValueFactory = _ => "normal" };
+var yesOption = new Option<bool>("--yes") { Description = "Skip confirmation" };
+draftCommand.Options.Add(draftToOption);
+draftCommand.Options.Add(draftSubjectOption);
+draftCommand.Options.Add(draftBodyOption);
+draftCommand.Options.Add(draftBodyFileOption);
+draftCommand.Options.Add(draftBodyTypeOption);
+draftCommand.Options.Add(draftCcOption);
+draftCommand.Options.Add(draftBccOption);
+draftCommand.Options.Add(draftImportanceOption);
+draftCommand.Options.Add(yesOption);
 
-draftCommand.SetHandler(async (context) =>
+draftCommand.SetAction(async (parseResult) =>
 {
-    var acct = context.ParseResult.GetValueForOption(accountOption);
-    var asEmail = context.ParseResult.GetValueForOption(asOption);
-    var fmt = context.ParseResult.GetValueForOption(formatOption);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
-    var outFile = context.ParseResult.GetValueForOption(outputOption);
-    var to = context.ParseResult.GetValueForOption(draftToOption);
-    var subject = context.ParseResult.GetValueForOption(draftSubjectOption);
-    var body = context.ParseResult.GetValueForOption(draftBodyOption);
-    var bodyFile = context.ParseResult.GetValueForOption(draftBodyFileOption);
-    var bodyContentType = context.ParseResult.GetValueForOption(draftBodyTypeOption);
-    var cc = context.ParseResult.GetValueForOption(draftCcOption);
-    var bcc = context.ParseResult.GetValueForOption(draftBccOption);
-    var importance = context.ParseResult.GetValueForOption(draftImportanceOption);
-    var yes = context.ParseResult.GetValueForOption(yesOption);
+    var acct = parseResult.GetValue(accountOption);
+    var asEmail = parseResult.GetValue(asOption);
+    var fmt = parseResult.GetValue(formatOption);
+    var isJson = parseResult.GetValue(jsonOption);
+    var outFile = parseResult.GetValue(outputOption);
+    var to = parseResult.GetValue(draftToOption);
+    var subject = parseResult.GetValue(draftSubjectOption);
+    var body = parseResult.GetValue(draftBodyOption);
+    var bodyFile = parseResult.GetValue(draftBodyFileOption);
+    var bodyContentType = parseResult.GetValue(draftBodyTypeOption);
+    var cc = parseResult.GetValue(draftCcOption);
+    var bcc = parseResult.GetValue(draftBccOption);
+    var importance = parseResult.GetValue(draftImportanceOption);
+    var yes = parseResult.GetValue(yesOption);
 
     if (string.IsNullOrEmpty(to))
     {
         Console.Error.WriteLine("Error: --to is required");
-        context.ExitCode = 1;
+        Environment.ExitCode = 1;
         return;
     }
     if (string.IsNullOrEmpty(subject))
     {
         Console.Error.WriteLine("Error: --subject is required");
-        context.ExitCode = 1;
+        Environment.ExitCode = 1;
         return;
     }
 
@@ -675,42 +682,42 @@ draftCommand.SetHandler(async (context) =>
         var result = await MailService.CreateDraftAsync(client, draft.ToJsonString());
         await RenderOutput(result, "generic", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
 });
-mailCommand.AddCommand(draftCommand);
+mailCommand.Subcommands.Add(draftCommand);
 
 // mail reply
-var replyMsgIdArg = new Argument<string?>("messageId", () => null!, "Message ID to reply to");
+var replyMsgIdArg = new Argument<string?>("messageId") { Description = "Message ID to reply to", DefaultValueFactory = _ => null! };
 var replyCommand = new Command("reply", "Create a reply draft");
-var replyBodyOption = new Option<string?>("--body", "Reply body text");
-var replyBodyFileOption = new Option<string?>("--body-file", "Read body from file (text or HTML)");
-var replyBodyTypeOption = new Option<string>("--body-content-type", () => "Text", "Body content type: Text or HTML");
-var replyAllOption = new Option<bool>("--all", "Reply to all recipients");
-var replyYesOption = new Option<bool>("--yes", "Skip confirmation");
-replyCommand.AddArgument(replyMsgIdArg);
-replyCommand.AddOption(replyBodyOption);
-replyCommand.AddOption(replyBodyFileOption);
-replyCommand.AddOption(replyBodyTypeOption);
-replyCommand.AddOption(replyAllOption);
-replyCommand.AddOption(replyYesOption);
+var replyBodyOption = new Option<string?>("--body") { Description = "Reply body text" };
+var replyBodyFileOption = new Option<string?>("--body-file") { Description = "Read body from file (text or HTML)" };
+var replyBodyTypeOption = new Option<string>("--body-content-type") { Description = "Body content type: Text or HTML", DefaultValueFactory = _ => "Text" };
+var replyAllOption = new Option<bool>("--all") { Description = "Reply to all recipients" };
+var replyYesOption = new Option<bool>("--yes") { Description = "Skip confirmation" };
+replyCommand.Arguments.Add(replyMsgIdArg);
+replyCommand.Options.Add(replyBodyOption);
+replyCommand.Options.Add(replyBodyFileOption);
+replyCommand.Options.Add(replyBodyTypeOption);
+replyCommand.Options.Add(replyAllOption);
+replyCommand.Options.Add(replyYesOption);
 
-replyCommand.SetHandler(async (context) =>
+replyCommand.SetAction(async (parseResult) =>
 {
-    var acct = context.ParseResult.GetValueForOption(accountOption);
-    var asEmail = context.ParseResult.GetValueForOption(asOption);
-    var fmt = context.ParseResult.GetValueForOption(formatOption);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
-    var outFile = context.ParseResult.GetValueForOption(outputOption);
-    var msgId = LastResults.ResolveId(context.ParseResult.GetValueForArgument(replyMsgIdArg));
-    var body = context.ParseResult.GetValueForOption(replyBodyOption);
-    var bodyFile = context.ParseResult.GetValueForOption(replyBodyFileOption);
-    var bodyContentType = context.ParseResult.GetValueForOption(replyBodyTypeOption);
-    var replyAll = context.ParseResult.GetValueForOption(replyAllOption);
+    var acct = parseResult.GetValue(accountOption);
+    var asEmail = parseResult.GetValue(asOption);
+    var fmt = parseResult.GetValue(formatOption);
+    var isJson = parseResult.GetValue(jsonOption);
+    var outFile = parseResult.GetValue(outputOption);
+    var msgId = LastResults.ResolveId(parseResult.GetValue(replyMsgIdArg));
+    var body = parseResult.GetValue(replyBodyOption);
+    var bodyFile = parseResult.GetValue(replyBodyFileOption);
+    var bodyContentType = parseResult.GetValue(replyBodyTypeOption);
+    var replyAll = parseResult.GetValue(replyAllOption);
 
     if (string.IsNullOrEmpty(msgId))
     {
         Console.Error.WriteLine("Error: messageId is required");
-        context.ExitCode = 1;
+        Environment.ExitCode = 1;
         return;
     }
 
@@ -729,45 +736,45 @@ replyCommand.SetHandler(async (context) =>
         var result = await MailService.CreateReplyDraftAsync(client, msgId, bodyContent, bodyContentType ?? "Text", replyAll);
         await RenderOutput(result, "generic", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
 });
-mailCommand.AddCommand(replyCommand);
+mailCommand.Subcommands.Add(replyCommand);
 
 // mail forward
-var fwdMsgIdArg = new Argument<string?>("messageId", () => null!, "Message ID to forward");
+var fwdMsgIdArg = new Argument<string?>("messageId") { Description = "Message ID to forward", DefaultValueFactory = _ => null! };
 var forwardCommand = new Command("forward", "Create a forward draft");
-var fwdToOption = new Option<string?>("--to", "Forward to address(es), comma-separated");
-var fwdCommentOption = new Option<string?>("--comment", "Add a comment");
-var fwdBodyFileOption = new Option<string?>("--body-file", "Read comment from file");
-var fwdYesOption = new Option<bool>("--yes", "Skip confirmation");
-forwardCommand.AddArgument(fwdMsgIdArg);
-forwardCommand.AddOption(fwdToOption);
-forwardCommand.AddOption(fwdCommentOption);
-forwardCommand.AddOption(fwdBodyFileOption);
-forwardCommand.AddOption(fwdYesOption);
+var fwdToOption = new Option<string?>("--to") { Description = "Forward to address(es), comma-separated" };
+var fwdCommentOption = new Option<string?>("--comment") { Description = "Add a comment" };
+var fwdBodyFileOption = new Option<string?>("--body-file") { Description = "Read comment from file" };
+var fwdYesOption = new Option<bool>("--yes") { Description = "Skip confirmation" };
+forwardCommand.Arguments.Add(fwdMsgIdArg);
+forwardCommand.Options.Add(fwdToOption);
+forwardCommand.Options.Add(fwdCommentOption);
+forwardCommand.Options.Add(fwdBodyFileOption);
+forwardCommand.Options.Add(fwdYesOption);
 
-forwardCommand.SetHandler(async (context) =>
+forwardCommand.SetAction(async (parseResult) =>
 {
-    var acct = context.ParseResult.GetValueForOption(accountOption);
-    var asEmail = context.ParseResult.GetValueForOption(asOption);
-    var fmt = context.ParseResult.GetValueForOption(formatOption);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
-    var outFile = context.ParseResult.GetValueForOption(outputOption);
-    var msgId = LastResults.ResolveId(context.ParseResult.GetValueForArgument(fwdMsgIdArg));
-    var to = context.ParseResult.GetValueForOption(fwdToOption);
-    var comment = context.ParseResult.GetValueForOption(fwdCommentOption) ?? "";
-    var bodyFile = context.ParseResult.GetValueForOption(fwdBodyFileOption);
+    var acct = parseResult.GetValue(accountOption);
+    var asEmail = parseResult.GetValue(asOption);
+    var fmt = parseResult.GetValue(formatOption);
+    var isJson = parseResult.GetValue(jsonOption);
+    var outFile = parseResult.GetValue(outputOption);
+    var msgId = LastResults.ResolveId(parseResult.GetValue(fwdMsgIdArg));
+    var to = parseResult.GetValue(fwdToOption);
+    var comment = parseResult.GetValue(fwdCommentOption) ?? "";
+    var bodyFile = parseResult.GetValue(fwdBodyFileOption);
 
     if (string.IsNullOrEmpty(msgId))
     {
         Console.Error.WriteLine("Error: messageId is required");
-        context.ExitCode = 1;
+        Environment.ExitCode = 1;
         return;
     }
     if (string.IsNullOrEmpty(to))
     {
         Console.Error.WriteLine("Error: --to is required");
-        context.ExitCode = 1;
+        Environment.ExitCode = 1;
         return;
     }
 
@@ -782,39 +789,39 @@ forwardCommand.SetHandler(async (context) =>
         var result = await MailService.CreateForwardDraftAsync(client, msgId, resolvedTo, comment);
         await RenderOutput(result, "generic", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
 });
-mailCommand.AddCommand(forwardCommand);
+mailCommand.Subcommands.Add(forwardCommand);
 
 // mail move
-var moveMsgIdArg = new Argument<string?>("messageId", () => null!, "Message ID to move");
+var moveMsgIdArg = new Argument<string?>("messageId") { Description = "Message ID to move", DefaultValueFactory = _ => null! };
 var moveCommand = new Command("move", "Move a message to a folder");
-var moveFolderOption = new Option<string?>("--folder", "Destination folder name or ID");
-var moveYesOption = new Option<bool>("--yes", "Skip confirmation");
-moveCommand.AddArgument(moveMsgIdArg);
-moveCommand.AddOption(moveFolderOption);
-moveCommand.AddOption(moveYesOption);
+var moveFolderOption = new Option<string?>("--folder") { Description = "Destination folder name or ID" };
+var moveYesOption = new Option<bool>("--yes") { Description = "Skip confirmation" };
+moveCommand.Arguments.Add(moveMsgIdArg);
+moveCommand.Options.Add(moveFolderOption);
+moveCommand.Options.Add(moveYesOption);
 
-moveCommand.SetHandler(async (context) =>
+moveCommand.SetAction(async (parseResult) =>
 {
-    var acct = context.ParseResult.GetValueForOption(accountOption);
-    var asEmail = context.ParseResult.GetValueForOption(asOption);
-    var fmt = context.ParseResult.GetValueForOption(formatOption);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
-    var outFile = context.ParseResult.GetValueForOption(outputOption);
-    var msgId = LastResults.ResolveId(context.ParseResult.GetValueForArgument(moveMsgIdArg));
-    var folder = context.ParseResult.GetValueForOption(moveFolderOption);
+    var acct = parseResult.GetValue(accountOption);
+    var asEmail = parseResult.GetValue(asOption);
+    var fmt = parseResult.GetValue(formatOption);
+    var isJson = parseResult.GetValue(jsonOption);
+    var outFile = parseResult.GetValue(outputOption);
+    var msgId = LastResults.ResolveId(parseResult.GetValue(moveMsgIdArg));
+    var folder = parseResult.GetValue(moveFolderOption);
 
     if (string.IsNullOrEmpty(msgId))
     {
         Console.Error.WriteLine("Error: messageId is required");
-        context.ExitCode = 1;
+        Environment.ExitCode = 1;
         return;
     }
     if (string.IsNullOrEmpty(folder))
     {
         Console.Error.WriteLine("Error: --folder is required");
-        context.ExitCode = 1;
+        Environment.ExitCode = 1;
         return;
     }
 
@@ -824,31 +831,31 @@ moveCommand.SetHandler(async (context) =>
         var result = await MailService.MoveMessageAsync(client, msgId, folder);
         await RenderOutput(result, "generic", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
 });
-mailCommand.AddCommand(moveCommand);
+mailCommand.Subcommands.Add(moveCommand);
 
 // mail flag
-var flagMsgIdArg = new Argument<string?>("messageId", () => null!, "Message ID to flag");
+var flagMsgIdArg = new Argument<string?>("messageId") { Description = "Message ID to flag", DefaultValueFactory = _ => null! };
 var flagCommand = new Command("flag", "Flag or unflag a message");
-var unflagOption = new Option<bool>("--unflag", "Remove flag");
-flagCommand.AddArgument(flagMsgIdArg);
-flagCommand.AddOption(unflagOption);
+var unflagOption = new Option<bool>("--unflag") { Description = "Remove flag" };
+flagCommand.Arguments.Add(flagMsgIdArg);
+flagCommand.Options.Add(unflagOption);
 
-flagCommand.SetHandler(async (context) =>
+flagCommand.SetAction(async (parseResult) =>
 {
-    var acct = context.ParseResult.GetValueForOption(accountOption);
-    var asEmail = context.ParseResult.GetValueForOption(asOption);
-    var fmt = context.ParseResult.GetValueForOption(formatOption);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
-    var outFile = context.ParseResult.GetValueForOption(outputOption);
-    var msgId = LastResults.ResolveId(context.ParseResult.GetValueForArgument(flagMsgIdArg));
-    var unflag = context.ParseResult.GetValueForOption(unflagOption);
+    var acct = parseResult.GetValue(accountOption);
+    var asEmail = parseResult.GetValue(asOption);
+    var fmt = parseResult.GetValue(formatOption);
+    var isJson = parseResult.GetValue(jsonOption);
+    var outFile = parseResult.GetValue(outputOption);
+    var msgId = LastResults.ResolveId(parseResult.GetValue(flagMsgIdArg));
+    var unflag = parseResult.GetValue(unflagOption);
 
     if (string.IsNullOrEmpty(msgId))
     {
         Console.Error.WriteLine("Error: messageId is required");
-        context.ExitCode = 1;
+        Environment.ExitCode = 1;
         return;
     }
 
@@ -859,31 +866,31 @@ flagCommand.SetHandler(async (context) =>
         await MailService.FlagMessageAsync(client, msgId, flagged);
         await RenderOutput(ToJsonElement(new SuccessResponse(true, MessageId: msgId, Flagged: flagged), OutlookCliJsonContext.Default.SuccessResponse), "generic", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
 });
-mailCommand.AddCommand(flagCommand);
+mailCommand.Subcommands.Add(flagCommand);
 
 // mail mark-read
-var markReadMsgIdArg = new Argument<string?>("messageId", () => null!, "Message ID to mark");
+var markReadMsgIdArg = new Argument<string?>("messageId") { Description = "Message ID to mark", DefaultValueFactory = _ => null! };
 var markReadCommand = new Command("mark-read", "Mark a message as read or unread");
-var markUnreadOption = new Option<bool>("--unread", "Mark as unread instead");
-markReadCommand.AddArgument(markReadMsgIdArg);
-markReadCommand.AddOption(markUnreadOption);
+var markUnreadOption = new Option<bool>("--unread") { Description = "Mark as unread instead" };
+markReadCommand.Arguments.Add(markReadMsgIdArg);
+markReadCommand.Options.Add(markUnreadOption);
 
-markReadCommand.SetHandler(async (context) =>
+markReadCommand.SetAction(async (parseResult) =>
 {
-    var acct = context.ParseResult.GetValueForOption(accountOption);
-    var asEmail = context.ParseResult.GetValueForOption(asOption);
-    var fmt = context.ParseResult.GetValueForOption(formatOption);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
-    var outFile = context.ParseResult.GetValueForOption(outputOption);
-    var msgId = LastResults.ResolveId(context.ParseResult.GetValueForArgument(markReadMsgIdArg));
-    var markUnread = context.ParseResult.GetValueForOption(markUnreadOption);
+    var acct = parseResult.GetValue(accountOption);
+    var asEmail = parseResult.GetValue(asOption);
+    var fmt = parseResult.GetValue(formatOption);
+    var isJson = parseResult.GetValue(jsonOption);
+    var outFile = parseResult.GetValue(outputOption);
+    var msgId = LastResults.ResolveId(parseResult.GetValue(markReadMsgIdArg));
+    var markUnread = parseResult.GetValue(markUnreadOption);
 
     if (string.IsNullOrEmpty(msgId))
     {
         Console.Error.WriteLine("Error: messageId is required");
-        context.ExitCode = 1;
+        Environment.ExitCode = 1;
         return;
     }
 
@@ -894,30 +901,30 @@ markReadCommand.SetHandler(async (context) =>
         await MailService.MarkReadAsync(client, msgId, isRead);
         await RenderOutput(ToJsonElement(new SuccessResponse(true, MessageId: msgId, IsRead: isRead), OutlookCliJsonContext.Default.SuccessResponse), "generic", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
 });
-mailCommand.AddCommand(markReadCommand);
+mailCommand.Subcommands.Add(markReadCommand);
 
 // mail send
-var sendMsgIdArg = new Argument<string?>("messageId", () => null!, "Draft message ID to send");
+var sendMsgIdArg = new Argument<string?>("messageId") { Description = "Draft message ID to send", DefaultValueFactory = _ => null! };
 var sendCommand = new Command("send", "Send an existing draft");
-var sendYesOption = new Option<bool>("--yes", "Skip confirmation");
-sendCommand.AddArgument(sendMsgIdArg);
-sendCommand.AddOption(sendYesOption);
+var sendYesOption = new Option<bool>("--yes") { Description = "Skip confirmation" };
+sendCommand.Arguments.Add(sendMsgIdArg);
+sendCommand.Options.Add(sendYesOption);
 
-sendCommand.SetHandler(async (context) =>
+sendCommand.SetAction(async (parseResult) =>
 {
-    var acct = context.ParseResult.GetValueForOption(accountOption);
-    var asEmail = context.ParseResult.GetValueForOption(asOption);
-    var fmt = context.ParseResult.GetValueForOption(formatOption);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
-    var outFile = context.ParseResult.GetValueForOption(outputOption);
-    var msgId = LastResults.ResolveId(context.ParseResult.GetValueForArgument(sendMsgIdArg));
+    var acct = parseResult.GetValue(accountOption);
+    var asEmail = parseResult.GetValue(asOption);
+    var fmt = parseResult.GetValue(formatOption);
+    var isJson = parseResult.GetValue(jsonOption);
+    var outFile = parseResult.GetValue(outputOption);
+    var msgId = LastResults.ResolveId(parseResult.GetValue(sendMsgIdArg));
 
     if (string.IsNullOrEmpty(msgId))
     {
         Console.Error.WriteLine("Error: messageId is required");
-        context.ExitCode = 1;
+        Environment.ExitCode = 1;
         return;
     }
 
@@ -927,10 +934,10 @@ sendCommand.SetHandler(async (context) =>
         await MailService.SendDraftAsync(client, msgId);
         await RenderOutput(NodeToElement(new JsonObject { ["success"] = true, ["messageId"] = msgId, ["sent"] = true }), "generic", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
 });
-mailCommand.AddCommand(sendCommand);
-rootCommand.AddCommand(mailCommand);
+mailCommand.Subcommands.Add(sendCommand);
+rootCommand.Subcommands.Add(mailCommand);
 
 // ════════════════════════════════════════════════════════
 //  CALENDAR COMMANDS
@@ -939,20 +946,20 @@ rootCommand.AddCommand(mailCommand);
 var calendarCommand = new Command("calendar", "Calendar operations");
 
 // Shared calendar options
-var timezoneOption = new Option<string?>("--timezone", "Timezone (e.g. America/Los_Angeles)");
+var timezoneOption = new Option<string?>("--timezone") { Description = "Timezone (e.g. America/Los_Angeles)" };
 
 // calendar today
 var todayCommand = new Command("today", "Show today's events");
-todayCommand.AddOption(timezoneOption);
+todayCommand.Options.Add(timezoneOption);
 
-todayCommand.SetHandler(async (context) =>
+todayCommand.SetAction(async (parseResult) =>
 {
-    var acct = context.ParseResult.GetValueForOption(accountOption);
-    var asEmail = context.ParseResult.GetValueForOption(asOption);
-    var fmt = context.ParseResult.GetValueForOption(formatOption);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
-    var outFile = context.ParseResult.GetValueForOption(outputOption);
-    var tz = context.ParseResult.GetValueForOption(timezoneOption);
+    var acct = parseResult.GetValue(accountOption);
+    var asEmail = parseResult.GetValue(asOption);
+    var fmt = parseResult.GetValue(formatOption);
+    var isJson = parseResult.GetValue(jsonOption);
+    var outFile = parseResult.GetValue(outputOption);
+    var tz = parseResult.GetValue(timezoneOption);
 
     try
     {
@@ -960,23 +967,23 @@ todayCommand.SetHandler(async (context) =>
         var events = await CalendarService.GetTodayEventsAsync(client, tz);
         await RenderOutput(events, "eventList", fmt, isJson, outFile, "Today");
     }
-    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
 });
-calendarCommand.AddCommand(todayCommand);
+calendarCommand.Subcommands.Add(todayCommand);
 
 // calendar week
 var weekCommand = new Command("week", "Show this week's events");
-var weekTzOption = new Option<string?>("--timezone", "Timezone");
-weekCommand.AddOption(weekTzOption);
+var weekTzOption = new Option<string?>("--timezone") { Description = "Timezone" };
+weekCommand.Options.Add(weekTzOption);
 
-weekCommand.SetHandler(async (context) =>
+weekCommand.SetAction(async (parseResult) =>
 {
-    var acct = context.ParseResult.GetValueForOption(accountOption);
-    var asEmail = context.ParseResult.GetValueForOption(asOption);
-    var fmt = context.ParseResult.GetValueForOption(formatOption);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
-    var outFile = context.ParseResult.GetValueForOption(outputOption);
-    var tz = context.ParseResult.GetValueForOption(weekTzOption);
+    var acct = parseResult.GetValue(accountOption);
+    var asEmail = parseResult.GetValue(asOption);
+    var fmt = parseResult.GetValue(formatOption);
+    var isJson = parseResult.GetValue(jsonOption);
+    var outFile = parseResult.GetValue(outputOption);
+    var tz = parseResult.GetValue(weekTzOption);
 
     try
     {
@@ -984,34 +991,34 @@ weekCommand.SetHandler(async (context) =>
         var events = await CalendarService.GetWeekEventsAsync(client, tz);
         await RenderOutput(events, "eventList", fmt, isJson, outFile, "This Week");
     }
-    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
 });
-calendarCommand.AddCommand(weekCommand);
+calendarCommand.Subcommands.Add(weekCommand);
 
 // calendar range
 var rangeCommand = new Command("range", "Show events in a date range");
-var rangeStartOption = new Option<string?>("--start", "Start date (ISO 8601)");
-var rangeEndOption = new Option<string?>("--end", "End date (ISO 8601)");
-var rangeTzOption = new Option<string?>("--timezone", "Timezone");
-rangeCommand.AddOption(rangeStartOption);
-rangeCommand.AddOption(rangeEndOption);
-rangeCommand.AddOption(rangeTzOption);
+var rangeStartOption = new Option<string?>("--start") { Description = "Start date (ISO 8601)" };
+var rangeEndOption = new Option<string?>("--end") { Description = "End date (ISO 8601)" };
+var rangeTzOption = new Option<string?>("--timezone") { Description = "Timezone" };
+rangeCommand.Options.Add(rangeStartOption);
+rangeCommand.Options.Add(rangeEndOption);
+rangeCommand.Options.Add(rangeTzOption);
 
-rangeCommand.SetHandler(async (context) =>
+rangeCommand.SetAction(async (parseResult) =>
 {
-    var acct = context.ParseResult.GetValueForOption(accountOption);
-    var asEmail = context.ParseResult.GetValueForOption(asOption);
-    var fmt = context.ParseResult.GetValueForOption(formatOption);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
-    var outFile = context.ParseResult.GetValueForOption(outputOption);
-    var start = context.ParseResult.GetValueForOption(rangeStartOption);
-    var end = context.ParseResult.GetValueForOption(rangeEndOption);
-    var tz = context.ParseResult.GetValueForOption(rangeTzOption);
+    var acct = parseResult.GetValue(accountOption);
+    var asEmail = parseResult.GetValue(asOption);
+    var fmt = parseResult.GetValue(formatOption);
+    var isJson = parseResult.GetValue(jsonOption);
+    var outFile = parseResult.GetValue(outputOption);
+    var start = parseResult.GetValue(rangeStartOption);
+    var end = parseResult.GetValue(rangeEndOption);
+    var tz = parseResult.GetValue(rangeTzOption);
 
     if (string.IsNullOrEmpty(start) || string.IsNullOrEmpty(end))
     {
         Console.Error.WriteLine("Error: --start and --end are required");
-        context.ExitCode = 1;
+        Environment.ExitCode = 1;
         return;
     }
 
@@ -1021,28 +1028,28 @@ rangeCommand.SetHandler(async (context) =>
         var events = await CalendarService.GetEventsInRangeAsync(client, start, end, tz);
         await RenderOutput(events, "eventList", fmt, isJson, outFile, $"{start} to {end}");
     }
-    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
 });
-calendarCommand.AddCommand(rangeCommand);
+calendarCommand.Subcommands.Add(rangeCommand);
 
 // calendar view
-var viewEventIdArg = new Argument<string?>("eventId", () => null!, "Event ID to view");
+var viewEventIdArg = new Argument<string?>("eventId") { Description = "Event ID to view", DefaultValueFactory = _ => null! };
 var viewCalCommand = new Command("view", "View event details");
-viewCalCommand.AddArgument(viewEventIdArg);
+viewCalCommand.Arguments.Add(viewEventIdArg);
 
-viewCalCommand.SetHandler(async (context) =>
+viewCalCommand.SetAction(async (parseResult) =>
 {
-    var acct = context.ParseResult.GetValueForOption(accountOption);
-    var asEmail = context.ParseResult.GetValueForOption(asOption);
-    var fmt = context.ParseResult.GetValueForOption(formatOption);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
-    var outFile = context.ParseResult.GetValueForOption(outputOption);
-    var eventId = context.ParseResult.GetValueForArgument(viewEventIdArg);
+    var acct = parseResult.GetValue(accountOption);
+    var asEmail = parseResult.GetValue(asOption);
+    var fmt = parseResult.GetValue(formatOption);
+    var isJson = parseResult.GetValue(jsonOption);
+    var outFile = parseResult.GetValue(outputOption);
+    var eventId = parseResult.GetValue(viewEventIdArg);
 
     if (string.IsNullOrEmpty(eventId))
     {
         Console.Error.WriteLine("Error: eventId is required");
-        context.ExitCode = 1;
+        Environment.ExitCode = 1;
         return;
     }
 
@@ -1052,19 +1059,19 @@ viewCalCommand.SetHandler(async (context) =>
         var evt = await CalendarService.GetEventAsync(client, eventId);
         await RenderOutput(evt, "eventDetail", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
 });
-calendarCommand.AddCommand(viewCalCommand);
+calendarCommand.Subcommands.Add(viewCalCommand);
 
 // calendar list-calendars
 var listCalendarsCommand = new Command("list-calendars", "List all calendars");
-listCalendarsCommand.SetHandler(async (context) =>
+listCalendarsCommand.SetAction(async (parseResult) =>
 {
-    var acct = context.ParseResult.GetValueForOption(accountOption);
-    var asEmail = context.ParseResult.GetValueForOption(asOption);
-    var fmt = context.ParseResult.GetValueForOption(formatOption);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
-    var outFile = context.ParseResult.GetValueForOption(outputOption);
+    var acct = parseResult.GetValue(accountOption);
+    var asEmail = parseResult.GetValue(asOption);
+    var fmt = parseResult.GetValue(formatOption);
+    var isJson = parseResult.GetValue(jsonOption);
+    var outFile = parseResult.GetValue(outputOption);
 
     try
     {
@@ -1072,60 +1079,60 @@ listCalendarsCommand.SetHandler(async (context) =>
         var calendars = await CalendarService.ListCalendarsAsync(client);
         await RenderOutput(calendars, "calendarList", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
 });
-calendarCommand.AddCommand(listCalendarsCommand);
+calendarCommand.Subcommands.Add(listCalendarsCommand);
 
 // calendar create
 var createEventCommand = new Command("create", "Create a calendar event");
-var createSubjectOption = new Option<string?>("--subject", "Event subject");
-var createStartOption = new Option<string?>("--start", "Start date/time (ISO 8601)");
-var createEndOption = new Option<string?>("--end", "End date/time (ISO 8601)");
-var createTzOption = new Option<string?>("--timezone", "Timezone");
-var createBodyOption = new Option<string?>("--body", "Event body/description");
-var createBodyFileOption = new Option<string?>("--body-file", "Read body from file (text or HTML)");
-var createBodyTypeOption = new Option<string>("--body-content-type", () => "Text", "Body content type: Text or HTML");
-var createLocationOption = new Option<string?>("--location", "Event location");
-var createAttendeesOption = new Option<string?>("--attendees", "Attendee emails (comma-separated)");
-var createYesOption = new Option<bool>("--yes", "Skip confirmation");
-createEventCommand.AddOption(createSubjectOption);
-createEventCommand.AddOption(createStartOption);
-createEventCommand.AddOption(createEndOption);
-createEventCommand.AddOption(createTzOption);
-createEventCommand.AddOption(createBodyOption);
-createEventCommand.AddOption(createBodyFileOption);
-createEventCommand.AddOption(createBodyTypeOption);
-createEventCommand.AddOption(createLocationOption);
-createEventCommand.AddOption(createAttendeesOption);
-createEventCommand.AddOption(createYesOption);
+var createSubjectOption = new Option<string?>("--subject") { Description = "Event subject" };
+var createStartOption = new Option<string?>("--start") { Description = "Start date/time (ISO 8601)" };
+var createEndOption = new Option<string?>("--end") { Description = "End date/time (ISO 8601)" };
+var createTzOption = new Option<string?>("--timezone") { Description = "Timezone" };
+var createBodyOption = new Option<string?>("--body") { Description = "Event body/description" };
+var createBodyFileOption = new Option<string?>("--body-file") { Description = "Read body from file (text or HTML)" };
+var createBodyTypeOption = new Option<string>("--body-content-type") { Description = "Body content type: Text or HTML", DefaultValueFactory = _ => "Text" };
+var createLocationOption = new Option<string?>("--location") { Description = "Event location" };
+var createAttendeesOption = new Option<string?>("--attendees") { Description = "Attendee emails (comma-separated)" };
+var createYesOption = new Option<bool>("--yes") { Description = "Skip confirmation" };
+createEventCommand.Options.Add(createSubjectOption);
+createEventCommand.Options.Add(createStartOption);
+createEventCommand.Options.Add(createEndOption);
+createEventCommand.Options.Add(createTzOption);
+createEventCommand.Options.Add(createBodyOption);
+createEventCommand.Options.Add(createBodyFileOption);
+createEventCommand.Options.Add(createBodyTypeOption);
+createEventCommand.Options.Add(createLocationOption);
+createEventCommand.Options.Add(createAttendeesOption);
+createEventCommand.Options.Add(createYesOption);
 
-createEventCommand.SetHandler(async (context) =>
+createEventCommand.SetAction(async (parseResult) =>
 {
-    var acct = context.ParseResult.GetValueForOption(accountOption);
-    var asEmail = context.ParseResult.GetValueForOption(asOption);
-    var fmt = context.ParseResult.GetValueForOption(formatOption);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
-    var outFile = context.ParseResult.GetValueForOption(outputOption);
-    var subject = context.ParseResult.GetValueForOption(createSubjectOption);
-    var start = context.ParseResult.GetValueForOption(createStartOption);
-    var end = context.ParseResult.GetValueForOption(createEndOption);
-    var tz = context.ParseResult.GetValueForOption(createTzOption) ?? TimeZoneInfo.Local.Id;
-    var body = context.ParseResult.GetValueForOption(createBodyOption);
-    var bodyFile = context.ParseResult.GetValueForOption(createBodyFileOption);
-    var bodyContentType = context.ParseResult.GetValueForOption(createBodyTypeOption);
-    var location = context.ParseResult.GetValueForOption(createLocationOption);
-    var attendees = context.ParseResult.GetValueForOption(createAttendeesOption);
+    var acct = parseResult.GetValue(accountOption);
+    var asEmail = parseResult.GetValue(asOption);
+    var fmt = parseResult.GetValue(formatOption);
+    var isJson = parseResult.GetValue(jsonOption);
+    var outFile = parseResult.GetValue(outputOption);
+    var subject = parseResult.GetValue(createSubjectOption);
+    var start = parseResult.GetValue(createStartOption);
+    var end = parseResult.GetValue(createEndOption);
+    var tz = parseResult.GetValue(createTzOption) ?? TimeZoneInfo.Local.Id;
+    var body = parseResult.GetValue(createBodyOption);
+    var bodyFile = parseResult.GetValue(createBodyFileOption);
+    var bodyContentType = parseResult.GetValue(createBodyTypeOption);
+    var location = parseResult.GetValue(createLocationOption);
+    var attendees = parseResult.GetValue(createAttendeesOption);
 
     if (string.IsNullOrEmpty(subject))
     {
         Console.Error.WriteLine("Error: --subject is required");
-        context.ExitCode = 1;
+        Environment.ExitCode = 1;
         return;
     }
     if (string.IsNullOrEmpty(start) || string.IsNullOrEmpty(end))
     {
         Console.Error.WriteLine("Error: --start and --end are required");
-        context.ExitCode = 1;
+        Environment.ExitCode = 1;
         return;
     }
 
@@ -1174,10 +1181,10 @@ createEventCommand.SetHandler(async (context) =>
         var result = await CalendarService.CreateEventAsync(client, eventData.ToJsonString());
         await RenderOutput(result, "generic", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
 });
-calendarCommand.AddCommand(createEventCommand);
-rootCommand.AddCommand(calendarCommand);
+calendarCommand.Subcommands.Add(createEventCommand);
+rootCommand.Subcommands.Add(calendarCommand);
 
 // ════════════════════════════════════════════════════════
 //  CONTACTS COMMANDS
@@ -1186,26 +1193,26 @@ rootCommand.AddCommand(calendarCommand);
 var contactsCommand = new Command("contacts", "Contacts and aliases");
 
 // contacts search
-var contactSearchQueryArg = new Argument<string?>("query", () => null!, "Search query");
+var contactSearchQueryArg = new Argument<string?>("query") { Description = "Search query", DefaultValueFactory = _ => null! };
 var contactSearchCommand = new Command("search", "Search contacts and global address list");
-var contactTopOption = new Option<int?>("--top", "Number of results");
-contactSearchCommand.AddArgument(contactSearchQueryArg);
-contactSearchCommand.AddOption(contactTopOption);
+var contactTopOption = new Option<int?>("--top") { Description = "Number of results" };
+contactSearchCommand.Arguments.Add(contactSearchQueryArg);
+contactSearchCommand.Options.Add(contactTopOption);
 
-contactSearchCommand.SetHandler(async (context) =>
+contactSearchCommand.SetAction(async (parseResult) =>
 {
-    var acct = context.ParseResult.GetValueForOption(accountOption);
-    var asEmail = context.ParseResult.GetValueForOption(asOption);
-    var fmt = context.ParseResult.GetValueForOption(formatOption);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
-    var outFile = context.ParseResult.GetValueForOption(outputOption);
-    var query = context.ParseResult.GetValueForArgument(contactSearchQueryArg);
-    var top = context.ParseResult.GetValueForOption(contactTopOption) ?? 25;
+    var acct = parseResult.GetValue(accountOption);
+    var asEmail = parseResult.GetValue(asOption);
+    var fmt = parseResult.GetValue(formatOption);
+    var isJson = parseResult.GetValue(jsonOption);
+    var outFile = parseResult.GetValue(outputOption);
+    var query = parseResult.GetValue(contactSearchQueryArg);
+    var top = parseResult.GetValue(contactTopOption) ?? 25;
 
     if (string.IsNullOrEmpty(query))
     {
         Console.Error.WriteLine("Error: query is required");
-        context.ExitCode = 1;
+        Environment.ExitCode = 1;
         return;
     }
 
@@ -1219,27 +1226,27 @@ contactSearchCommand.SetHandler(async (context) =>
         var arrayElement = JsonDocument.Parse(jsonArray).RootElement;
         await RenderOutput(arrayElement, "contactList", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
 });
-contactsCommand.AddCommand(contactSearchCommand);
+contactsCommand.Subcommands.Add(contactSearchCommand);
 
 // contacts alias
 var aliasCommand = new Command("alias", "Manage contact aliases (local shortcuts for email addresses)");
 
 // alias set
-var aliasNameArg = new Argument<string>("name", "Alias name (e.g., \"fred\")");
-var aliasEmailArg = new Argument<string>("email", "Email address");
+var aliasNameArg = new Argument<string>("name") { Description = "Alias name (e.g., \"fred\")" };
+var aliasEmailArg = new Argument<string>("email") { Description = "Email address" };
 var aliasSetCommand = new Command("set", "Create or update an alias (e.g. \"fred\" → \"freddie@outlook.com\")");
-aliasSetCommand.AddArgument(aliasNameArg);
-aliasSetCommand.AddArgument(aliasEmailArg);
+aliasSetCommand.Arguments.Add(aliasNameArg);
+aliasSetCommand.Arguments.Add(aliasEmailArg);
 
-aliasSetCommand.SetHandler(async (context) =>
+aliasSetCommand.SetAction(async (parseResult) =>
 {
-    var fmt = context.ParseResult.GetValueForOption(formatOption);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
-    var outFile = context.ParseResult.GetValueForOption(outputOption);
-    var name = context.ParseResult.GetValueForArgument(aliasNameArg);
-    var email = context.ParseResult.GetValueForArgument(aliasEmailArg);
+    var fmt = parseResult.GetValue(formatOption);
+    var isJson = parseResult.GetValue(jsonOption);
+    var outFile = parseResult.GetValue(outputOption);
+    var name = parseResult.GetValue(aliasNameArg);
+    var email = parseResult.GetValue(aliasEmailArg);
 
     try
     {
@@ -1251,22 +1258,22 @@ aliasSetCommand.SetHandler(async (context) =>
     catch (Exception ex)
     {
         Console.Error.WriteLine($"Error: {ex.Message}");
-        context.ExitCode = 1;
+        Environment.ExitCode = 1;
     }
 });
-aliasCommand.AddCommand(aliasSetCommand);
+aliasCommand.Subcommands.Add(aliasSetCommand);
 
 // alias remove
-var aliasRemoveNameArg = new Argument<string>("name", "Alias name to remove");
+var aliasRemoveNameArg = new Argument<string>("name") { Description = "Alias name to remove" };
 var aliasRemoveCommand = new Command("remove", "Remove an alias");
-aliasRemoveCommand.AddArgument(aliasRemoveNameArg);
+aliasRemoveCommand.Arguments.Add(aliasRemoveNameArg);
 
-aliasRemoveCommand.SetHandler(async (context) =>
+aliasRemoveCommand.SetAction(async (parseResult) =>
 {
-    var fmt = context.ParseResult.GetValueForOption(formatOption);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
-    var outFile = context.ParseResult.GetValueForOption(outputOption);
-    var name = context.ParseResult.GetValueForArgument(aliasRemoveNameArg);
+    var fmt = parseResult.GetValue(formatOption);
+    var isJson = parseResult.GetValue(jsonOption);
+    var outFile = parseResult.GetValue(outputOption);
+    var name = parseResult.GetValue(aliasRemoveNameArg);
 
     try
     {
@@ -1278,18 +1285,18 @@ aliasRemoveCommand.SetHandler(async (context) =>
     catch (Exception ex)
     {
         Console.Error.WriteLine($"Error: {ex.Message}");
-        context.ExitCode = 1;
+        Environment.ExitCode = 1;
     }
 });
-aliasCommand.AddCommand(aliasRemoveCommand);
+aliasCommand.Subcommands.Add(aliasRemoveCommand);
 
 // alias list
 var aliasListCommand = new Command("list", "List all aliases");
-aliasListCommand.SetHandler(async (context) =>
+aliasListCommand.SetAction(async (parseResult) =>
 {
-    var fmt = context.ParseResult.GetValueForOption(formatOption);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
-    var outFile = context.ParseResult.GetValueForOption(outputOption);
+    var fmt = parseResult.GetValue(formatOption);
+    var isJson = parseResult.GetValue(jsonOption);
+    var outFile = parseResult.GetValue(outputOption);
 
     var aliases = AliasManager.ListAliases();
     var aliasArray = new JsonArray();
@@ -1312,10 +1319,260 @@ aliasListCommand.SetHandler(async (context) =>
         }
     }
 });
-aliasCommand.AddCommand(aliasListCommand);
+aliasCommand.Subcommands.Add(aliasListCommand);
 
-contactsCommand.AddCommand(aliasCommand);
-rootCommand.AddCommand(contactsCommand);
+contactsCommand.Subcommands.Add(aliasCommand);
+rootCommand.Subcommands.Add(contactsCommand);
+
+// ═══════════════════════════════════════════════════════════════════════════
+// LOG COMMAND — query and summarize the operations log
+// ═══════════════════════════════════════════════════════════════════════════
+
+var logCommand = new Command("log") { Description = "Search and summarize the operations log" };
+
+// log search
+var logSearchCommand = new Command("search") { Description = "Search the operations log" };
+var logAccountOption = new Option<string?>("--account") { Description = "Filter by account alias" };
+var logOperationOption = new Option<string?>("--operation") { Description = "Filter by command/operation name" };
+var logSinceOption = new Option<string?>("--since") { Description = "Only operations after this date (ISO 8601)" };
+var logStatusOption = new Option<string?>("--status") { Description = "Filter by status (started, completed, failed)" };
+var logCorrelationOption = new Option<string?>("--correlation-id") { Description = "Find all operations with this correlation ID" };
+var logLimitOption = new Option<int>("--limit") { Description = "Max results (default: 50)", DefaultValueFactory = _ => 50 };
+
+logSearchCommand.Options.Add(logAccountOption);
+logSearchCommand.Options.Add(logOperationOption);
+logSearchCommand.Options.Add(logSinceOption);
+logSearchCommand.Options.Add(logStatusOption);
+logSearchCommand.Options.Add(logCorrelationOption);
+logSearchCommand.Options.Add(logLimitOption);
+
+logSearchCommand.SetAction((parseResult) =>
+{
+    var isJson = parseResult.GetValue(jsonOption) || parseResult.GetValue(formatOption) == "json";
+    var acct = parseResult.GetValue(logAccountOption);
+    var op = parseResult.GetValue(logOperationOption);
+    var since = parseResult.GetValue(logSinceOption);
+    var status = parseResult.GetValue(logStatusOption);
+    var corrId = parseResult.GetValue(logCorrelationOption);
+    var limit = parseResult.GetValue(logLimitOption);
+
+    try
+    {
+        var db = OperationsDb.Instance;
+        List<OperationRecord> results;
+
+        if (!string.IsNullOrEmpty(corrId))
+            results = db.ListByCorrelationId(corrId);
+        else
+            results = db.ListOperations(acct, op, status, since, limit);
+
+        if (isJson)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(results, OutlookCliJsonContext.Default.ListOperationRecord));
+        }
+        else
+        {
+            Console.WriteLine(FormatOperationsTable(results));
+        }
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine($"Error reading operations log: {ex.Message}");
+        Console.Error.WriteLine("The database may not exist yet. Run any command first to initialize it.");
+        Environment.ExitCode = 1;
+    }
+});
+
+logCommand.Subcommands.Add(logSearchCommand);
+
+// log summary
+var logSummaryCommand = new Command("summary") { Description = "Show operations summary and statistics" };
+var logDaysOption = new Option<int>("--days") { Description = "Number of days to summarize (default: 7)", DefaultValueFactory = _ => 7 };
+logSummaryCommand.Options.Add(logDaysOption);
+
+logSummaryCommand.SetAction((parseResult) =>
+{
+    var isJson = parseResult.GetValue(jsonOption) || parseResult.GetValue(formatOption) == "json";
+    var days = parseResult.GetValue(logDaysOption);
+
+    try
+    {
+        var db = OperationsDb.Instance;
+        var summary = db.GetSummary(days);
+
+        if (isJson)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(summary, OutlookCliJsonContext.Default.OperationsSummary));
+        }
+        else
+        {
+            Console.WriteLine(FormatSummaryText(summary));
+        }
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine($"Error reading operations log: {ex.Message}");
+        Console.Error.WriteLine("The database may not exist yet. Run any command first to initialize it.");
+        Environment.ExitCode = 1;
+    }
+});
+
+logCommand.Subcommands.Add(logSummaryCommand);
+rootCommand.Subcommands.Add(logCommand);
+
+// ── Log text formatters ──
+
+static string FormatOperationsTable(List<OperationRecord> ops)
+{
+    if (ops.Count == 0) return "No operations found.";
+
+    var lines = new List<string> { "" };
+    lines.Add($"{Pad("Started", 20)} {Pad("Account", 22)} {Pad("Command", 18)} {Pad("Status", 10)} {Pad("Duration", 10)} {Pad("Correlation", 12)}");
+    lines.Add(new string('─', 96));
+
+    foreach (var op in ops)
+    {
+        var dur = op.DurationMs != null ? $"{op.DurationMs}ms" : "-";
+        lines.Add($"{Pad(op.StartedAt ?? "", 20)} {Pad(Truncate(op.Account, 20), 22)} {Pad(Truncate(op.Command, 16), 18)} {Pad(op.Status, 10)} {Pad(dur, 10)} {Pad(Truncate(op.CorrelationId ?? "", 10), 12)}");
+    }
+
+    lines.Add("");
+    lines.Add($"{ops.Count} operation(s)");
+    return string.Join(Environment.NewLine, lines);
+}
+
+static string FormatSummaryText(OperationsSummary s)
+{
+    var lines = new List<string> { "" };
+    lines.Add("  outlook-cli operations summary");
+    lines.Add($"  Period: last {s.Days} day(s) (since {s.Since[..10]})");
+    lines.Add("  ────────────────────────────────────────────");
+    lines.Add("");
+    lines.Add($"  Total operations:    {s.Total}");
+    lines.Add($"  Errors:              {s.Errors} ({s.ErrorRate}%)");
+    lines.Add($"  Avg latency:         {(s.AvgLatencyMs != null ? s.AvgLatencyMs + "ms" : "n/a")}");
+    lines.Add($"  Throttle events:     {s.Throttled}");
+    lines.Add("");
+
+    if (s.PerDay.Count > 0)
+    {
+        lines.Add("  Operations per day:");
+        foreach (var d in s.PerDay)
+        {
+            var bar = new string('█', Math.Min((int)Math.Ceiling(d.Count / 2.0), 40));
+            lines.Add($"    {d.Day}  {Pad(d.Count.ToString(), 5)} {bar}");
+        }
+        lines.Add("");
+    }
+
+    if (s.TopOperations.Count > 0)
+    {
+        lines.Add("  Top commands:");
+        foreach (var op in s.TopOperations)
+            lines.Add($"    {Pad(op.Command, 25)} {op.Count}");
+        lines.Add("");
+    }
+
+    if (s.PerAccount.Count > 0)
+    {
+        lines.Add("  Per-account breakdown:");
+        lines.Add($"    {Pad("Account", 25)} {Pad("Total", 8)} {Pad("Errors", 8)} {Pad("Avg ms", 8)}");
+        lines.Add("    " + new string('─', 51));
+        foreach (var a in s.PerAccount)
+            lines.Add($"    {Pad(Truncate(a.Account, 23), 25)} {Pad(a.Total.ToString(), 8)} {Pad(a.Errors.ToString(), 8)} {Pad(a.AvgLatencyMs?.ToString() ?? "-", 8)}");
+        lines.Add("");
+    }
+
+    return string.Join(Environment.NewLine, lines);
+}
+
+static string Truncate(string str, int max)
+{
+    if (string.IsNullOrEmpty(str)) return "";
+    return str.Length > max ? str[..(max - 1)] + "…" : str;
+}
+
+static string Pad(string str, int width)
+{
+    str ??= "";
+    return str.Length >= width ? str[..width] : str + new string(' ', width - str.Length);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// DOCTOR COMMAND — system health check
+// ═══════════════════════════════════════════════════════════════════════════
+
+var doctorCommand = new Command("doctor") { Description = "Check system health and configuration" };
+doctorCommand.SetAction((parseResult) =>
+{
+    Console.WriteLine("outlook-cli doctor (C# / NativeAOT)");
+    Console.WriteLine("─────────────────────────────────────");
+
+    // Runtime info
+    Console.WriteLine($"  Runtime:           dotnet (NativeAOT)");
+    Console.WriteLine($"  CLR version:       {Environment.Version}");
+    Console.WriteLine($"  OS:                {Environment.OSVersion}");
+
+    // Config directory
+    var configDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".outlook-cli");
+    Console.WriteLine($"  Config dir:        {configDir}");
+    Console.WriteLine($"  Config exists:     {(Directory.Exists(configDir) ? "✓ yes" : "✗ no")}");
+
+    // Database
+    var dbPath = OperationsDb.DefaultDbPath;
+    Console.WriteLine($"  Database:          {(File.Exists(dbPath) ? "✓ exists" : "✗ not found")}");
+
+    // Accounts
+    try
+    {
+        var manager = AccountManager.Instance;
+        var accounts = manager.ListAccounts();
+        Console.WriteLine($"  Accounts:          {accounts.Count} configured");
+        Console.WriteLine($"  Default account:   {manager.GetDefaultAlias() ?? "(none)"}");
+    }
+    catch
+    {
+        Console.WriteLine("  Accounts:          (unable to read)");
+    }
+
+    // Token caches
+    try
+    {
+        var cacheFiles = Directory.Exists(configDir)
+            ? Directory.GetFiles(configDir, "cache-*.enc")
+            : Array.Empty<string>();
+        Console.WriteLine($"  Token caches:      {cacheFiles.Length} encrypted cache file(s)");
+    }
+    catch
+    {
+        Console.WriteLine("  Token caches:      (unable to check)");
+    }
+
+    Console.WriteLine("");
+    Console.WriteLine("For detailed diagnostics, see: docs/DIAGNOSTICS.md");
+});
+rootCommand.Subcommands.Add(doctorCommand);
+
+// ═══════════════════════════════════════════════════════════════════════════
+// UPGRADE COMMAND — version check stub
+// ═══════════════════════════════════════════════════════════════════════════
+
+var upgradeCommand = new Command("upgrade") { Description = "Check for updates to outlook-cli" };
+upgradeCommand.SetAction((parseResult) =>
+{
+    Console.WriteLine("outlook-cli upgrade check");
+    Console.WriteLine("─────────────────────────");
+    Console.WriteLine("");
+    Console.WriteLine("You are using the C# NativeAOT build.");
+    Console.WriteLine("To check for updates, rebuild from source:");
+    Console.WriteLine("");
+    Console.WriteLine("  git pull");
+    Console.WriteLine("  dotnet publish src/dotnet -r win-x64 --self-contained /p:PublishAot=true -o publish/win-x64");
+    Console.WriteLine("");
+    Console.WriteLine("For the Node.js version, run:");
+    Console.WriteLine("  npm update -g outlook-cli");
+});
+rootCommand.Subcommands.Add(upgradeCommand);
 
 // ═══════════════════════════════════════════════════════════════════════════
 // WATCH COMMAND — multi-job delta-query based watching with rules engine
@@ -1323,39 +1580,39 @@ rootCommand.AddCommand(contactsCommand);
 
 var watchCommand = new Command("watch", "Watch for email/calendar changes (poll, fast-poll, or webhook)");
 
-var watchModeOption = new Option<string>("--mode", () => "poll", "Notification mode: poll (default), fast-poll, or webhook");
-var watchConfigOption = new Option<string?>("--config", "Path to watch config JSON file");
-var watchValidateOption = new Option<bool>("--validate", "Validate config file without running");
-var watchIntervalOption = new Option<int>("--interval", () => 60, "Polling interval in seconds (min: 30 for poll, 5 for fast-poll)");
-var watchJsonlOption = new Option<bool>("--jsonl", "Emit events as JSONL to stdout");
-var watchNoMailOption = new Option<bool>("--no-mail", "Skip mail watching (single-account mode)");
-var watchNoCalendarOption = new Option<bool>("--no-calendar", "Skip calendar watching (single-account mode)");
-var watchFolderOption = new Option<string>("--folder", () => "Inbox", "Mail folder to watch (single-account mode)");
+var watchModeOption = new Option<string>("--mode") { Description = "Notification mode: poll (default), fast-poll, or webhook", DefaultValueFactory = _ => "poll" };
+var watchConfigOption = new Option<string?>("--config") { Description = "Path to watch config JSON file" };
+var watchValidateOption = new Option<bool>("--validate") { Description = "Validate config file without running" };
+var watchIntervalOption = new Option<int>("--interval") { Description = "Polling interval in seconds (min: 30 for poll, 5 for fast-poll)", DefaultValueFactory = _ => 60 };
+var watchJsonlOption = new Option<bool>("--jsonl") { Description = "Emit events as JSONL to stdout" };
+var watchNoMailOption = new Option<bool>("--no-mail") { Description = "Skip mail watching (single-account mode)" };
+var watchNoCalendarOption = new Option<bool>("--no-calendar") { Description = "Skip calendar watching (single-account mode)" };
+var watchFolderOption = new Option<string>("--folder") { Description = "Mail folder to watch (single-account mode)", DefaultValueFactory = _ => "Inbox" };
 
-watchCommand.AddOption(watchModeOption);
-watchCommand.AddOption(watchConfigOption);
-watchCommand.AddOption(watchValidateOption);
-watchCommand.AddOption(watchIntervalOption);
-watchCommand.AddOption(watchJsonlOption);
-watchCommand.AddOption(watchNoMailOption);
-watchCommand.AddOption(watchNoCalendarOption);
-watchCommand.AddOption(watchFolderOption);
+watchCommand.Options.Add(watchModeOption);
+watchCommand.Options.Add(watchConfigOption);
+watchCommand.Options.Add(watchValidateOption);
+watchCommand.Options.Add(watchIntervalOption);
+watchCommand.Options.Add(watchJsonlOption);
+watchCommand.Options.Add(watchNoMailOption);
+watchCommand.Options.Add(watchNoCalendarOption);
+watchCommand.Options.Add(watchFolderOption);
 
-watchCommand.SetHandler(async (context) =>
+watchCommand.SetAction(async (parseResult) =>
 {
-    var mode = context.ParseResult.GetValueForOption(watchModeOption) ?? "poll";
-    var configPath = context.ParseResult.GetValueForOption(watchConfigOption);
-    var validate = context.ParseResult.GetValueForOption(watchValidateOption);
-    var interval = context.ParseResult.GetValueForOption(watchIntervalOption);
-    var jsonl = context.ParseResult.GetValueForOption(watchJsonlOption);
-    var noMail = context.ParseResult.GetValueForOption(watchNoMailOption);
-    var noCalendar = context.ParseResult.GetValueForOption(watchNoCalendarOption);
-    var folder = context.ParseResult.GetValueForOption(watchFolderOption) ?? "Inbox";
-    var acct = context.ParseResult.GetValueForOption(accountOption);
-    var asEmail = context.ParseResult.GetValueForOption(asOption);
-    var isJson = context.ParseResult.GetValueForOption(jsonOption);
-    var fmt = context.ParseResult.GetValueForOption(formatOption);
-    var ct = context.GetCancellationToken();
+    var mode = parseResult.GetValue(watchModeOption) ?? "poll";
+    var configPath = parseResult.GetValue(watchConfigOption);
+    var validate = parseResult.GetValue(watchValidateOption);
+    var interval = parseResult.GetValue(watchIntervalOption);
+    var jsonl = parseResult.GetValue(watchJsonlOption);
+    var noMail = parseResult.GetValue(watchNoMailOption);
+    var noCalendar = parseResult.GetValue(watchNoCalendarOption);
+    var folder = parseResult.GetValue(watchFolderOption) ?? "Inbox";
+    var acct = parseResult.GetValue(accountOption);
+    var asEmail = parseResult.GetValue(asOption);
+    var isJson = parseResult.GetValue(jsonOption);
+    var fmt = parseResult.GetValue(formatOption);
+    var ct = CancellationToken.None;
 
     // Determine JSONL mode
     if (isJson || fmt == "json") jsonl = true;
@@ -1364,14 +1621,14 @@ watchCommand.SetHandler(async (context) =>
     if (mode != "poll" && mode != "fast-poll" && mode != "webhook")
     {
         Console.Error.WriteLine($"⚠️  Unknown mode \"{mode}\". Use: poll, fast-poll, or webhook.");
-        context.ExitCode = 1;
+        Environment.ExitCode = 1;
         return;
     }
 
     if (mode == "webhook")
     {
         Console.Error.WriteLine("⚠️  Webhook mode is not yet implemented in the C# runtime. Use Node.js: outlook-cli watch --mode webhook");
-        context.ExitCode = 1;
+        Environment.ExitCode = 1;
         return;
     }
 
@@ -1398,7 +1655,7 @@ watchCommand.SetHandler(async (context) =>
         catch (Exception ex)
         {
             Console.Error.WriteLine($"❌ {ex.Message}");
-            context.ExitCode = 1;
+            Environment.ExitCode = 1;
         }
     }
     else
@@ -1409,7 +1666,7 @@ watchCommand.SetHandler(async (context) =>
         if (interval < minInterval)
         {
             Console.Error.WriteLine($"⚠️  Minimum interval for {mode} mode is {minInterval} seconds.");
-            context.ExitCode = 1;
+            Environment.ExitCode = 1;
             return;
         }
 
@@ -1435,7 +1692,7 @@ watchCommand.SetHandler(async (context) =>
         catch (Exception ex)
         {
             Console.Error.WriteLine(ErrorFormatter.FormatText(ex, false));
-            context.ExitCode = 1;
+            Environment.ExitCode = 1;
             return;
         }
         Console.Error.WriteLine("Initial sync complete. Watching for changes...");
@@ -1522,8 +1779,8 @@ watchCommand.SetHandler(async (context) =>
     }
 });
 
-rootCommand.AddCommand(watchCommand);
-mailCommand.AddCommand(watchCommand);
+rootCommand.Subcommands.Add(watchCommand);
+mailCommand.Subcommands.Add(watchCommand);
 
 // ── Helper: parse comma-separated recipients ──
 static JsonArray ParseRecipients(string value)
@@ -1543,7 +1800,7 @@ static JsonArray ParseRecipients(string value)
 // ── Run the CLI with global error handling ──
 try
 {
-    return await rootCommand.InvokeAsync(args);
+    return await rootCommand.Parse(args).InvokeAsync();
 }
 catch (OutlookCliException ex)
 {

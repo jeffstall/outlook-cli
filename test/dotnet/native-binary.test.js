@@ -241,7 +241,7 @@ describeNative('NativeAOT Binary Tests', () => {
   describe('feature parity with Node.js', () => {
     it('top-level help should list the same command groups', async () => {
       const r = await runNative('--help');
-      for (const cmd of ['auth', 'account', 'mail', 'calendar', 'contacts']) {
+      for (const cmd of ['auth', 'account', 'mail', 'calendar', 'contacts', 'log', 'doctor', 'upgrade', 'watch']) {
         expect(r.stdout).toContain(cmd);
       }
     });
@@ -252,6 +252,31 @@ describeNative('NativeAOT Binary Tests', () => {
         'reply', 'forward', 'move', 'flag', 'mark-read', 'watch']) {
         expect(r.stdout).toContain(sub);
       }
+    });
+
+    it('log help should list search and summary subcommands', async () => {
+      const r = await runNative('log', '--help');
+      expect(r.exitCode).toBe(0);
+      expect(r.stdout).toContain('search');
+      expect(r.stdout).toContain('summary');
+    });
+
+    it('log search should return without error', async () => {
+      const r = await runNative('log', 'search');
+      expect(r.exitCode).toBe(0);
+    });
+
+    it('log summary should return without error', async () => {
+      const r = await runNative('log', 'summary');
+      expect(r.exitCode).toBe(0);
+      expect(r.stdout).toContain('operations summary');
+    });
+
+    it('doctor should show system health info', async () => {
+      const r = await runNative('doctor');
+      expect(r.exitCode).toBe(0);
+      expect(r.stdout).toContain('doctor');
+      expect(r.stdout).toContain('Runtime');
     });
   });
 });
