@@ -21,6 +21,7 @@ using System.Text.Json;
 using OutlookCli;
 using Microsoft.Identity.Client;
 using OutlookCli.Auth;
+using OutlookCli.Errors;
 using OutlookCli.Security;
 
 namespace OutlookCli.Graph;
@@ -96,22 +97,44 @@ public class GraphClient
         if (_cachedToken != null && now < _tokenExpiry - 60_000)
             return _cachedToken;
 
-        var result = await MsalClientFactory.AcquireTokenSilently(_msalClient);
-        if (result == null)
+        try
         {
-            throw new InvalidOperationException(
-                $"No valid token for account \"{_accountAlias}\". " +
-                $"Run `outlook-cli auth login --account {_accountAlias}` to authenticate.");
+            var result = await MsalClientFactory.AcquireTokenSilently(_msalClient);
+            if (result == null)
+                throw AuthException.NoToken(_accountAlias);
+
+            // Defense-in-depth: validate scopes on every token acquisition.
+            TokenValidator.ValidateTokenScopes(result);
+
+            _cachedToken = result.AccessToken;
+            _tokenExpiry = result.ExpiresOn.ToUnixTimeMilliseconds();
+            return _cachedToken;
         }
-
-        // Defense-in-depth: validate scopes on every token acquisition.
-        // This catches the case where someone adds Mail.Send to the App Registration
-        // after initial setup.
-        TokenValidator.ValidateTokenScopes(result);
-
-        _cachedToken = result.AccessToken;
-        _tokenExpiry = result.ExpiresOn.ToUnixTimeMilliseconds();
-        return _cachedToken;
+        catch (OutlookCliException) { throw; } // Already a typed error
+        catch (MsalUiRequiredException)
+        {
+            throw AuthException.TokenExpired(_accountAlias);
+        }
+        catch (MsalServiceException ex) when (ex.ErrorCode == "invalid_grant")
+        {
+            throw AuthException.TokenExpired(_accountAlias);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new AuthException(
+                $"Network error while refreshing token for \"{_accountAlias}\".",
+                "AUTH_NETWORK_ERROR",
+                "Check your internet connection and try again.",
+                ex.Message, ex);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw new AuthException(
+                $"Could not acquire token for \"{_accountAlias}\".",
+                "AUTH_ERROR",
+                $"Run `outlook-cli auth login --account {_accountAlias}` to re-authenticate.",
+                ex.Message, ex);
+        }
     }
 
     /// <summary>Make a GET request to the Graph API.</summary>
@@ -171,7 +194,6 @@ public class GraphClient
             using var request = new HttpRequestMessage(new HttpMethod(method), url);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-            // Allow callers to override (e.g., Prefer header for timezone)
             if (extraHeaders != null)
             {
                 foreach (var (key, value) in extraHeaders)
@@ -183,10 +205,29 @@ public class GraphClient
                 request.Content = new StringContent(bodyJson, Encoding.UTF8, "application/json");
             }
 
-            var response = await _httpClient.SendAsync(request);
+            HttpResponseMessage response;
+            try
+            {
+                response = await _httpClient.SendAsync(request);
+            }
+            catch (HttpRequestException ex)
+            {
+                throw new GraphApiException(
+                    "Cannot reach Microsoft Graph API — check your internet connection.",
+                    0, "GRAPH_NETWORK_ERROR",
+                    "Check your network connection and try again.",
+                    ex.Message);
+            }
+            catch (TaskCanceledException ex) when (!ex.CancellationToken.IsCancellationRequested)
+            {
+                throw new GraphApiException(
+                    "Request to Microsoft Graph API timed out.",
+                    0, "GRAPH_TIMEOUT",
+                    "Check your network connection and try again.",
+                    ex.Message);
+            }
 
             // 401 = token expired between GetTokenAsync() and the request arriving.
-            // Clear the in-memory cache so GetTokenAsync() refreshes on the next attempt.
             if (response.StatusCode == HttpStatusCode.Unauthorized && attempt < maxRetries)
             {
                 _cachedToken = null;
@@ -195,7 +236,6 @@ public class GraphClient
             }
 
             // 429 = Microsoft Graph rate limiting.
-            // The Retry-After header tells us how long to wait (in seconds).
             if (response.StatusCode == HttpStatusCode.TooManyRequests && attempt < maxRetries)
             {
                 var retryAfterStr = response.Headers.RetryAfter?.Delta?.TotalSeconds.ToString()
@@ -225,22 +265,29 @@ public class GraphClient
 
             if (!response.IsSuccessStatusCode)
             {
-                var errorMessage = "Graph API error: " + (int)response.StatusCode + " " + response.ReasonPhrase;
+                var detail = "Graph API error: " + (int)response.StatusCode + " " + response.ReasonPhrase;
+                string? graphRequestId = null;
+
                 if (responseBody.HasValue &&
-                    responseBody.Value.TryGetProperty("error", out var errorObj) &&
-                    errorObj.TryGetProperty("message", out var msgProp))
+                    responseBody.Value.TryGetProperty("error", out var errorObj))
                 {
-                    errorMessage = msgProp.GetString() ?? errorMessage;
+                    if (errorObj.TryGetProperty("message", out var msgProp))
+                        detail = msgProp.GetString() ?? detail;
+                    if (errorObj.TryGetProperty("innerError", out var inner) &&
+                        inner.TryGetProperty("request-id", out var reqId))
+                        graphRequestId = reqId.GetString();
                 }
 
-                var ex = new HttpRequestException(errorMessage, null, response.StatusCode);
-                throw ex;
+                var apiEx = GraphApiException.FromStatusCode(
+                    (int)response.StatusCode, path, detail);
+                throw apiEx;
             }
 
             return responseBody;
         }
 
-        throw new Exception("Max retries exceeded");
+        throw new GraphApiException("Max retries exceeded for Graph API request.",
+            0, "GRAPH_MAX_RETRIES", "Try again later.", $"Path: {path}");
     }
 
     /// <summary>
