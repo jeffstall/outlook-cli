@@ -1,5 +1,9 @@
 # Copilot Instructions — outlook-cli
 
+> **For comprehensive agent documentation**, see the `agents/` directory:
+> `agents/ARCHITECTURE.md`, `agents/BUILDING.md`, `agents/MAKING-CHANGES.md`,
+> `agents/TESTING.md`, `agents/REAL-WORLD-VALIDATION.md`, `agents/COMMON-PITFALLS.md`
+
 ## Build, Test, Lint
 
 ```bash

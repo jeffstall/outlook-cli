@@ -1,37 +1,99 @@
 # Watch Mode — Real-Time Event Monitoring
 
-The `outlook-cli watch` command monitors your mailbox and calendar for changes in real-time using [Microsoft Graph delta queries](https://learn.microsoft.com/en-us/graph/delta-query-overview).
+The `outlook-cli watch` command monitors your mailbox and calendar for changes using [Microsoft Graph](https://learn.microsoft.com/en-us/graph/overview). Three notification modes are available:
+
+| Mode | Latency | Setup | Best For |
+|---|---|---|---|
+| `--mode poll` (default) | 30–60s | None | General monitoring |
+| `--mode fast-poll` | 5–60s adaptive | None | Quick response without external deps |
+| `--mode webhook` | ~1–5s push | Tunnel tool (cloudflared) | Gateway/agent integration |
 
 ## Quick Start
 
 ```bash
-# Watch with default settings (mail + calendar, 60s interval)
+# Default: poll mode (delta queries every 60 seconds)
 outlook-cli watch --account my-account
 
-# Watch mail only, check every 30 seconds
-outlook-cli watch --no-calendar --interval 30
+# Fast-poll: adaptive 5–60 second polling (speeds up on activity)
+outlook-cli watch --mode fast-poll --interval 10
 
-# Watch in JSONL mode for piping to an AI agent
-outlook-cli watch --jsonl | my-agent-process
+# Webhook: near-instant push notifications via Microsoft Graph subscriptions
+outlook-cli watch --mode webhook
 
-# Watch a specific mail folder
-outlook-cli watch --folder "Important" --no-calendar
+# JSONL mode for piping to an AI agent
+outlook-cli watch --mode webhook --jsonl | my-agent-process
+
+# Watch mail only, specific folder
+outlook-cli watch --no-calendar --folder "Important"
 
 # Include heartbeat signals every 5 minutes
 outlook-cli watch --heartbeat --heartbeat-interval 300
 ```
 
-## How It Works
+## Watch Modes
 
-### Delta Queries (Not Webhooks)
+### Poll Mode (Default)
 
-Mobile Outlook uses push notifications (webhooks), but those require a publicly-accessible HTTPS endpoint. A CLI tool can't provide that. Instead, we use **delta queries** — an efficient pull-based approach:
+Uses Microsoft Graph **delta queries** — an efficient pull-based approach:
 
-1. **Initial sync**: The first call fetches all existing items and establishes a baseline. No events are emitted (you don't want hundreds of "new message" alerts for old mail).
-2. **Incremental sync**: Each subsequent call returns **only what changed** since the last check — new, modified, or deleted items.
-3. **Delta tokens**: Microsoft Graph returns a `deltaLink` token that encodes the sync state. We persist it to disk (`~/.outlook-cli/delta-{alias}.json`) so restarts pick up where they left off.
+1. **Initial sync**: Fetches all existing items and establishes a baseline (no events emitted).
+2. **Incremental sync**: Each subsequent call returns **only what changed** since the last check.
+3. **Delta tokens**: Sync state is persisted to `~/.outlook-cli/delta-{alias}.json`, surviving restarts.
 
-This makes even frequent polling (every 30 seconds) very efficient — most calls return zero changes.
+Minimum interval: 30 seconds. Default: 60 seconds.
+
+### Fast-Poll Mode
+
+Same delta query mechanism but with **adaptive polling**:
+
+- Starts at the configured interval (minimum 5 seconds)
+- When changes are detected, drops to 5-second polling
+- When no changes are found, backs off by 1.5× each cycle
+- Caps at the configured `--interval` value
+
+This gives near-instant response during active conversation while conserving API calls during quiet periods.
+
+```bash
+# Adaptive polling: 5–30 second range
+outlook-cli watch --mode fast-poll --interval 30
+
+# Aggressive: 5–10 second range (for gateway use)
+outlook-cli watch --mode fast-poll --interval 10
+```
+
+### Webhook Mode
+
+Uses **Microsoft Graph change notifications** (push-based). Microsoft Graph POSTs to a webhook URL when changes occur, delivering notifications within ~1–5 seconds.
+
+Since the CLI runs on your local machine (not a public server), a **tunnel** exposes the local webhook server to the internet:
+
+```
+Microsoft Graph ──POST──→ Tunnel (cloudflared) ──→ localhost:PORT ──→ outlook-cli
+```
+
+**Supported tunnels:**
+
+| Tunnel | Install | Notes |
+|---|---|---|
+| `cloudflared` (default) | `winget install Cloudflare.cloudflared` | Free, no signup for quick tunnels |
+| `localtunnel` | `npx localtunnel` (auto-installed) | NPM package, zero config |
+| `ngrok` | `winget install Ngrok.Ngrok` | Popular, optional free signup |
+
+```bash
+# Webhook with default tunnel (cloudflared)
+outlook-cli watch --mode webhook
+
+# Webhook with specific tunnel
+outlook-cli watch --mode webhook --tunnel ngrok
+
+# Webhook with custom port
+outlook-cli watch --mode webhook --webhook-port 3000
+```
+
+**Reliability features:**
+- Auto-renews Graph subscriptions before expiry (~3 days for personal accounts)
+- Runs delta query reconciliation every 5 minutes as safety net for missed notifications
+- Graceful shutdown: deletes subscriptions, stops tunnel, closes server
 
 ### Event Types
 
@@ -103,7 +165,10 @@ process.stdin.on('data', (chunk) => {
 
 | Option | Default | Description |
 |---|---|---|
-| `--interval <seconds>` | 60 | Poll interval (minimum: 30) |
+| `--mode <mode>` | poll | Watch mode: `poll`, `fast-poll`, or `webhook` |
+| `--interval <seconds>` | 60 | Poll/fast-poll interval (min: 30 for poll, 5 for fast-poll) |
+| `--tunnel <type>` | cloudflared | Tunnel for webhook mode: `cloudflared`, `ngrok`, `localtunnel` |
+| `--webhook-port <port>` | random | Local port for webhook server |
 | `--no-mail` | watch mail | Disable mail watching |
 | `--no-calendar` | watch calendar | Disable calendar watching |
 | `--folder <name>` | Inbox | Mail folder to watch |
@@ -133,4 +198,15 @@ Delta tokens are stored in `~/.outlook-cli/delta-{alias}.json`:
 Press `Ctrl+C` to stop the watcher. It will:
 1. Complete any in-progress delta query
 2. Save delta tokens to disk
-3. Exit cleanly
+3. Delete Graph webhook subscriptions (webhook mode)
+4. Stop tunnel process (webhook mode)
+5. Exit cleanly
+
+## Gateway Integration
+
+For OpenClaw and NanoClaw integration, use the provided scripts in `skill/openclaw/` and `skill/nanoclaw/`. These scripts automatically:
+- Detect the best watch mode (webhook if tunnel available, fast-poll otherwise)
+- Configure JSONL output for agent consumption
+- Handle binary detection and account selection
+
+See `skill/openclaw/SKILL.md` and `skill/nanoclaw/SKILL.md` for full setup instructions.

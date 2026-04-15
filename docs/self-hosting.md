@@ -680,24 +680,33 @@ The `power-user` account inherits everything from `base` and adds write permissi
 
 ## 9. Set Up Watch Mode
 
-Watch mode monitors your mailbox and calendar for changes in real-time.
+Watch mode monitors your mailbox and calendar for changes in real-time. Three modes are available:
+
+| Mode | Latency | Setup | Use Case |
+|---|---|---|---|
+| `poll` (default) | 30–60s | None | General monitoring, rules engine |
+| `fast-poll` | 5–60s adaptive | None | Agent integration without tunnel |
+| `webhook` | ~1–5s push | Tunnel (cloudflared) | Gateway/agent integration |
 
 ### Simple watch (one account)
 
 ```bash
-# Watch for all changes, check every 60 seconds
+# Default poll mode (delta queries every 60 seconds)
 outlook-cli watch
 
-# Watch every 30 seconds, mail only
-outlook-cli watch --interval 30 --no-calendar
+# Fast-poll: adaptive 5–60 second polling
+outlook-cli watch --mode fast-poll --interval 10 --no-calendar
 
-# Output as JSON Lines (for piping to scripts/agents)
-outlook-cli watch --jsonl
+# Webhook: near-instant push notifications
+outlook-cli watch --mode webhook
+
+# Output as JSON Lines (for piping to agents)
+outlook-cli watch --mode webhook --jsonl | my-agent-process
 ```
 
 ### Multi-job watch (rules engine)
 
-For more complex scenarios — watching multiple accounts, filtering specific emails, taking automated actions — create a JSON config file:
+For complex scenarios — watching multiple accounts, filtering specific emails, taking automated actions — create a JSON config file:
 
 ```json
 {
@@ -743,10 +752,9 @@ For more complex scenarios — watching multiple accounts, filtering specific em
 Run it:
 
 ```bash
-# Run the watch config
 outlook-cli watch --config watch-rules.json
 
-# Validate your config without running
+# Validate without running
 outlook-cli watch --config watch-rules.json --validate
 ```
 
@@ -758,202 +766,156 @@ outlook-cli watch --config watch-rules.json --validate
 | Cron | `*/5 * * * *` | Cron expression (every 5 minutes) |
 | Time of day | `09:00`, `17:30` | Run once daily at this time |
 
+See [WATCH-MODE.md](WATCH-MODE.md) for full options reference.
+
 ---
 
 ## 10. OpenClaw / NanoClaw Integration
 
-outlook-cli works with AI agent frameworks in two modes:
+outlook-cli integrates with AI agent frameworks in two modes:
 
 1. **As a Skill** — The agent invokes outlook-cli commands to read/write email
-2. **As a Channel Factory** — outlook-cli watches for incoming email and delivers messages to the agent, turning email into a conversation channel
+2. **As a Gateway** — outlook-cli watches for incoming email and delivers messages to the agent in real-time
+
+### Automated Setup
+
+The `skill/` directory contains ready-to-use scripts for both platforms. You don't need to clone the entire repo — just copy the `skill/openclaw/` or `skill/nanoclaw/` directory and point `--bin` to your outlook-cli binary.
+
+#### OpenClaw Quick Start
+
+```powershell
+# Windows (PowerShell)
+.\skill\openclaw\setup.ps1 -ClientId "YOUR_CLIENT_ID"
+.\skill\openclaw\gateway.ps1    # starts real-time email gateway
+
+# Linux / macOS (bash)
+./skill/openclaw/setup.sh --client-id YOUR_CLIENT_ID
+./skill/openclaw/gateway.sh     # starts real-time email gateway
+```
+
+#### NanoClaw Quick Start
+
+```bash
+# In your NanoClaw container
+./skill/nanoclaw/setup.sh --client-id YOUR_CLIENT_ID
+
+# Or with environment variables
+OUTLOOK_CLI_CLIENT_ID=your-id OUTLOOK_CLI_PASSPHRASE=your-passphrase \
+  ./skill/nanoclaw/gateway.sh
+```
 
 ### Mode 1: Skill (Agent invokes CLI commands)
 
-This is the simpler mode. Your agent (OpenClaw or NanoClaw) runs outlook-cli commands directly to interact with email and calendar.
+Your agent runs outlook-cli commands directly to interact with email and calendar.
 
-#### OpenClaw setup
+#### OpenClaw
 
-Add the Skill definition to your OpenClaw configuration. The `SKILL.md` file in the `skill/` directory provides the complete reference.
-
-```yaml
-# In your OpenClaw agent configuration
-skills:
-  - name: outlook
-    type: cli
-    binary: outlook-cli          # or path to the native binary
-    description: "Read and manage Microsoft Outlook email and calendar"
-```
-
-Key environment variables to set in the agent's environment:
+Add the Skill definition from `skill/openclaw/SKILL.md` to your OpenClaw configuration. The agent can then run:
 
 ```bash
-OUTLOOK_CLI_CLIENT_ID=your-client-id
-OUTLOOK_CLI_PASSPHRASE=your-secure-passphrase   # Required in containers
-```
-
-The agent can then run commands like:
-
-```bash
-# Read inbox
 outlook-cli mail inbox --json
-
-# Search for relevant emails
 outlook-cli mail search "project alpha" --json
-
-# Draft a reply (agent composes the text)
 outlook-cli mail reply MESSAGE_ID --body "Agent-drafted reply..." --yes --json
-
-# Check calendar
 outlook-cli calendar today --json
 ```
 
 > **Security:** By default, the agent can create drafts but not send them. To enable sending, add `Mail.Send` to the account's allowed permissions and configure a `send_to` whitelist (see [Configure Permissions](#8-configure-permissions)).
 
-#### NanoClaw setup
+#### NanoClaw
 
-In your NanoClaw container configuration:
+Use `skill/nanoclaw/SKILL.md` for your container configuration. Key setup:
 
 ```yaml
-# Container setup
 volumes:
   - ~/.outlook-cli:/root/.outlook-cli    # Persist tokens across restarts
 
 environment:
   OUTLOOK_CLI_CLIENT_ID: "your-client-id"
   OUTLOOK_CLI_PASSPHRASE: "your-secure-passphrase"
-
-# Install outlook-cli in the container
-setupCommand: |
-  git clone https://github.com/jeffstall/outlook-cli.git /opt/outlook-cli
-  cd /opt/outlook-cli && npm install && npm link
 ```
 
-Add to your agent's `CLAUDE.md`:
-
-```markdown
-## Outlook Access
-
-You have access to `outlook-cli` for reading and managing Outlook email and calendar.
-
-Commands (always use --json for structured output, --yes to skip prompts):
-- `outlook-cli mail inbox --json` — List inbox
-- `outlook-cli mail read MESSAGE_ID --json --plain` — Read a message
-- `outlook-cli mail search "query" --json` — Search messages
-- `outlook-cli mail draft --to "addr" --subject "subj" --body "text" --yes --json` — Create draft
-- `outlook-cli mail reply MESSAGE_ID --body "text" --yes --json` — Reply
-- `outlook-cli calendar today --json` — Today's events
-- `outlook-cli contacts search "name" --json` — Find contacts
-```
-
-#### Initial authentication in containers
-
-Since containers typically don't have a browser, use device code flow:
+Since containers don't have a browser, run setup with device code flow:
 
 ```bash
-# Inside the container (or on host with same ~/.outlook-cli mount)
-outlook-cli auth login --device-code --client-id YOUR_CLIENT_ID
+./skill/nanoclaw/setup.sh --client-id YOUR_CLIENT_ID
 ```
 
-This shows a code. Open [https://microsoft.com/devicelogin](https://microsoft.com/devicelogin) on any device, enter the code, and sign in. After this one-time setup, the token refreshes automatically.
+### Mode 2: Gateway (email as a real-time channel)
 
-### Mode 2: Channel Factory (email as a conversation channel)
+The gateway scripts watch for incoming emails and deliver them to the agent as JSONL events. They automatically select the best watch mode:
 
-In this mode, outlook-cli watches for incoming emails and delivers them to the agent as conversation messages. The agent can then read, process, and reply — creating a full email-based conversation channel.
+- **Webhook mode** if `cloudflared` is installed — near-instant (~1–5 second) push notifications
+- **Fast-poll mode** as fallback — adaptive 5–60 second polling
 
-#### How it works
+#### OpenClaw Gateway
 
-```
-Incoming email → outlook-cli watch → Agent receives message → Agent processes
-                                                           → Agent replies via outlook-cli skill commands
-```
+```powershell
+# Windows — starts gateway, outputs JSONL to stdout
+.\skill\openclaw\gateway.ps1
 
-#### Setup with a watch config
+# With a custom binary location
+.\skill\openclaw\gateway.ps1 -OutlookCliBin "C:\tools\outlook-cli.exe"
 
-Create a `channel.json` watch configuration:
-
-```json
-{
-  "jobs": [
-    {
-      "name": "agent-inbox",
-      "account": "agent-account",
-      "schedule": "30s",
-      "rules": [
-        {
-          "conditions": {},
-          "actions": [
-            {
-              "type": "exec",
-              "command": "curl -X POST http://localhost:8080/incoming -H 'Content-Type: application/json' -d '{\"from\": \"{{from}}\", \"subject\": \"{{subject}}\", \"body\": \"{{bodyPreview}}\", \"messageId\": \"{{id}}\"}'"
-            }
-          ]
-        }
-      ]
-    }
-  ]
-}
+# Forward events to an HTTP endpoint
+.\skill\openclaw\gateway.ps1 -GatewayUrl "http://localhost:8080/incoming"
 ```
 
-#### OpenClaw Channel Factory
+```bash
+# Linux/macOS
+./skill/openclaw/gateway.sh
+./skill/openclaw/gateway.sh --gateway-url http://localhost:8080/incoming
+```
 
-Configure OpenClaw to use outlook-cli as a channel connector:
+Configure OpenClaw to consume the gateway:
 
 ```yaml
-# OpenClaw gateway configuration
 channels:
   - name: outlook-email
-    type: webhook
-    endpoint: http://localhost:8080/incoming
-    source: outlook-cli
-
-# Start the watch process alongside the gateway
-services:
-  outlook-watcher:
-    command: outlook-cli watch --config channel.json
-    restart: always
+    type: process
+    command: ./skill/openclaw/gateway.sh
+    format: jsonl
 ```
 
-When someone sends an email to the agent's account:
-1. `outlook-cli watch` detects the new message
-2. It delivers the message to the OpenClaw gateway via webhook
-3. OpenClaw routes it to the appropriate agent
-4. The agent processes the message and can reply using skill commands:
-   ```bash
-   outlook-cli mail reply MESSAGE_ID --body "Here's what I found..." --yes --json
-   ```
-
-#### NanoClaw Channel Factory
-
-For NanoClaw, use stdout-based delivery (NanoClaw reads the process output):
+#### NanoClaw Gateway
 
 ```yaml
 # NanoClaw container config
 channels:
   - name: outlook
     type: process
-    command: outlook-cli watch --jsonl --account agent-account
+    command: /opt/outlook-cli/skill/nanoclaw/gateway.sh
     format: jsonl
 ```
 
-The watch process outputs JSON Lines to stdout. Each line is a change event that NanoClaw interprets as an incoming message.
+The gateway outputs JSONL to stdout. Each line is a change event that NanoClaw interprets as an incoming message.
 
-#### Bidirectional conversation example
+### Bidirectional Conversation Flow
 
 Here's the full flow for an email-based AI assistant:
 
-1. **User sends email** to `ai-assistant@contoso.com` with subject "What's on my calendar today?"
-2. **outlook-cli watch** detects the new message and delivers it to the agent
-3. **Agent receives** the message and decides to check the calendar:
+1. **User sends email** to the agent's account
+2. **Gateway** detects the new message (via webhook push or fast-poll) and delivers it as JSONL
+3. **Agent receives** the message and processes it — e.g., checks the calendar:
    ```bash
-   outlook-cli calendar today --json --account agent-account
+   outlook-cli calendar today --json
    ```
-4. **Agent composes a reply** with the calendar summary:
+4. **Agent replies** using skill commands:
    ```bash
-   outlook-cli mail reply MESSAGE_ID \
-     --body "Here's your calendar for today:\n\n- 9:00 Team Standup\n- 10:00 Design Review\n- 14:00 1:1 with Manager" \
-     --yes --json --account agent-account
+   outlook-cli mail reply MESSAGE_ID --body "Here's your calendar..." --yes --json
    ```
-5. **User receives the reply** in their inbox
+5. **User receives** the reply in their inbox
+
+### Installing Tunnel for Webhook Mode
+
+For near-instant notification delivery, install a tunnel tool:
+
+| Platform | Command |
+|---|---|
+| Windows | `winget install Cloudflare.cloudflared` |
+| macOS | `brew install cloudflare/cloudflare/cloudflared` |
+| Linux | See [Cloudflare docs](https://developers.cloudflare.com/cloudflare-one/connections/connect-apps/install-and-setup/) |
+
+Without a tunnel, the gateway scripts automatically fall back to fast-poll mode (5-second adaptive polling).
 
 ---
 
