@@ -211,6 +211,29 @@ describeNative('NativeAOT Binary Tests', () => {
       expect(r.exitCode).not.toBe(0);
       expect(r.stderr + r.stdout).not.toContain('Unhandled exception');
     });
+
+    it('should never show raw stack traces to the user', async () => {
+      const r = await runNative('mail', 'inbox', '-a', 'nonexistent-account-xyz');
+      const output = r.stdout + r.stderr;
+      expect(output).not.toContain('at OutlookCli.');
+      expect(output).not.toContain('System.InvalidOperationException');
+      expect(output).not.toContain('--- End of stack trace');
+      expect(output).not.toContain('MoveNext()');
+    });
+
+    it('should show formatted error with fix suggestion for auth failures', async () => {
+      // Use the real account to trigger auth error (token expired/missing)
+      const r = await runNative('mail', 'watch');
+      if (r.exitCode !== 0) {
+        const output = r.stdout + r.stderr;
+        // Should show actionable message, not a stack trace
+        expect(output).not.toContain('Unhandled exception');
+        expect(output).not.toContain('at OutlookCli.');
+        // Should contain helpful guidance
+        expect(output).toMatch(/login|authenticate|Fix:|connection/i);
+      }
+      // If it succeeded (user is authenticated), that's fine too
+    });
   });
 
   // ── Feature parity with Node.js ─────────────────────────────────────────

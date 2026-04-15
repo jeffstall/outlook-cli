@@ -28,6 +28,7 @@ using OutlookCli;
 using OutlookCli.Accounts;
 using OutlookCli.Auth;
 using OutlookCli.Contacts;
+using OutlookCli.Errors;
 using OutlookCli.Graph;
 using OutlookCli.Output;
 using OutlookCli.Security;
@@ -494,7 +495,7 @@ inboxCommand.SetHandler(async (context) =>
         if (messages.HasValue) LastResults.SaveResultIds(messages.Value);
         await RenderOutput(messages, "mailList", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine($"Error: {ex.Message}"); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
 });
 mailCommand.AddCommand(inboxCommand);
 
@@ -528,7 +529,7 @@ readCommand.SetHandler(async (context) =>
         var message = await MailService.GetMessageAsync(client, msgId, plain);
         await RenderOutput(message, "mailDetail", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine($"Error: {ex.Message}"); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
 });
 mailCommand.AddCommand(readCommand);
 
@@ -563,7 +564,7 @@ searchCommand.SetHandler(async (context) =>
         if (messages.HasValue) LastResults.SaveResultIds(messages.Value);
         await RenderOutput(messages, "mailList", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine($"Error: {ex.Message}"); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
 });
 mailCommand.AddCommand(searchCommand);
 
@@ -583,7 +584,7 @@ foldersCommand.SetHandler(async (context) =>
         var folders = await MailService.ListFoldersAsync(client);
         await RenderOutput(folders, "folderList", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine($"Error: {ex.Message}"); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
 });
 mailCommand.AddCommand(foldersCommand);
 
@@ -674,7 +675,7 @@ draftCommand.SetHandler(async (context) =>
         var result = await MailService.CreateDraftAsync(client, draft.ToJsonString());
         await RenderOutput(result, "generic", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine($"Error: {ex.Message}"); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
 });
 mailCommand.AddCommand(draftCommand);
 
@@ -728,7 +729,7 @@ replyCommand.SetHandler(async (context) =>
         var result = await MailService.CreateReplyDraftAsync(client, msgId, bodyContent, bodyContentType ?? "Text", replyAll);
         await RenderOutput(result, "generic", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine($"Error: {ex.Message}"); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
 });
 mailCommand.AddCommand(replyCommand);
 
@@ -781,7 +782,7 @@ forwardCommand.SetHandler(async (context) =>
         var result = await MailService.CreateForwardDraftAsync(client, msgId, resolvedTo, comment);
         await RenderOutput(result, "generic", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine($"Error: {ex.Message}"); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
 });
 mailCommand.AddCommand(forwardCommand);
 
@@ -823,7 +824,7 @@ moveCommand.SetHandler(async (context) =>
         var result = await MailService.MoveMessageAsync(client, msgId, folder);
         await RenderOutput(result, "generic", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine($"Error: {ex.Message}"); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
 });
 mailCommand.AddCommand(moveCommand);
 
@@ -858,7 +859,7 @@ flagCommand.SetHandler(async (context) =>
         await MailService.FlagMessageAsync(client, msgId, flagged);
         await RenderOutput(ToJsonElement(new SuccessResponse(true, MessageId: msgId, Flagged: flagged), OutlookCliJsonContext.Default.SuccessResponse), "generic", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine($"Error: {ex.Message}"); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
 });
 mailCommand.AddCommand(flagCommand);
 
@@ -893,7 +894,7 @@ markReadCommand.SetHandler(async (context) =>
         await MailService.MarkReadAsync(client, msgId, isRead);
         await RenderOutput(ToJsonElement(new SuccessResponse(true, MessageId: msgId, IsRead: isRead), OutlookCliJsonContext.Default.SuccessResponse), "generic", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine($"Error: {ex.Message}"); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
 });
 mailCommand.AddCommand(markReadCommand);
 
@@ -926,7 +927,7 @@ sendCommand.SetHandler(async (context) =>
         await MailService.SendDraftAsync(client, msgId);
         await RenderOutput(NodeToElement(new JsonObject { ["success"] = true, ["messageId"] = msgId, ["sent"] = true }), "generic", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine($"Error: {ex.Message}"); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
 });
 mailCommand.AddCommand(sendCommand);
 rootCommand.AddCommand(mailCommand);
@@ -959,7 +960,7 @@ todayCommand.SetHandler(async (context) =>
         var events = await CalendarService.GetTodayEventsAsync(client, tz);
         await RenderOutput(events, "eventList", fmt, isJson, outFile, "Today");
     }
-    catch (Exception ex) { Console.Error.WriteLine($"Error: {ex.Message}"); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
 });
 calendarCommand.AddCommand(todayCommand);
 
@@ -983,7 +984,7 @@ weekCommand.SetHandler(async (context) =>
         var events = await CalendarService.GetWeekEventsAsync(client, tz);
         await RenderOutput(events, "eventList", fmt, isJson, outFile, "This Week");
     }
-    catch (Exception ex) { Console.Error.WriteLine($"Error: {ex.Message}"); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
 });
 calendarCommand.AddCommand(weekCommand);
 
@@ -1020,7 +1021,7 @@ rangeCommand.SetHandler(async (context) =>
         var events = await CalendarService.GetEventsInRangeAsync(client, start, end, tz);
         await RenderOutput(events, "eventList", fmt, isJson, outFile, $"{start} to {end}");
     }
-    catch (Exception ex) { Console.Error.WriteLine($"Error: {ex.Message}"); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
 });
 calendarCommand.AddCommand(rangeCommand);
 
@@ -1051,7 +1052,7 @@ viewCalCommand.SetHandler(async (context) =>
         var evt = await CalendarService.GetEventAsync(client, eventId);
         await RenderOutput(evt, "eventDetail", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine($"Error: {ex.Message}"); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
 });
 calendarCommand.AddCommand(viewCalCommand);
 
@@ -1071,7 +1072,7 @@ listCalendarsCommand.SetHandler(async (context) =>
         var calendars = await CalendarService.ListCalendarsAsync(client);
         await RenderOutput(calendars, "calendarList", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine($"Error: {ex.Message}"); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
 });
 calendarCommand.AddCommand(listCalendarsCommand);
 
@@ -1173,7 +1174,7 @@ createEventCommand.SetHandler(async (context) =>
         var result = await CalendarService.CreateEventAsync(client, eventData.ToJsonString());
         await RenderOutput(result, "generic", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine($"Error: {ex.Message}"); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
 });
 calendarCommand.AddCommand(createEventCommand);
 rootCommand.AddCommand(calendarCommand);
@@ -1218,7 +1219,7 @@ contactSearchCommand.SetHandler(async (context) =>
         var arrayElement = JsonDocument.Parse(jsonArray).RootElement;
         await RenderOutput(arrayElement, "contactList", fmt, isJson, outFile);
     }
-    catch (Exception ex) { Console.Error.WriteLine($"Error: {ex.Message}"); context.ExitCode = 1; }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, context.ParseResult.GetValueForOption(verboseOption))); context.ExitCode = 1; }
 });
 contactsCommand.AddCommand(contactSearchCommand);
 
@@ -1399,8 +1400,18 @@ watchCommand.SetHandler(async (context) =>
         Console.Error.WriteLine($"Watching every {interval}s (Ctrl+C to stop)...");
 
         // Initial sync (suppress output)
-        if (!noMail) await delta.SyncMailAsync(folder, ct);
-        if (!noCalendar) await delta.SyncCalendarAsync(ct);
+        try
+        {
+            if (!noMail) await delta.SyncMailAsync(folder, ct);
+            if (!noCalendar) await delta.SyncCalendarAsync(ct);
+        }
+        catch (OperationCanceledException) { return; }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ErrorFormatter.FormatText(ex, false));
+            context.ExitCode = 1;
+            return;
+        }
         Console.Error.WriteLine("Initial sync complete. Watching for changes...");
 
         while (!ct.IsCancellationRequested)
@@ -1491,5 +1502,35 @@ static JsonArray ParseRecipients(string value)
     return arr;
 }
 
-// ── Run the CLI ──
-return await rootCommand.InvokeAsync(args);
+// ── Run the CLI with global error handling ──
+try
+{
+    return await rootCommand.InvokeAsync(args);
+}
+catch (OutlookCliException ex)
+{
+    var verbose = args.Contains("--verbose");
+    Console.Error.WriteLine(ErrorFormatter.FormatText(ex, verbose));
+    return 1;
+}
+catch (OperationCanceledException)
+{
+    return 0; // Ctrl+C
+}
+catch (Exception ex)
+{
+    var verbose = args.Contains("--verbose");
+    if (args.Contains("--json") || args.Contains("--format") && args.Contains("json"))
+    {
+        Console.Error.WriteLine(ErrorFormatter.FormatJson(ex));
+    }
+    else
+    {
+        Console.Error.WriteLine($"❌ {ex.Message}");
+        if (verbose)
+            Console.Error.WriteLine($"   Stack: {ex.StackTrace}");
+        else
+            Console.Error.WriteLine("   Run with --verbose for more details.");
+    }
+    return 2;
+}
