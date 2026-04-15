@@ -13,6 +13,7 @@ Exhaustive reference for every outlook-cli command, option, and output format. E
 | [`account`](account.md) | [account.md](account.md) | Add, remove, list, and configure accounts |
 | [`watch`](watch.md) | [watch.md](watch.md) | Real-time notifications for mail and calendar changes |
 | [`diagnostics`](diagnostics.md) | [diagnostics.md](diagnostics.md) | Doctor, operation logs, upgrade |
+| [Errors](errors.md) | [errors.md](errors.md) | Error codes, Graph API errors, and troubleshooting |
 
 ## Global Options
 

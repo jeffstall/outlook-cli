@@ -21,7 +21,8 @@ A step-by-step guide to setting up outlook-cli for yourself or your team. No pri
 13. [OpenClaw / NanoClaw Integration](#13-openclaw--nanoclaw-integration)
 14. [Diagnostics — Logs, Telemetry, Doctor](#14-diagnostics--logs-telemetry-doctor)
 15. [Rolling Out to Your Team](#15-rolling-out-to-your-team)
-16. [Troubleshooting Quick Reference](#16-troubleshooting-quick-reference)
+16. [Enterprise Deployment](#16-enterprise-deployment)
+17. [Troubleshooting Quick Reference](#17-troubleshooting-quick-reference)
 
 ---
 
@@ -1230,7 +1231,105 @@ This is a one-time action that approves the app for all users in the organizatio
 
 ---
 
-## 16. Troubleshooting Quick Reference
+## 16. Enterprise Deployment
+
+This section covers production deployment patterns for enterprise environments.
+
+### Secrets Management
+
+**Never hardcode passphrases.** In production, set the encryption passphrase via a secrets manager:
+
+**Azure Key Vault:**
+```bash
+export OUTLOOK_CLI_PASSPHRASE=$(az keyvault secret show --vault-name my-vault --name outlook-cli-pass --query value -o tsv)
+outlook-cli mail inbox
+```
+
+**HashiCorp Vault:**
+```bash
+export OUTLOOK_CLI_PASSPHRASE=$(vault kv get -field=passphrase secret/outlook-cli)
+outlook-cli mail inbox
+```
+
+**Kubernetes secret:**
+```yaml
+env:
+  - name: OUTLOOK_CLI_PASSPHRASE
+    valueFrom:
+      secretKeyRef:
+        name: outlook-cli-secrets
+        key: passphrase
+```
+
+Without `OUTLOOK_CLI_PASSPHRASE`, encryption falls back to a machine-derived key (`username@hostname:alias`). This is adequate for personal use but predictable if an attacker knows your machine identity. See [SECURITY-DESIGN.md](SECURITY-DESIGN.md) §4 for the full threat analysis.
+
+### Monitoring and Alerting
+
+outlook-cli stores telemetry in `~/.outlook-cli/outlook-cli.db` (SQLite). Key metrics to monitor:
+
+```bash
+# Check recent Graph API performance
+outlook-cli telemetry summary
+
+# Look for authentication failures
+outlook-cli log search --status failed --since "24 hours ago"
+
+# Run automated health check
+outlook-cli doctor
+```
+
+**Metrics to track:**
+- Authentication failure rate (`log search --status failed`)
+- Graph API response times (`telemetry summary` — avg, p95, p99)
+- Rate limit hits (429 responses in telemetry data)
+- Cache decryption failures (indicates passphrase/machine mismatch)
+
+**Alerting thresholds:**
+- Auth failure rate > 5% → check token expiry, investigate passphrase changes
+- P95 response time > 5s → Graph API degradation or network issues
+- Rate limit hits > 10/hour → reduce polling frequency or batch operations
+
+### Multi-Instance Deployments
+
+Multiple CLI instances can share the same `~/.outlook-cli/` directory safely:
+
+- **Token cache**: AES-256-GCM encrypted files. MSAL handles token refresh race conditions internally. Two instances may both refresh, but the last write wins and both get valid tokens.
+- **SQLite database**: Uses WAL (Write-Ahead Logging) mode for concurrent read/write access. Multiple readers are fully concurrent; writes are serialized automatically.
+- **Short IDs (`last-results.json`)**: NOT safe for multi-instance use. Each instance overwrites the short ID mapping. Use full Graph IDs (`--json | jq '.id'`) in multi-instance or agent scenarios.
+- **Delta tokens**: One delta token per account. If two instances watch the same account, they'll see duplicate notifications. Use a single watcher per account.
+
+**Recommended pattern for agents:**
+```bash
+# Each agent instance uses full Graph IDs, not short IDs
+MSG_ID=$(outlook-cli mail inbox --top 1 --json --account agent-acct | jq -r '.[0].id')
+outlook-cli mail read "$MSG_ID" --json --account agent-acct
+```
+
+### Backup and Recovery
+
+**What to back up:**
+| File | Purpose | Sensitive? |
+|------|---------|-----------|
+| `accounts.json` | Account configuration, client IDs, aliases | No secrets (client IDs are public) |
+| `aliases.json` | Human-friendly account name mappings | No |
+| `config.json` | CLI preferences and defaults | No |
+| `cache-*.enc` | Encrypted token caches | Encrypted (useless without passphrase) |
+| `outlook-cli.db` | Operation logs and telemetry | No secrets, but contains metadata |
+
+**Recovery after data loss:**
+```bash
+# Re-authenticate (regenerates token cache)
+outlook-cli auth login --account <alias>
+
+# If accounts.json is lost, re-create accounts
+outlook-cli auth login --client-id YOUR_CLIENT_ID --account my-account
+```
+
+Token caches are regenerated on login. The only unrecoverable data is operation history in the SQLite database (logs, telemetry), which is diagnostic only.
+
+---
+
+## 17. Troubleshooting Quick Reference
 
 This section covers the most common issues. For in-depth troubleshooting with root cause analysis and step-by-step fixes, see [troubleshooting.md](troubleshooting.md). You can also run `outlook-cli doctor` to automatically diagnose most setup problems.
 

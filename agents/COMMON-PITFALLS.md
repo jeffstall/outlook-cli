@@ -504,3 +504,45 @@ In the C# implementation, all regex patterns must use `[GeneratedRegex(...)]` so
 
 The HTML-to-text converter (`html-to-text.js`, `HtmlToText.cs`) only runs when rendering in text format. JSON and HTML output formats preserve the original HTML body unchanged. This is intentional — programmatic consumers (agents, scripts) need the raw HTML. The converter is triggered in `formatter.js`/`OutputFormatter.cs` based on the body's `contentType` field or by detecting HTML tags with `isHtml()`.
 
+## 37. Attachment Size Limit is 3MB for Inline Uploads
+
+Microsoft Graph API limits inline attachment uploads (base64 in request body) to 3MB. Files larger than 3MB require upload sessions (`createUploadSession`). The CLI checks file size before uploading and rejects files over 3MB with a clear error. Do not simply increase the limit — Graph will return 413. For large files, implement upload session support.
+
+See: `src/node/cli/mail.js` (`--attach` handler), `src/node/graph/mail.js` (`addAttachment`, `createUploadSession`)
+
+## 38. C# OutputFormatter Requires Triple Switch Updates
+
+When adding a new entity type to output formatting, you must add it to ALL THREE format switches in `OutputFormatter.cs` (text, markdown, html). Missing one causes that format to silently fall through to `Generic()`, which produces unhelpful output. Test all three formats when adding entity types.
+
+See: `src/dotnet/Output/OutputFormatter.cs` — the three dispatch switch expressions near the end of the file.
+
+## 39. System.CommandLine DefaultValueFactory Syntax
+
+In System.CommandLine, `() => "."` lambda syntax does NOT work for setting Option default values. You must use the `DefaultValueFactory = _ => "."` property initializer. This is a subtle API difference that compiles fine but doesn't actually set the default.
+
+See: `src/dotnet/Program.cs` (e.g., `--output-dir` option on `download-attachment`).
+
+## 40. Always Update docs/usage/ When Adding Commands
+
+Every CLI command, flag, and option must be documented in `docs/usage/`. The usage docs are the user-facing reference and are expected to be copy-paste ready. When adding or modifying a command:
+1. Add the command section with description, syntax, example, and options table
+2. Update the short ID reference if the command produces or consumes message IDs
+3. Add a workflow example if the command fits into a multi-step pattern
+4. Keep sample output realistic — use friendly IDs (1, 2, 3), real-looking subjects and senders
+
+See: `docs/usage/mail.md` for the standard format.
+
+## 41. Always Republish NativeAOT After C# Changes
+
+After any C# code changes, always republish the NativeAOT binary:
+```bash
+dotnet publish src\dotnet -r win-x64 --self-contained /p:PublishAot=true -o publish\win-x64
+```
+Then verify the published binary works (not just `dotnet run`). NativeAOT trimming can silently remove code that works fine in debug builds. Always test with the published binary before committing.
+
+## 42. File Permissions Are Best-Effort on Windows
+
+The `setRestrictivePermissions()` and `ensureDirectoryPermissions()` functions set Unix file permissions (chmod 600/700) for cache files and the config directory. On Windows, these are no-ops wrapped in try/catch because Windows uses ACLs inherited from the home directory. Do not add Windows-specific ACL code — it would require native dependencies and the encrypted cache already provides adequate protection.
+
+See: `src/node/auth/token-cache.js`, `src/dotnet/Auth/TokenCacheHelper.cs`
+
