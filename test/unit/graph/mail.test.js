@@ -96,19 +96,19 @@ describe('listMessages', () => {
     expect(client.get.mock.calls[0][0]).not.toContain('$filter');
   });
 
-  it('should return response.value array', async () => {
+  it('should return response.value as messages array', async () => {
     const msgs = [{ id: '1' }, { id: '2' }];
     const client = createMockClient({ get: { value: msgs } });
     const result = await listMessages(client);
 
-    expect(result).toEqual(msgs);
+    expect(result.messages).toEqual(msgs);
   });
 
   it('should return empty array when response has no value', async () => {
     const client = createMockClient({ get: {} });
     const result = await listMessages(client);
 
-    expect(result).toEqual([]);
+    expect(result.messages).toEqual([]);
   });
 
   it('should use delegate userPath', async () => {
@@ -182,19 +182,19 @@ describe('searchMessages', () => {
     expect(client.get.mock.calls[0][0]).toContain('$top=5');
   });
 
-  it('should return response.value', async () => {
+  it('should return response.value as messages array', async () => {
     const msgs = [{ id: '1' }];
     const client = createMockClient({ get: { value: msgs } });
     const result = await searchMessages(client, 'test');
 
-    expect(result).toEqual(msgs);
+    expect(result.messages).toEqual(msgs);
   });
 
-  it('should return empty array when no matches', async () => {
+  it('should return empty messages array when no matches', async () => {
     const client = createMockClient({ get: {} });
     const result = await searchMessages(client, 'nonexistent');
 
-    expect(result).toEqual([]);
+    expect(result.messages).toEqual([]);
   });
 });
 
@@ -467,19 +467,19 @@ describe('edge cases', () => {
   it('should handle null response values gracefully', async () => {
     const client = createMockClient({ get: { value: null } });
     const result = await listMessages(client);
-    expect(result).toEqual([]);
+    expect(result.messages).toEqual([]);
   });
 
   it('should handle missing value property in response', async () => {
     const client = createMockClient({ get: { '@odata.context': 'some-url' } });
     const result = await searchMessages(client, 'test');
-    expect(result).toEqual([]);
+    expect(result.messages).toEqual([]);
   });
 
   it('should handle messages with very long subjects', async () => {
     const longSubject = 'A'.repeat(10000);
     const client = createMockClient({ get: { value: [{ id: '1', subject: longSubject }] } });
     const result = await listMessages(client);
-    expect(result[0].subject).toBe(longSubject);
+    expect(result.messages[0].subject).toBe(longSubject);
   });
 });

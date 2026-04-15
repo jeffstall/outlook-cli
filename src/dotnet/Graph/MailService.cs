@@ -38,11 +38,16 @@ public static class MailService
     /// <param name="top">Maximum number of messages to return (default: 25).</param>
     /// <param name="unreadOnly">If true, only return unread messages.</param>
     public static async Task<JsonElement?> ListMessagesAsync(
-        GraphClient client, string folder = "Inbox", int top = 25, bool unreadOnly = false)
+        GraphClient client, string folder = "Inbox", int top = 25, bool unreadOnly = false, int skip = 0)
     {
         var orderby = Uri.EscapeDataString("receivedDateTime desc");
         var path = $"{client.UserPath}/mailFolders/{Uri.EscapeDataString(folder)}/messages" +
                    $"?$top={top}&$select={MailFields}&$orderby={orderby}";
+
+        if (skip > 0)
+        {
+            path += $"&$skip={skip}";
+        }
 
         if (unreadOnly)
         {
@@ -90,10 +95,14 @@ public static class MailService
     /// <param name="query">KQL search query.</param>
     /// <param name="top">Maximum number of results (default: 25).</param>
     public static async Task<JsonElement?> SearchMessagesAsync(
-        GraphClient client, string query, int top = 25)
+        GraphClient client, string query, int top = 25, int skip = 0)
     {
         var path = $"{client.UserPath}/messages?$search=\"{Uri.EscapeDataString(query)}\"" +
                    $"&$top={top}&$select={MailFields}";
+        if (skip > 0)
+        {
+            path += $"&$skip={skip}";
+        }
         var response = await client.GetAsync(path);
         return GetValue(response);
     }

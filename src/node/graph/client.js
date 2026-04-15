@@ -16,6 +16,7 @@
 import { acquireTokenSilently, createMsalClient } from '../auth/msal-client.js';
 import { validateTokenScopes } from '../security/token-validator.js';
 import { AuthError, GraphApiError, NetworkError } from '../errors.js';
+import { getTelemetry } from '../telemetry/collector.js';
 
 const GRAPH_BASE = 'https://graph.microsoft.com/v1.0';
 
@@ -200,6 +201,8 @@ class GraphClient {
     // Support both relative paths (/me/messages) and full URLs (@odata.nextLink)
     const url = path.startsWith('http') ? path : `${GRAPH_BASE}${path}`;
     const timeoutMs = options.timeout ?? 30_000;
+    const telemetry = getTelemetry();
+    const requestStart = Date.now();
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       const token = await this.getToken();
@@ -225,9 +228,28 @@ class GraphClient {
         response = await fetch(url, fetchOptions);
       } catch (fetchError) {
         clearTimeout(timer);
+        const durationMs = Date.now() - requestStart;
         if (fetchError.name === 'AbortError') {
+          telemetry.emit({
+            event: 'graph.error',
+            account: this.accountAlias,
+            graphEndpoint: path,
+            graphMethod: method,
+            graphStatusCode: 0,
+            durationMs,
+            metadata: { error: 'timeout' },
+          });
           throw NetworkError.timeout(`Graph API ${method} ${path}`);
         }
+        telemetry.emit({
+          event: 'graph.error',
+          account: this.accountAlias,
+          graphEndpoint: path,
+          graphMethod: method,
+          graphStatusCode: 0,
+          durationMs,
+          metadata: { error: fetchError.message },
+        });
         throw NetworkError.connectionFailed('Microsoft Graph API', fetchError);
       }
       clearTimeout(timer);
@@ -244,6 +266,15 @@ class GraphClient {
       // The Retry-After header tells us how long to wait (in seconds).
       if (response.status === 429 && attempt < maxRetries) {
         const retryAfter = parseInt(response.headers.get('Retry-After') || '5', 10);
+        telemetry.emit({
+          event: 'graph.throttle',
+          account: this.accountAlias,
+          graphEndpoint: path,
+          graphMethod: method,
+          graphStatusCode: 429,
+          waitMs: retryAfter * 1000,
+          durationMs: Date.now() - requestStart,
+        });
         console.error(`Rate limited. Waiting ${retryAfter}s...`);
         await sleep(retryAfter * 1000);
         continue;
@@ -251,18 +282,53 @@ class GraphClient {
 
       // 204 No Content = success with no body (e.g., send, delete operations)
       if (response.status === 204) {
+        telemetry.emit({
+          event: 'graph.request',
+          account: this.accountAlias,
+          graphEndpoint: path,
+          graphMethod: method,
+          graphStatusCode: 204,
+          durationMs: Date.now() - requestStart,
+        });
         return null;
       }
 
       const responseBody = await response.json().catch(() => null);
 
       if (!response.ok) {
+        telemetry.emit({
+          event: 'graph.error',
+          account: this.accountAlias,
+          graphEndpoint: path,
+          graphMethod: method,
+          graphStatusCode: response.status,
+          durationMs: Date.now() - requestStart,
+        });
         throw GraphApiError.fromResponse(response.status, responseBody, path);
       }
+
+      telemetry.emit({
+        event: 'graph.request',
+        account: this.accountAlias,
+        graphEndpoint: path,
+        graphMethod: method,
+        graphStatusCode: response.status,
+        durationMs: Date.now() - requestStart,
+        graphItemCount: responseBody?.value?.length ?? null,
+      });
 
       return responseBody;
     }
 
+    telemetry.emit({
+      event: 'graph.error',
+      account: this.accountAlias,
+      graphEndpoint: path,
+      graphMethod: method,
+      graphStatusCode: 0,
+      durationMs: Date.now() - requestStart,
+      metadata: { error: 'max_retries_exceeded' },
+    });
     throw new GraphApiError('Max retries exceeded for Graph API request.', {
       code: 'GRAPH_MAX_RETRIES',
       suggestedAction: 'Try again later.',

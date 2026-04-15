@@ -54,12 +54,12 @@ describe.skipIf(!E2E_ENABLED)('soak: real API continuous operation', () => {
         });
 
         // List messages
-        const messages = await runner.execute(() => listMessages(client, { top: 10 }));
+        const result = await runner.execute(() => listMessages(client, { top: 10 }));
         metrics.listOps++;
 
         // Read first message if available
-        if (messages.length > 0) {
-          await runner.execute(() => getMessage(client, messages[0].id, { preferPlainText: true }));
+        if (result.messages.length > 0) {
+          await runner.execute(() => getMessage(client, result.messages[0].id, { preferPlainText: true }));
           metrics.readOps++;
         }
 

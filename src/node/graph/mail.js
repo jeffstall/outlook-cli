@@ -29,11 +29,16 @@ const MAIL_FIELDS = 'id,subject,from,receivedDateTime,bodyPreview,isRead,importa
 export async function listMessages(client, options = {}) {
   const folder = options.folder || 'Inbox';
   const top = options.top || 25;
+  const skip = options.skip || 0;
   const select = options.select || MAIL_FIELDS;
   const orderby = options.orderby || 'receivedDateTime desc';
 
   let path = `${client.userPath}/mailFolders/${encodeURIComponent(folder)}/messages`;
   path += `?$top=${top}&$select=${select}&$orderby=${encodeURIComponent(orderby)}`;
+
+  if (skip > 0) {
+    path += `&$skip=${skip}`;
+  }
 
   if (options.unreadOnly) {
     // Append $filter — can coexist with $orderby on this endpoint
@@ -41,7 +46,11 @@ export async function listMessages(client, options = {}) {
   }
 
   const response = await client.get(path);
-  return response.value || [];
+  return {
+    messages: response.value || [],
+    nextLink: response['@odata.nextLink'] || null,
+    count: response['@odata.count'] ?? null,
+  };
 }
 
 /**
@@ -71,11 +80,20 @@ export async function getMessage(client, messageId, options = {}) {
  */
 export async function searchMessages(client, query, options = {}) {
   const top = options.top || 25;
+  const skip = options.skip || 0;
   const select = options.select || MAIL_FIELDS;
 
-  const path = `${client.userPath}/messages?$search="${encodeURIComponent(query)}"&$top=${top}&$select=${select}`;
+  let path = `${client.userPath}/messages?$search="${encodeURIComponent(query)}"&$top=${top}&$select=${select}`;
+
+  if (skip > 0) {
+    path += `&$skip=${skip}`;
+  }
+
   const response = await client.get(path);
-  return response.value || [];
+  return {
+    messages: response.value || [],
+    nextLink: response['@odata.nextLink'] || null,
+  };
 }
 
 /**

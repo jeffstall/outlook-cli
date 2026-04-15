@@ -21,8 +21,10 @@ import { registerWatchCommands } from './watch.js';
 import { registerDoctorCommand } from './doctor.js';
 import { registerUpgradeCommand, runStartupMigration } from './upgrade.js';
 import { registerLogCommands } from './log.js';
+import { registerTelemetryCommands } from './telemetry.js';
 import { stampVersion } from '../version.js';
 import { OutlookCliError, formatError, formatErrorJson } from '../errors.js';
+import { initTelemetry } from '../telemetry/collector.js';
 
 const require = createRequire(import.meta.url);
 const versionInfo = require('../../shared/version.json');
@@ -41,7 +43,16 @@ export function createProgram() {
     .option('--format <type>', 'output format: text, json, markdown, html (default: text)')
     .option('--json', 'shorthand for --format json')
     .option('--output <file>', 'write output to file instead of stdout')
-    .option('--verbose', 'verbose logging');
+    .option('--verbose', 'verbose logging')
+    .option('--telemetry', 'enable telemetry (also OUTLOOK_CLI_TELEMETRY=1)');
+
+  // Initialize telemetry early — before any commands run.
+  // Uses in-memory ring buffer only (SQLite persistence done lazily in preAction hook).
+  const telemetryEnabled = process.argv.includes('--telemetry') ||
+    process.env.OUTLOOK_CLI_TELEMETRY === '1';
+  if (telemetryEnabled) {
+    initTelemetry({ enabled: true });
+  }
 
   // Registration order doesn't matter — Commander dispatches by command name.
   // Grouped logically: auth/account first (setup), then data commands.
@@ -54,6 +65,7 @@ export function createProgram() {
   registerDoctorCommand(program);
   registerUpgradeCommand(program);
   registerLogCommands(program);
+  registerTelemetryCommands(program);
 
   // G1: Run startup migration before any command executes.
   // This ensures config files and database are at current schema.
@@ -98,9 +110,30 @@ function installGlobalErrorHandler(program) {
     const originalAction = cmd._actionHandler;
     if (originalAction) {
       cmd._actionHandler = async (...args) => {
+        const { getTelemetry } = await import('../telemetry/collector.js');
+        const telemetry = getTelemetry();
+        const commandName = cmd.name?.() || 'unknown';
+        const startTime = Date.now();
+
+        telemetry.emit({ event: 'cli.command', command: commandName });
+
         try {
-          return await originalAction.apply(cmd, args);
+          const result = await originalAction.apply(cmd, args);
+          telemetry.emit({
+            event: 'cli.complete',
+            command: commandName,
+            durationMs: Date.now() - startTime,
+            success: true,
+          });
+          return result;
         } catch (error) {
+          telemetry.emit({
+            event: 'cli.complete',
+            command: commandName,
+            durationMs: Date.now() - startTime,
+            success: false,
+            metadata: { error: error.message },
+          });
           handleCommandError(error, cmd);
         }
       };
