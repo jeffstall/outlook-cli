@@ -62,19 +62,35 @@ rootCommand.Options.Add(verboseOption);
 
 // ── Helper functions ────────────────────────────────────
 
-/// <summary>Build a Graph client from the global options, resolving account and delegate. Returns client and account email for "me" resolution.</summary>
-static (GraphClient Client, string? AccountEmail) BuildClientWithEmail(string? accountAlias, string? asEmail)
+/// <summary>Build a Graph client from the global options, resolving account and delegate. Returns client, account email, and alias.</summary>
+static (GraphClient Client, string? AccountEmail, string Alias) BuildClientWithEmail(string? accountAlias, string? asEmail)
 {
     var delegateFor = !string.IsNullOrEmpty(asEmail) ? AliasManager.ResolveAlias(asEmail) : null;
     var (account, alias) = AccountManager.ResolveAccount(accountAlias);
     var client = GraphClient.CreateGraphClient(alias, account, delegateFor);
-    return (client, account.Email);
+    return (client, account.Email, alias);
 }
 
 /// <summary>Build a Graph client from the global options, resolving account and delegate.</summary>
 static GraphClient BuildClient(string? accountAlias, string? asEmail)
 {
     return BuildClientWithEmail(accountAlias, asEmail).Client;
+}
+
+/// <summary>
+/// Assert that the resolved account is allowed to perform write operations.
+/// Read-only accounts cannot send, draft, move, delete, flag, mark-read, etc.
+/// </summary>
+static void AssertWriteAllowed(string? accountAlias, string operation)
+{
+    var (account, resolvedAlias) = AccountManager.ResolveAccount(accountAlias);
+    if (account.IsReadOnly)
+    {
+        Console.Error.WriteLine($"✗ Account \"{resolvedAlias}\" is read-only. Cannot {operation}.");
+        Console.Error.WriteLine($"  To change this, run: outlook-cli account set {resolvedAlias} --mode full");
+        Environment.ExitCode = 1;
+        throw new InvalidOperationException($"Account \"{resolvedAlias}\" is read-only.");
+    }
 }
 
 /// <summary>Render and output a JsonElement using the formatter.</summary>
@@ -139,25 +155,26 @@ loginCommand.SetAction(async (parseResult) =>
         }
 
         var msalClient = MsalClientFactory.CreateMsalClient(alias, clientId, tenantId);
+        var loginScopes = MsalClientFactory.GetScopesForAccount(account);
         AuthenticationResult result;
 
         if (useDeviceCode)
         {
             try
             {
-                result = await AuthFlows.DeviceCodeLoginAsync(msalClient, verbose);
+                result = await AuthFlows.DeviceCodeLoginAsync(msalClient, verbose, loginScopes);
             }
             catch (AuthorityMismatchException retryEx)
             {
                 // Auto-correct authority if pre-flight detected a mismatch
                 tenantId = retryEx.CorrectTenant;
                 msalClient = MsalClientFactory.CreateMsalClient(alias, clientId, tenantId);
-                result = await AuthFlows.DeviceCodeLoginAsync(msalClient, verbose);
+                result = await AuthFlows.DeviceCodeLoginAsync(msalClient, verbose, loginScopes);
             }
         }
         else
         {
-            result = await AuthFlows.InteractiveLoginAsync(msalClient);
+            result = await AuthFlows.InteractiveLoginAsync(msalClient, loginScopes);
         }
 
         // Validate token doesn't have Mail.Send
@@ -331,9 +348,13 @@ var addAliasArg = new Argument<string>("alias") { Description = "Account alias n
 var addCommand = new Command("add", "Add a new account");
 var addClientIdOption = new Option<string?>("--client-id") { Description = "Azure app client ID" };
 var addTenantOption = new Option<string?>("--tenant") { Description = "Azure AD tenant ID (default: \"common\")" };
+var addReadOnlyOption = new Option<bool>("--read-only") { Description = "Restrict to read-only mode (no send, draft, move, delete)" };
+var addScopesOption = new Option<string?>("--scopes") { Description = "Custom MSAL scopes (comma-separated, advanced)" };
 addCommand.Arguments.Add(addAliasArg);
 addCommand.Options.Add(addClientIdOption);
 addCommand.Options.Add(addTenantOption);
+addCommand.Options.Add(addReadOnlyOption);
+addCommand.Options.Add(addScopesOption);
 
 addCommand.SetAction((parseResult) =>
 {
@@ -342,6 +363,8 @@ addCommand.SetAction((parseResult) =>
     var clientIdVal = parseResult.GetValue(addClientIdOption)
         ?? Environment.GetEnvironmentVariable("OUTLOOK_CLI_CLIENT_ID");
     var tenantVal = parseResult.GetValue(addTenantOption) ?? "common";
+    var readOnly = parseResult.GetValue(addReadOnlyOption);
+    var scopesVal = parseResult.GetValue(addScopesOption);
 
     if (string.IsNullOrEmpty(clientIdVal))
     {
@@ -351,21 +374,32 @@ addCommand.SetAction((parseResult) =>
     }
 
     var manager = AccountManager.Instance;
-    manager.AddAccount(alias, clientIdVal, tenantVal, email: "(not yet authenticated)");
+    var mode = readOnly ? "read-only" : "full";
+    List<string>? customScopes = null;
+    if (!string.IsNullOrEmpty(scopesVal))
+    {
+        customScopes = scopesVal.Split(',').Select(s => s.Trim()).Where(s => s.Length > 0).ToList();
+    }
 
+    manager.AddAccount(alias, clientIdVal, tenantVal, email: "(not yet authenticated)",
+        mode: mode, scopes: customScopes);
+
+    var modeLabel = readOnly ? " (read-only)" : "";
     if (isJson)
     {
-        Console.WriteLine(new JsonObject
+        var result = new JsonObject
         {
             ["success"] = true,
             ["alias"] = alias,
             ["clientId"] = clientIdVal,
-            ["tenantId"] = tenantVal
-        }.ToJsonString(OutlookCliJsonContext.Default.Options));
+            ["tenantId"] = tenantVal,
+            ["mode"] = mode
+        };
+        Console.WriteLine(result.ToJsonString(OutlookCliJsonContext.Default.Options));
     }
     else
     {
-        Console.WriteLine($"✓ Account \"{alias}\" added. Run `outlook-cli auth login --account {alias}` to authenticate.");
+        Console.WriteLine($"✓ Account \"{alias}\" added{modeLabel}. Run `outlook-cli auth login --account {alias}` to authenticate.");
     }
 });
 accountCommand.Subcommands.Add(addCommand);
@@ -435,7 +469,8 @@ listAccountsCommand.SetAction((parseResult) =>
         foreach (var acct in accounts)
         {
             var marker = acct.Alias == defaultAlias ? " (default)" : "";
-            Console.WriteLine($"  {acct.Alias}{marker} — {acct.Email} [{acct.TenantId}]");
+            var modeTag = acct.IsReadOnly ? " [read-only]" : "";
+            Console.WriteLine($"  {acct.Alias}{marker}{modeTag} — {acct.Email} [{acct.TenantId}]");
         }
     }
 });
@@ -474,6 +509,109 @@ setDefaultCommand.SetAction((parseResult) =>
     }
 });
 accountCommand.Subcommands.Add(setDefaultCommand);
+
+// account set
+var setAliasArg = new Argument<string>("alias") { Description = "Account alias to update" };
+var setCommand = new Command("set", "Update account settings");
+var setReadOnlyOption = new Option<bool>("--read-only") { Description = "Restrict to read-only mode" };
+var setModeOption = new Option<string?>("--mode") { Description = "Account mode: \"full\" or \"read-only\"" };
+var setScopesOption = new Option<string?>("--scopes") { Description = "Custom MSAL scopes (comma-separated)" };
+var setClientIdOption = new Option<string?>("--client-id") { Description = "Change Azure app client ID" };
+var setTenantOption = new Option<string?>("--tenant") { Description = "Change Azure AD tenant ID" };
+setCommand.Arguments.Add(setAliasArg);
+setCommand.Options.Add(setReadOnlyOption);
+setCommand.Options.Add(setModeOption);
+setCommand.Options.Add(setScopesOption);
+setCommand.Options.Add(setClientIdOption);
+setCommand.Options.Add(setTenantOption);
+
+setCommand.SetAction((parseResult) =>
+{
+    var alias = parseResult.GetValue(setAliasArg);
+    var isJson = parseResult.GetValue(jsonOption);
+    var manager = AccountManager.Instance;
+    var account = manager.GetAccount(alias);
+
+    if (account == null)
+    {
+        Console.Error.WriteLine($"Account \"{alias}\" not found.");
+        Environment.ExitCode = 1;
+        return;
+    }
+
+    var needsRelogin = false;
+    var readOnly = parseResult.GetValue(setReadOnlyOption);
+    var modeVal = parseResult.GetValue(setModeOption);
+    var scopesVal = parseResult.GetValue(setScopesOption);
+    var clientIdVal = parseResult.GetValue(setClientIdOption);
+    var tenantVal = parseResult.GetValue(setTenantOption);
+
+    if (readOnly)
+    {
+        account.Mode = "read-only";
+        needsRelogin = true;
+    }
+    else if (!string.IsNullOrEmpty(modeVal))
+    {
+        if (modeVal != "full" && modeVal != "read-only")
+        {
+            Console.Error.WriteLine("Error: --mode must be \"full\" or \"read-only\"");
+            Environment.ExitCode = 1;
+            return;
+        }
+        account.Mode = modeVal;
+        needsRelogin = true;
+    }
+
+    if (!string.IsNullOrEmpty(scopesVal))
+    {
+        account.Scopes = scopesVal.Split(',').Select(s => s.Trim()).Where(s => s.Length > 0).ToList();
+        needsRelogin = true;
+    }
+
+    if (!string.IsNullOrEmpty(clientIdVal))
+    {
+        account.ClientId = clientIdVal;
+        needsRelogin = true;
+    }
+
+    if (!string.IsNullOrEmpty(tenantVal))
+    {
+        account.TenantId = tenantVal;
+        needsRelogin = true;
+    }
+
+    if (!readOnly && string.IsNullOrEmpty(modeVal) && string.IsNullOrEmpty(scopesVal)
+        && string.IsNullOrEmpty(clientIdVal) && string.IsNullOrEmpty(tenantVal))
+    {
+        Console.Error.WriteLine("Error: No settings to update. Use --read-only, --mode, --scopes, --client-id, or --tenant.");
+        Environment.ExitCode = 1;
+        return;
+    }
+
+    manager.Save();
+
+    if (isJson)
+    {
+        Console.WriteLine(new JsonObject
+        {
+            ["success"] = true,
+            ["alias"] = alias,
+            ["needsRelogin"] = needsRelogin
+        }.ToJsonString(OutlookCliJsonContext.Default.Options));
+    }
+    else
+    {
+        Console.WriteLine($"✓ Account \"{alias}\" updated.");
+        if (needsRelogin)
+        {
+            Console.WriteLine($"  Note: Re-login required for changes to take effect.");
+            Console.WriteLine($"  Run: outlook-cli auth login --account {alias}");
+        }
+    }
+});
+accountCommand.Subcommands.Add(setCommand);
+
 rootCommand.Subcommands.Add(accountCommand);
 
 // ════════════════════════════════════════════════════════
@@ -655,7 +793,8 @@ draftCommand.SetAction(async (parseResult) =>
 
     try
     {
-        var (client, accountEmail) = BuildClientWithEmail(acct, asEmail);
+        AssertWriteAllowed(acct, "create draft");
+        var (client, accountEmail, _) = BuildClientWithEmail(acct, asEmail);
 
         // Resolve body content
         var bodyContent = body ?? "";
@@ -730,6 +869,7 @@ replyCommand.SetAction(async (parseResult) =>
 
     try
     {
+        AssertWriteAllowed(acct, "reply");
         var client = BuildClient(acct, asEmail);
 
         var bodyContent = body ?? "";
@@ -787,7 +927,8 @@ forwardCommand.SetAction(async (parseResult) =>
 
     try
     {
-        var (client, accountEmail) = BuildClientWithEmail(acct, asEmail);
+        AssertWriteAllowed(acct, "forward");
+        var (client, accountEmail, _) = BuildClientWithEmail(acct, asEmail);
 
         if (!string.IsNullOrEmpty(bodyFile) && File.Exists(bodyFile))
             comment = await File.ReadAllTextAsync(bodyFile);
@@ -837,6 +978,7 @@ moveCommand.SetAction(async (parseResult) =>
 
     try
     {
+        AssertWriteAllowed(acct, "move message");
         var client = BuildClient(acct, asEmail);
         var result = await MailService.MoveMessageAsync(client, msgId, folder);
         await RenderOutput(result, "generic", fmt, isJson, outFile);
@@ -871,6 +1013,7 @@ flagCommand.SetAction(async (parseResult) =>
 
     try
     {
+        AssertWriteAllowed(acct, "flag message");
         var client = BuildClient(acct, asEmail);
         var flagged = !unflag;
         await MailService.FlagMessageAsync(client, msgId, flagged);
@@ -906,6 +1049,7 @@ markReadCommand.SetAction(async (parseResult) =>
 
     try
     {
+        AssertWriteAllowed(acct, "mark message read/unread");
         var client = BuildClient(acct, asEmail);
         var isRead = !markUnread;
         await MailService.MarkReadAsync(client, msgId, isRead);
@@ -940,6 +1084,7 @@ sendCommand.SetAction(async (parseResult) =>
 
     try
     {
+        AssertWriteAllowed(acct, "send draft");
         var client = BuildClient(acct, asEmail);
         await MailService.SendDraftAsync(client, msgId);
         await RenderOutput(NodeToElement(new JsonObject { ["success"] = true, ["messageId"] = msgId, ["sent"] = true }), "generic", fmt, isJson, outFile);
@@ -973,6 +1118,7 @@ deleteCommand.SetAction(async (parseResult) =>
 
     try
     {
+        AssertWriteAllowed(acct, "delete message");
         var client = BuildClient(acct, asEmail);
         await MailService.DeleteMessageAsync(client, msgId);
         await RenderOutput(NodeToElement(new JsonObject { ["success"] = true, ["messageId"] = msgId, ["deleted"] = true }), "generic", fmt, isJson, outFile);
@@ -1182,6 +1328,7 @@ createEventCommand.SetAction(async (parseResult) =>
 
     try
     {
+        AssertWriteAllowed(acct, "create event");
         var client = BuildClient(acct, asEmail);
 
         var eventData = new JsonObject
@@ -1253,6 +1400,7 @@ deleteEventCommand.SetAction(async (parseResult) =>
 
     try
     {
+        AssertWriteAllowed(acct, "delete event");
         var client = BuildClient(acct, asEmail);
         await CalendarService.DeleteEventAsync(client, eventId);
         await RenderOutput(NodeToElement(new JsonObject { ["success"] = true, ["eventId"] = eventId, ["deleted"] = true }), "generic", fmt, isJson, outFile);

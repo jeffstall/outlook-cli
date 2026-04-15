@@ -10,15 +10,24 @@ import {
 describe('config-schema – schema versioning (A3)', () => {
   beforeEach(() => {
     resetMigrations();
-    // Re-register the built-in accounts migration for tests that need it
+    // Re-register the built-in accounts migrations for tests that need them
     registerMigration('accounts', 2, (data) => ({ ...data }));
+    registerMigration('accounts', 3, (data) => {
+      const accounts = data.accounts || {};
+      for (const alias of Object.keys(accounts)) {
+        if (!accounts[alias].mode) {
+          accounts[alias].mode = 'full';
+        }
+      }
+      return { ...data, accounts };
+    });
   });
 
   // --- getCurrentSchemaVersion ---
 
   it('returns the schema version for a known config type', () => {
     const v = getCurrentSchemaVersion('accounts');
-    expect(v).toBe(2);
+    expect(v).toBe(3);
   });
 
   it('falls back to global schemaVersion for unknown types', () => {
@@ -29,7 +38,7 @@ describe('config-schema – schema versioning (A3)', () => {
   // --- validateSchema: current version ---
 
   it('passes through data when _schema matches current version', () => {
-    const data = { _schema: 2, defaultAccount: null, accounts: {} };
+    const data = { _schema: 3, defaultAccount: null, accounts: {} };
     const result = validateSchema(data, 'accounts', 'accounts.json');
     expect(result.migrated).toBe(false);
     expect(result.data).toEqual(data);
@@ -41,15 +50,17 @@ describe('config-schema – schema versioning (A3)', () => {
     const data = { defaultAccount: 'work', accounts: { work: {} } };
     const result = validateSchema(data, 'accounts', 'accounts.json');
     expect(result.migrated).toBe(true);
-    expect(result.data._schema).toBe(2);
+    expect(result.data._schema).toBe(3);
     expect(result.data.defaultAccount).toBe('work');
+    // Migration v3 should have added mode: 'full' to the account
+    expect(result.data.accounts.work.mode).toBe('full');
   });
 
   it('migrates data when _schema is older than current', () => {
     const data = { _schema: 1, defaultAccount: null, accounts: {} };
     const result = validateSchema(data, 'accounts', 'accounts.json');
     expect(result.migrated).toBe(true);
-    expect(result.data._schema).toBe(2);
+    expect(result.data._schema).toBe(3);
   });
 
   // --- validateSchema: newer schema ---
@@ -76,14 +87,14 @@ describe('config-schema – schema versioning (A3)', () => {
   it('stamps _schema on config data', () => {
     const data = { defaultAccount: null, accounts: {} };
     const stamped = stampSchema(data, 'accounts');
-    expect(stamped._schema).toBe(2);
+    expect(stamped._schema).toBe(3);
     expect(stamped.defaultAccount).toBeNull();
   });
 
   it('overwrites existing _schema with current version', () => {
     const data = { _schema: 1, defaultAccount: null };
     const stamped = stampSchema(data, 'accounts');
-    expect(stamped._schema).toBe(2);
+    expect(stamped._schema).toBe(3);
   });
 
   // --- registerMigration / custom migrations ---
@@ -119,6 +130,6 @@ describe('config-schema – schema versioning (A3)', () => {
     const original = { defaultAccount: 'x', accounts: {} };
     const result = validateSchema(original, 'accounts', 'accounts.json');
     expect(original._schema).toBeUndefined();
-    expect(result.data._schema).toBe(2);
+    expect(result.data._schema).toBe(3);
   });
 });

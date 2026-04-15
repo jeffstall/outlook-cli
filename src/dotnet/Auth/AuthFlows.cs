@@ -62,14 +62,15 @@ public static class AuthFlows
     ///   5. MSAL exchanges code for access/refresh tokens
     ///   6. Tokens are cached via the cache plugin
     /// </summary>
-    public static async Task<AuthenticationResult> InteractiveLoginAsync(IPublicClientApplication app)
+    public static async Task<AuthenticationResult> InteractiveLoginAsync(IPublicClientApplication app, string[]? scopes = null)
     {
         Console.WriteLine("\nOpening browser for Microsoft login...");
+        var loginScopes = scopes ?? MsalClientFactory.Scopes;
 
         try
         {
             var result = await app
-                .AcquireTokenInteractive(MsalClientFactory.Scopes)
+                .AcquireTokenInteractive(loginScopes)
                 .WithUseEmbeddedWebView(false)
                 .ExecuteAsync();
 
@@ -96,15 +97,17 @@ public static class AuthFlows
     /// </summary>
     /// <param name="app">MSAL PublicClientApplication.</param>
     /// <param name="verbose">Whether to show verbose error output.</param>
-    public static async Task<AuthenticationResult> DeviceCodeLoginAsync(IPublicClientApplication app, bool verbose = false)
+    public static async Task<AuthenticationResult> DeviceCodeLoginAsync(IPublicClientApplication app, bool verbose = false, string[]? scopes = null)
     {
+        var loginScopes = scopes ?? MsalClientFactory.Scopes;
+
         // STEP 1: Pre-flight diagnostic.
         // Why we do this: MSAL may call deviceCodeCallback with incomplete values when
         // the server returns an error. Our pre-flight catches the actual error.
         var clientId = app.AppConfig.ClientId;
         var authority = app.Authority ?? "https://login.microsoftonline.com/common";
 
-        var correctTenant = await PreflightDeviceCodeCheckAsync(clientId, authority, MsalClientFactory.Scopes, verbose);
+        var correctTenant = await PreflightDeviceCodeCheckAsync(clientId, authority, loginScopes, verbose);
 
         // STEP 2: If the pre-flight detected the wrong authority, signal the caller to retry.
         if (correctTenant != null)
@@ -115,7 +118,7 @@ public static class AuthFlows
 
         // STEP 3: Proceed with MSAL device code flow.
         var result = await app
-            .AcquireTokenWithDeviceCode(MsalClientFactory.Scopes, deviceCodeResult =>
+            .AcquireTokenWithDeviceCode(loginScopes, deviceCodeResult =>
             {
                 if (string.IsNullOrEmpty(deviceCodeResult.UserCode) && string.IsNullOrEmpty(deviceCodeResult.Message))
                 {

@@ -20,7 +20,7 @@
 
 import { Command } from 'commander';
 import { getAccountManager } from '../accounts/manager.js';
-import { createMsalClient } from '../auth/msal-client.js';
+import { createMsalClient, getScopes } from '../auth/msal-client.js';
 import { interactiveLogin, deviceCodeLogin } from '../auth/auth-flows.js';
 import { validateTokenScopes } from '../security/token-validator.js';
 import { formatOutput } from '../output/formatter.js';
@@ -55,10 +55,15 @@ export function registerAuthCommands(program) {
 
         let msalClient = await createMsalClient(accountAlias, clientId, tenantId);
 
+        // Resolve per-account scopes: custom scopes > read-only preset > global defaults
+        const accountMode = account?.mode;
+        const customScopes = account?.scopes;
+        const loginScopes = getScopes({ customScopes, mode: accountMode });
+
         let result;
         if (options.deviceCode) {
           try {
-            result = await deviceCodeLogin(msalClient, { verbose: globalOpts.verbose });
+            result = await deviceCodeLogin(msalClient, { verbose: globalOpts.verbose, scopes: loginScopes });
           } catch (retryErr) {
             // AUTHORITY AUTO-RETRY: If pre-flight detected a tenant mismatch,
             // rebuild the MSAL client with the correct tenant and retry once.
@@ -67,14 +72,14 @@ export function registerAuthCommands(program) {
             if (retryErr.correctTenant) {
               tenantId = retryErr.correctTenant;
               msalClient = await createMsalClient(accountAlias, clientId, tenantId);
-              result = await deviceCodeLogin(msalClient, { verbose: globalOpts.verbose });
+              result = await deviceCodeLogin(msalClient, { verbose: globalOpts.verbose, scopes: loginScopes });
             } else {
               throw retryErr;
             }
           }
         } else {
           // Interactive flow — opens system browser for OAuth2 authorization
-          result = await interactiveLogin(msalClient);
+          result = await interactiveLogin(msalClient, { scopes: loginScopes });
         }
 
         // Validate that the login token doesn't have dangerous scopes (Mail.Send)

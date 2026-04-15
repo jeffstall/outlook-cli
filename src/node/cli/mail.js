@@ -28,6 +28,7 @@ import { loadInput, mergeInput, resolveBody } from '../input.js';
 import { resolveAlias } from '../contacts/aliases.js';
 import { saveResultIds, resolveId } from '../output/last-results.js';
 import { createInterface } from 'readline';
+import { assertWriteAllowed } from '../security/write-guard.js';
 
 /**
  * Prompt the user for yes/no confirmation. Returns true if user typed y/yes.
@@ -124,7 +125,7 @@ async function buildClient(globalOpts) {
   const delegateFor = globalOpts.as ? resolveAlias(globalOpts.as) : undefined;
   const { account, alias } = await resolveAccount(globalOpts.account);
   const client = await createGraphClient(alias, account, { delegateFor });
-  return { client, accountEmail: account.email };
+  return { client, accountEmail: account.email, accountAlias: alias };
 }
 
 export function registerMailCommands(program) {
@@ -249,7 +250,8 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      const { client, accountEmail } = await buildClient(globalOpts);
+      const { client, accountEmail, accountAlias } = await buildClient(globalOpts);
+      assertWriteAllowed(accountAlias, 'create draft');
 
       const bodyResult = await resolveBody(opts);
 
@@ -311,7 +313,8 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      const { client } = await buildClient(globalOpts);
+      const { client, accountAlias } = await buildClient(globalOpts);
+      assertWriteAllowed(accountAlias, 'create reply draft');
 
       const replyAll = opts.replyAll || opts.all || false;
       const bodyResult = await resolveBody(opts);
@@ -368,7 +371,8 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      const { client } = await buildClient(globalOpts);
+      const { client, accountAlias } = await buildClient(globalOpts);
+      assertWriteAllowed(accountAlias, 'create forward draft');
 
       let comment = opts.comment || '';
       if (opts.bodyFile) {
@@ -421,7 +425,8 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      const { client } = await buildClient(globalOpts);
+      const { client, accountAlias } = await buildClient(globalOpts);
+      assertWriteAllowed(accountAlias, 'move message');
 
       if (needsConfirmation(globalOpts, opts)) {
         const ok = await confirm(`Move message to "${opts.folder}"?`);
@@ -451,7 +456,8 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      const { client } = await buildClient(globalOpts);
+      const { client, accountAlias } = await buildClient(globalOpts);
+      assertWriteAllowed(accountAlias, 'flag message');
 
       const flagged = !opts.unflag;
       await mailApi.flagMessage(client, id, flagged);
@@ -475,7 +481,8 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      const { client } = await buildClient(globalOpts);
+      const { client, accountAlias } = await buildClient(globalOpts);
+      assertWriteAllowed(accountAlias, 'mark message read/unread');
 
       const isRead = !opts.unread;
       await mailApi.markRead(client, id, isRead);
@@ -503,7 +510,8 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      const { client } = await buildClient(globalOpts);
+      const { client, accountAlias } = await buildClient(globalOpts);
+      assertWriteAllowed(accountAlias, 'send draft');
 
       if (needsConfirmation(globalOpts, opts)) {
         const msg = await mailApi.getMessage(client, id, {});
@@ -544,7 +552,8 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      const { client } = await buildClient(globalOpts);
+      const { client, accountAlias } = await buildClient(globalOpts);
+      assertWriteAllowed(accountAlias, 'delete message');
 
       if (needsConfirmation(globalOpts, opts)) {
         const ok = await confirm('Delete this message? (moves to Deleted Items)');
