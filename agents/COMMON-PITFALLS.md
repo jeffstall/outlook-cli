@@ -546,3 +546,25 @@ The `setRestrictivePermissions()` and `ensureDirectoryPermissions()` functions s
 
 See: `src/node/auth/token-cache.js`, `src/dotnet/Auth/TokenCacheHelper.cs`
 
+## 43. Adding MSAL Scopes Breaks Existing Tokens — REQUIRES RE-AUTH
+
+**This is a breaking change for existing users.** When you add new scopes to the MSAL scope list (e.g., `Files.Read`, `Files.ReadWrite`), every existing cached token becomes invalid because:
+
+1. User logged in with scopes `[A, B, C]` — token cached with those scopes
+2. Code now requests scopes `[A, B, C, D, E]` via `acquireTokenSilent`
+3. MSAL compares: cached token has `[A, B, C]` but request asks for `[A, B, C, D, E]`
+4. MSAL throws `InteractionRequiredAuthError` (Node.js) or `MsalUiRequiredException` (C#)
+5. User sees "Re-authentication required" and must run `auth login` again
+
+**There is no automatic scope upgrade.** MSAL does not incrementally consent — it's all-or-nothing.
+
+**When adding scopes, you MUST:**
+- Document the re-auth requirement in the commit message and release notes
+- Add a migration note to `docs/usage/errors.md` explaining what happened and why
+- Consider adding a version check that detects the scope mismatch and shows a targeted message like: "New permissions required (Files.Read). Run `outlook-cli auth login --account <alias>` to grant access."
+- Update `docs/self-hosting.md` if the Azure App Registration needs new API permissions configured
+
+**The error message users see is clear** (GraphClient handles `interaction_required`), but the *reason* is not obvious. Users don't know that a code update changed the scope list.
+
+See: `src/node/auth/msal-client.js:33-50` (Node.js scopes), `src/dotnet/Auth/MsalClientFactory.cs:37-52` (C# scopes), `src/node/graph/client.js:111-130` (error handling)
+
