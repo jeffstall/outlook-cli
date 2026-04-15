@@ -14,7 +14,8 @@ Access Microsoft Outlook email, calendar, and contacts from NanoClaw agent conta
 
 ## Security
 
-- **Cannot send email.** The Azure app registration excludes `Mail.Send`.
+- **Configurable permissions.** Scope restrictions per account via `accounts.json`. Read-only accounts prevent all write operations.
+- **PII redaction.** Use `--redact` to strip sensitive data before the agent sees email content.
 - **All write operations use `--yes --json`** to skip interactive prompts.
 - Token cache is AES-256-GCM encrypted. Set `OUTLOOK_CLI_PASSPHRASE` for consistent encryption across container restarts.
 
@@ -95,14 +96,19 @@ You have access to `outlook-cli` for reading and managing Outlook email and cale
 
 Commands (always use --json for structured output, --yes to skip prompts):
 - `outlook-cli mail inbox --json` — List inbox
+- `outlook-cli mail inbox --json --redact` — List inbox with PII redacted
 - `outlook-cli mail read MESSAGE_ID --json --plain` — Read a message
+- `outlook-cli mail read MESSAGE_ID --json --redact` — Read with PII redacted
+- `outlook-cli mail read MESSAGE_ID --json --attachments` — Read with attachment list
+- `outlook-cli mail attachments MESSAGE_ID --json` — List attachment metadata
 - `outlook-cli mail search "query" --json` — Search messages
 - `outlook-cli mail draft --to "addr" --subject "subj" --body "text" --yes --json` — Create draft
+- `outlook-cli mail draft --to "addr" --subject "subj" --body "text" --attach file.pdf --yes --json` — Draft with attachment
 - `outlook-cli mail reply MESSAGE_ID --body "text" --yes --json` — Reply
 - `outlook-cli calendar today --json` — Today's events
 - `outlook-cli contacts search "name" --json` — Find contacts
 
-Cannot send email — only create drafts.
+Permissions are configurable per account. Read-only accounts can only read mail and calendar.
 ```
 
 ## Available Commands
@@ -112,18 +118,28 @@ Cannot send email — only create drafts.
 ```bash
 outlook-cli mail inbox --json
 outlook-cli mail inbox --unread --json
+outlook-cli mail inbox --top 50 --json                           # Pagination
+outlook-cli mail inbox --page next --json                        # Auto-paginate
+outlook-cli mail inbox --json --redact                           # PII-safe
 outlook-cli mail read MESSAGE_ID --json --plain
+outlook-cli mail read MESSAGE_ID --json --attachments            # With attachment list
+outlook-cli mail read MESSAGE_ID --json --redact                 # PII-safe
 outlook-cli mail search "search query" --json
 outlook-cli mail folders --json
+outlook-cli mail attachments MESSAGE_ID --json                   # List attachments
+outlook-cli mail download-attachment MSG_ID ATT_ID --output-dir ./downloads
 ```
 
-### Email — Write (creates drafts, never sends)
+### Email — Write
 
 ```bash
 outlook-cli mail draft --to "recipient@example.com" --subject "Subject" --body "Body" --yes --json
+outlook-cli mail draft --to "..." --subject "..." --body "..." --attach file.pdf --yes --json
 outlook-cli mail reply MESSAGE_ID --body "Reply text" --yes --json
 outlook-cli mail forward MESSAGE_ID --to "recipient@example.com" --yes --json
+outlook-cli mail send MESSAGE_ID --yes --json
 outlook-cli mail move MESSAGE_ID --folder "Archive" --yes --json
+outlook-cli mail delete MESSAGE_ID --yes --json
 outlook-cli mail flag MESSAGE_ID --json
 outlook-cli mail mark-read MESSAGE_ID --json
 ```
