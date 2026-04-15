@@ -631,3 +631,28 @@ Run through this checklist before pushing any change. Not every item applies to 
 - [ ] No `export default` in Node.js modules
 - [ ] All imports use `.js` extensions
 ```
+
+## Documentation Update Rule — MANDATORY
+
+When any command, option, flag, or output format changes, the corresponding documentation in `docs/usage/` **must** be updated in the same commit. The per-command reference files are the user-facing truth:
+
+| Changed | Update |
+|---|---|
+| New command or subcommand | Add to the relevant `docs/usage/*.md` file |
+| New option on existing command | Add to the option table with description, default, and example |
+| Changed option name (e.g., `--tz` → `--timezone`) | Update all references in docs |
+| Changed output format | Update example output in docs |
+| Changed error messages | Update troubleshooting tables |
+| New feature (watch mode, etc.) | Add detailed section with examples |
+
+**Users copy/paste from these docs.** If the docs say `--reply-all` but the CLI actually uses `--all`, users get errors and lose trust. Every example must actually work when pasted into a terminal.
+
+The per-command files in `docs/usage/` are:
+- `README.md` — Global options, short IDs, output formats
+- `mail.md` — All mail subcommands
+- `calendar.md` — All calendar subcommands
+- `contacts.md` — Contacts search + alias management
+- `auth.md` — Login/logout/status
+- `account.md` — Account management
+- `watch.md` — Watch modes and options
+- `diagnostics.md` — Doctor, log, upgrade, telemetry
