@@ -30,6 +30,10 @@ import {
   flagMessage,
   markRead,
   sendDraft,
+  listAttachments,
+  getAttachment,
+  addAttachment,
+  createUploadSession,
 } from '../../../src/node/graph/mail.js';
 
 // ── Helper: mock Graph client ───────────────────────────────────────────
@@ -481,5 +485,146 @@ describe('edge cases', () => {
     const client = createMockClient({ get: { value: [{ id: '1', subject: longSubject }] } });
     const result = await listMessages(client);
     expect(result.messages[0].subject).toBe(longSubject);
+  });
+});
+
+// ── Attachment operations ───────────────────────────────────────────────
+// Tests for listAttachments, getAttachment, addAttachment, and createUploadSession.
+// These verify correct URL construction, request body formatting, and response handling.
+
+describe('listAttachments', () => {
+  it('should list attachments for a message', async () => {
+    const mockAttachments = [
+      { id: 'att1', name: 'report.pdf', contentType: 'application/pdf', size: 102400, isInline: false },
+      { id: 'att2', name: 'logo.png', contentType: 'image/png', size: 5120, isInline: true },
+    ];
+    const client = createMockClient({ get: { value: mockAttachments } });
+
+    const result = await listAttachments(client, 'msg-123');
+
+    expect(result).toHaveLength(2);
+    expect(result[0].name).toBe('report.pdf');
+    expect(result[1].isInline).toBe(true);
+    expect(client.get).toHaveBeenCalledWith(
+      expect.stringContaining('/me/messages/msg-123/attachments')
+    );
+  });
+
+  it('should return empty array when no attachments', async () => {
+    const client = createMockClient({ get: { value: [] } });
+    const result = await listAttachments(client, 'msg-456');
+    expect(result).toEqual([]);
+  });
+
+  it('should handle response with no value array', async () => {
+    const client = createMockClient({ get: {} });
+    const result = await listAttachments(client, 'msg-789');
+    expect(result).toEqual([]);
+  });
+
+  it('should use delegate path for shared mailboxes', async () => {
+    const client = createMockClient({ get: { value: [] } });
+    client.userPath = '/users/shared%40example.com';
+
+    await listAttachments(client, 'msg-shared');
+
+    expect(client.get).toHaveBeenCalledWith(
+      expect.stringContaining('/users/shared%40example.com/messages/msg-shared/attachments')
+    );
+  });
+
+  it('should include $select for metadata-only fields', async () => {
+    const client = createMockClient({ get: { value: [] } });
+    await listAttachments(client, 'msg-select');
+
+    const url = client.get.mock.calls[0][0];
+    expect(url).toContain('$select=');
+    expect(url).toContain('name');
+    expect(url).toContain('size');
+    expect(url).not.toContain('contentBytes');
+  });
+});
+
+describe('getAttachment', () => {
+  it('should get attachment with content bytes', async () => {
+    const mockAttachment = {
+      id: 'att1',
+      name: 'document.pdf',
+      contentType: 'application/pdf',
+      contentBytes: 'SGVsbG8gV29ybGQ=',
+      size: 11,
+    };
+    const client = createMockClient({ get: mockAttachment });
+
+    const result = await getAttachment(client, 'msg-123', 'att1');
+
+    expect(result.contentBytes).toBe('SGVsbG8gV29ybGQ=');
+    expect(client.get).toHaveBeenCalledWith(
+      expect.stringContaining('/me/messages/msg-123/attachments/att1')
+    );
+  });
+
+  it('should encode special characters in IDs', async () => {
+    const client = createMockClient({ get: {} });
+    await getAttachment(client, 'msg+special/chars', 'att+id/test');
+
+    const url = client.get.mock.calls[0][0];
+    expect(url).toContain(encodeURIComponent('msg+special/chars'));
+    expect(url).toContain(encodeURIComponent('att+id/test'));
+  });
+});
+
+describe('addAttachment', () => {
+  it('should POST a file attachment to a draft', async () => {
+    const client = createMockClient({ post: { id: 'new-att-1' } });
+
+    const result = await addAttachment(client, 'draft-123', {
+      name: 'test.txt',
+      contentType: 'text/plain',
+      contentBytes: 'dGVzdCBjb250ZW50',
+    });
+
+    expect(result.id).toBe('new-att-1');
+    expect(client.post).toHaveBeenCalledWith(
+      expect.stringContaining('/me/messages/draft-123/attachments'),
+      expect.objectContaining({
+        '@odata.type': '#microsoft.graph.fileAttachment',
+        name: 'test.txt',
+        contentType: 'text/plain',
+        contentBytes: 'dGVzdCBjb250ZW50',
+      })
+    );
+  });
+
+  it('should default contentType to application/octet-stream', async () => {
+    const client = createMockClient({ post: {} });
+
+    await addAttachment(client, 'draft-456', {
+      name: 'mystery.bin',
+      contentBytes: 'AAAA',
+    });
+
+    const body = client.post.mock.calls[0][1];
+    expect(body.contentType).toBe('application/octet-stream');
+  });
+});
+
+describe('createUploadSession', () => {
+  it('should POST upload session descriptor for large files', async () => {
+    const client = createMockClient({
+      post: { uploadUrl: 'https://upload.example.com/session-123' },
+    });
+
+    const descriptor = {
+      AttachmentItem: { attachmentType: 'file', name: 'large-video.mp4', size: 50000000 },
+    };
+
+    const result = await createUploadSession(client, 'draft-789', descriptor);
+
+    expect(result.uploadUrl).toContain('session-123');
+    expect(client.post).toHaveBeenCalledWith(
+      expect.stringContaining('/me/messages/draft-789/attachments/createUploadSession'),
+      descriptor
+    );
   });
 });

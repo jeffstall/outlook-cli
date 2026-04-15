@@ -255,3 +255,73 @@ export async function sendDraft(client, messageId) {
 export async function deleteMessage(client, messageId) {
   return client.delete(`${client.userPath}/messages/${encodeURIComponent(messageId)}`);
 }
+
+// ─── Attachment operations ───────────────────────────────────────────
+
+/** Default $select fields for attachment metadata. */
+const ATTACHMENT_FIELDS = 'id,name,contentType,size,isInline,lastModifiedDateTime';
+
+/**
+ * List attachments on a message.
+ *
+ * Graph endpoint: GET {userPath}/messages/{id}/attachments
+ * Returns metadata only (not content bytes) to keep payloads small.
+ * Use getAttachment() to download individual attachment content.
+ */
+export async function listAttachments(client, messageId, options = {}) {
+  const select = options.select || ATTACHMENT_FIELDS;
+  const path = `${client.userPath}/messages/${encodeURIComponent(messageId)}/attachments?$select=${select}`;
+  const response = await client.get(path);
+  return response.value || [];
+}
+
+/**
+ * Get a single attachment with content bytes.
+ *
+ * Graph endpoint: GET {userPath}/messages/{msgId}/attachments/{attId}
+ * Returns the full attachment object including contentBytes (base64-encoded).
+ * For file attachments, contentBytes is the binary content of the file.
+ */
+export async function getAttachment(client, messageId, attachmentId) {
+  const path = `${client.userPath}/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachmentId)}`;
+  return client.get(path);
+}
+
+/**
+ * Add a file attachment to a draft message.
+ *
+ * Graph endpoint: POST {userPath}/messages/{id}/attachments
+ * The attachment body must include name, contentType, and contentBytes (base64).
+ * Maximum size for inline attachments is 3MB. For larger files, use upload sessions.
+ *
+ * @param {object} client - GraphClient instance
+ * @param {string} messageId - Draft message ID
+ * @param {object} attachment - { name, contentType, contentBytes }
+ *   contentBytes must be base64-encoded string of the file content.
+ */
+export async function addAttachment(client, messageId, attachment) {
+  const body = {
+    '@odata.type': '#microsoft.graph.fileAttachment',
+    name: attachment.name,
+    contentType: attachment.contentType || 'application/octet-stream',
+    contentBytes: attachment.contentBytes,
+  };
+  const path = `${client.userPath}/messages/${encodeURIComponent(messageId)}/attachments`;
+  return client.post(path, body);
+}
+
+/**
+ * Create an upload session for large attachments (>3MB).
+ *
+ * Graph endpoint: POST {userPath}/messages/{id}/attachments/createUploadSession
+ * Returns an uploadUrl for chunked upload via PUT requests.
+ * Caller must handle the chunked upload protocol (PUT with Content-Range headers).
+ *
+ * @param {object} client - GraphClient instance
+ * @param {string} messageId - Draft message ID
+ * @param {object} descriptor - { AttachmentItem: { attachmentType, name, size } }
+ */
+export async function createUploadSession(client, messageId, descriptor) {
+  const path = `${client.userPath}/messages/${encodeURIComponent(messageId)}/attachments/createUploadSession`;
+  return client.post(path, descriptor);
+}

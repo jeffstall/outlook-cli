@@ -31,6 +31,14 @@ import { savePageState, getPageState } from '../output/page-state.js';
 import { createInterface } from 'readline';
 import { assertWriteAllowed } from '../security/write-guard.js';
 
+/** Format byte count as human-readable file size (e.g., "2.4 MB"). */
+function formatFileSize(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+}
+
 /**
  * Prompt the user for yes/no confirmation. Returns true if user typed y/yes.
  * Uses readline to avoid blocking stdin for the rest of the process.
@@ -214,11 +222,13 @@ export function registerMailCommands(program) {
     .option('--plain', 'request plain text body')
     .option('--body-preview', 'show only the body preview (~255 chars) instead of full body')
     .option('--truncate <chars>', 'truncate body to specified number of characters')
+    .option('--attachments', 'include attachment list in output')
     .action(async (messageId, options) => {
       const globalOpts = program.opts();
       const jsonInput = await loadInput(options.input);
       const opts = mergeInput(jsonInput, {
         plain: options.plain, bodyPreview: options.bodyPreview, truncate: options.truncate,
+        attachments: options.attachments,
       });
       const id = resolveId(messageId || opts.messageId);
 
@@ -237,6 +247,16 @@ export function registerMailCommands(program) {
         const maxChars = parseInt(opts.truncate);
         if (message.body.content.length > maxChars) {
           message.body.content = message.body.content.slice(0, maxChars) + '\n\n... [truncated at ' + maxChars + ' chars, full body is ' + message.body.content.length + ' chars]';
+        }
+      }
+
+      // Fetch attachment metadata if requested or if message has attachments in JSON mode
+      if (opts.attachments || (message.hasAttachments && globalOpts.format === 'json')) {
+        try {
+          message.attachmentList = await mailApi.listAttachments(client, id);
+        } catch (err) {
+          console.error(`Warning: Could not fetch attachments: ${err.message}`);
+          message.attachmentList = [];
         }
       }
 
@@ -321,6 +341,45 @@ export function registerMailCommands(program) {
       await output(folders, 'folderList', globalOpts);
     });
 
+  // ── Attachment commands ─────────────────────────────────
+
+  mail
+    .command('attachments <messageId>')
+    .description('List attachments on a message')
+    .action(async (messageId, options) => {
+      const globalOpts = program.opts();
+      const id = resolveId(messageId);
+      const { client } = await buildClient(globalOpts);
+      const attachments = await mailApi.listAttachments(client, id);
+      await output(attachments, 'attachmentList', globalOpts);
+    });
+
+  mail
+    .command('download-attachment <messageId> <attachmentId>')
+    .description('Download an attachment to a file')
+    .option('--output-dir <dir>', 'directory to save attachment (default: current directory)', '.')
+    .action(async (messageId, attachmentId, options) => {
+      const globalOpts = program.opts();
+      const msgId = resolveId(messageId);
+      const { client } = await buildClient(globalOpts);
+
+      const attachment = await mailApi.getAttachment(client, msgId, attachmentId);
+      if (!attachment || !attachment.contentBytes) {
+        console.error('Error: Attachment has no downloadable content.');
+        process.exitCode = 1;
+        return;
+      }
+
+      const { writeFileSync, mkdirSync } = await import('fs');
+      const { join } = await import('path');
+
+      mkdirSync(options.outputDir, { recursive: true });
+      const fileName = attachment.name || `attachment-${attachmentId}`;
+      const filePath = join(options.outputDir, fileName);
+      writeFileSync(filePath, Buffer.from(attachment.contentBytes, 'base64'));
+      console.log(`Downloaded: ${filePath} (${formatFileSize(attachment.size || 0)})`);
+    });
+
   // ── Write commands ─────────────────────────────────────
 
   mail
@@ -335,6 +394,7 @@ export function registerMailCommands(program) {
     .option('--cc <addresses>', 'CC recipients (comma-separated)')
     .option('--bcc <addresses>', 'BCC recipients (comma-separated)')
     .option('--importance <level>', 'importance: low, normal, high', 'normal')
+    .option('--attach <file...>', 'attach file(s) to the draft')
     .option('--yes', 'skip confirmation')
     .action(async (options) => {
       const globalOpts = program.opts();
@@ -343,7 +403,7 @@ export function registerMailCommands(program) {
         to: options.to, subject: options.subject, body: options.body,
         bodyFile: options.bodyFile, bodyContentType: options.bodyContentType,
         cc: options.cc, bcc: options.bcc, importance: options.importance,
-        yes: options.yes,
+        attach: options.attach, yes: options.yes,
       });
 
       if (!opts.to) {
@@ -391,6 +451,43 @@ export function registerMailCommands(program) {
       }
 
       const result = await mailApi.createDraft(client, draft);
+
+      // Attach files to the draft if --attach was specified
+      if (opts.attach && opts.attach.length > 0) {
+        const { readFileSync } = await import('fs');
+        const { basename, extname } = await import('path');
+        const draftId = result.id;
+
+        for (const filePath of opts.attach) {
+          try {
+            const fileData = readFileSync(filePath);
+            const fileName = basename(filePath);
+            const ext = extname(filePath).toLowerCase();
+            // Common MIME type mapping for frequently-attached file types
+            const mimeTypes = {
+              '.pdf': 'application/pdf', '.doc': 'application/msword',
+              '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+              '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+              '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+              '.gif': 'image/gif', '.txt': 'text/plain', '.csv': 'text/csv',
+              '.zip': 'application/zip', '.html': 'text/html',
+            };
+            const contentType = mimeTypes[ext] || 'application/octet-stream';
+            const contentBytes = fileData.toString('base64');
+
+            if (fileData.length > 3 * 1024 * 1024) {
+              console.error(`Warning: ${fileName} is ${formatFileSize(fileData.length)}, exceeds 3MB inline limit. Use upload session for large files.`);
+              continue;
+            }
+
+            await mailApi.addAttachment(client, draftId, { name: fileName, contentType, contentBytes });
+            console.log(`  Attached: ${fileName} (${formatFileSize(fileData.length)})`);
+          } catch (err) {
+            console.error(`Error attaching ${filePath}: ${err.message}`);
+          }
+        }
+      }
+
       await output(result, 'generic', globalOpts);
     });
 
