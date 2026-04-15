@@ -1,0 +1,140 @@
+# Integration Tests — Real Microsoft Graph API
+#
+# Runs integration tests against a live M365 account.
+# Triggered manually or on a nightly schedule.
+#
+# SECRETS REQUIRED:
+#   OUTLOOK_CLI_TEST_ACCOUNT — Account alias for test account
+#   OUTLOOK_CLI_PASSPHRASE   — Encryption passphrase for token cache
+#   OUTLOOK_CLI_ACCOUNTS_JSON — Base64-encoded accounts.json
+#   OUTLOOK_CLI_CACHE_ENC     — Base64-encoded encrypted token cache
+#
+# These secrets contain OAuth tokens — treat with care.
+# The test account should be a dedicated test mailbox, not a production account.
+
+name: Integration Tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_filter:
+        description: 'Test file filter (e.g., mail-read)'
+        required: false
+        default: ''
+      runtime:
+        description: 'Runtime to test'
+        required: false
+        default: 'node'
+        type: choice
+        options:
+          - node
+          - dotnet
+          - both
+  schedule:
+    # Run nightly at 2 AM UTC
+    - cron: '0 2 * * *'
+
+concurrency:
+  group: integration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  integration:
+    name: Integration (${{ matrix.runtime }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: ${{ github.event.inputs.runtime == 'both' && fromJSON('["node", "dotnet"]') || fromJSON(format('["{0}"]', github.event.inputs.runtime || 'node')) }}
+
+    env:
+      OUTLOOK_CLI_E2E: "1"
+      OUTLOOK_CLI_TEST_ACCOUNT: ${{ secrets.OUTLOOK_CLI_TEST_ACCOUNT }}
+      OUTLOOK_CLI_PASSPHRASE: ${{ secrets.OUTLOOK_CLI_PASSPHRASE }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-dotnet@v4
+        if: matrix.runtime == 'dotnet'
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Restore credentials
+        shell: bash
+        run: |
+          mkdir -p ~/.outlook-cli
+          echo "${{ secrets.OUTLOOK_CLI_ACCOUNTS_JSON }}" | base64 -d > ~/.outlook-cli/accounts.json
+          echo "${{ secrets.OUTLOOK_CLI_CACHE_ENC }}" | base64 -d > ~/.outlook-cli/cache-${{ secrets.OUTLOOK_CLI_TEST_ACCOUNT }}.enc
+
+      - name: Build C# (dotnet runtime only)
+        if: matrix.runtime == 'dotnet'
+        run: >
+          dotnet publish src/dotnet/OutlookCli.csproj
+          -r win-x64 --self-contained /p:PublishAot=true
+          -o publish/win-x64
+
+      - name: Set runtime binary
+        if: matrix.runtime == 'dotnet'
+        shell: bash
+        run: echo "OUTLOOK_CLI_BIN=publish/win-x64/outlook-cli.exe" >> $GITHUB_ENV
+
+      - name: Run integration tests
+        shell: bash
+        run: |
+          FILTER="${{ github.event.inputs.test_filter }}"
+          if [ -n "$FILTER" ]; then
+            npx vitest run "test/integration/*${FILTER}*"
+          else
+            # Run one file at a time to avoid rate limits
+            for f in test/integration/*.test.js; do
+              echo "=== Running: $f ==="
+              npx vitest run "$f" || true
+            done
+          fi
+
+      - name: Generate test report
+        if: always()
+        run: npm run test:report:json > test-results/integration-report.json 2>&1 || true
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-results-${{ matrix.runtime }}
+          path: test-results/
+          retention-days: 30
+
+      - name: Post summary
+        if: always()
+        shell: bash
+        run: |
+          echo "## 🔗 Integration Test Results (${{ matrix.runtime }})" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          if [ -f test-results/vitest-report.json ]; then
+            node -e "
+              const r = JSON.parse(require('fs').readFileSync('test-results/vitest-report.json','utf8'));
+              const passed = r.testResults?.reduce((s,f) => s + f.assertionResults?.filter(t => t.status === 'passed').length, 0) || 0;
+              const failed = r.testResults?.reduce((s,f) => s + f.assertionResults?.filter(t => t.status === 'failed').length, 0) || 0;
+              console.log('| Metric | Value |');
+              console.log('|--------|-------|');
+              console.log('| Passed | ' + passed + ' |');
+              console.log('| Failed | ' + failed + ' |');
+              console.log('| Total  | ' + (passed + failed) + ' |');
+            " >> $GITHUB_STEP_SUMMARY
+          else
+            echo "No test results found." >> $GITHUB_STEP_SUMMARY
+          fi
+
+      - name: Cleanup credentials
+        if: always()
+        shell: bash
+        run: rm -rf ~/.outlook-cli/
