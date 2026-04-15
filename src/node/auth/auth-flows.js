@@ -64,6 +64,8 @@ export async function interactiveLogin(msalClient) {
 
   // Steps 3-7: Start server, open browser, wait for callback, exchange code
   return new Promise((resolve, reject) => {
+    let authTimeout;
+
     const server = createServer(async (req, res) => {
       try {
         const url = new URL(req.url, `http://localhost:${port}`);
@@ -76,7 +78,8 @@ export async function interactiveLogin(msalClient) {
             const errorDescription = url.searchParams.get('error_description') || error;
             res.writeHead(400, { 'Content-Type': 'text/html' });
             res.end(`<html><body><h2>Authentication failed</h2><p>${errorDescription}</p><p>You can close this window.</p></body></html>`);
-            server.close();
+            clearTimeout(authTimeout);
+            closeServer(server);
             reject(new Error(errorDescription));
             return;
           }
@@ -84,7 +87,8 @@ export async function interactiveLogin(msalClient) {
           if (!code) {
             res.writeHead(400, { 'Content-Type': 'text/html' });
             res.end('<html><body><h2>No authorization code received</h2><p>You can close this window.</p></body></html>');
-            server.close();
+            clearTimeout(authTimeout);
+            closeServer(server);
             reject(new Error('No authorization code in callback'));
             return;
           }
@@ -102,7 +106,8 @@ export async function interactiveLogin(msalClient) {
 
           res.writeHead(200, { 'Content-Type': 'text/html' });
           res.end('<html><body><h2>✓ Authentication successful!</h2><p>You can close this window and return to the terminal.</p></body></html>');
-          server.close();
+          clearTimeout(authTimeout);
+          closeServer(server);
           resolve(response);
         } else {
           res.writeHead(404);
@@ -111,7 +116,8 @@ export async function interactiveLogin(msalClient) {
       } catch (err) {
         res.writeHead(500, { 'Content-Type': 'text/html' });
         res.end(`<html><body><h2>Error</h2><p>${err.message}</p></body></html>`);
-        server.close();
+        clearTimeout(authTimeout);
+        closeServer(server);
         reject(err);
       }
     });
@@ -124,6 +130,7 @@ export async function interactiveLogin(msalClient) {
     });
 
     server.on('error', (err) => {
+      clearTimeout(authTimeout);
       if (err.code === 'EADDRINUSE') {
         reject(new Error(`Port ${port} is in use. Close the other application or use --device-code instead.`));
       } else {
@@ -132,8 +139,8 @@ export async function interactiveLogin(msalClient) {
     });
 
     // Safety timeout — if user doesn't complete auth in 5 minutes, clean up
-    setTimeout(() => {
-      server.close();
+    authTimeout = setTimeout(() => {
+      closeServer(server);
       reject(new Error('Authentication timed out after 5 minutes. Try again or use --device-code.'));
     }, 5 * 60 * 1000);
   });
@@ -320,6 +327,19 @@ async function preflightDeviceCodeCheck(clientId, authority, scopes, options) {
     }
   }
   return undefined;
+}
+
+/**
+ * Force-close an HTTP server and all its connections.
+ * server.close() alone only stops accepting new connections — existing
+ * keep-alive connections keep the event loop alive indefinitely.
+ */
+function closeServer(server) {
+  if (server.closeAllConnections) {
+    // Node.js 18.2+ — force-destroy all active sockets
+    server.closeAllConnections();
+  }
+  server.close();
 }
 
 /**

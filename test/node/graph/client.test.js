@@ -69,8 +69,11 @@ function make204Response() {
 async function createTestClient(delegateFor) {
   createMsalClient.mockResolvedValue({});
   acquireTokenSilently.mockResolvedValue({
-    accessToken: 'test-token-123',
-    expiresOn: new Date(Date.now() + 3600_000),
+    result: {
+      accessToken: 'test-token-123',
+      expiresOn: new Date(Date.now() + 3600_000),
+    },
+    reason: null,
   });
   validateTokenScopes.mockImplementation(() => {});
 
@@ -131,7 +134,7 @@ describe('token acquisition', () => {
 
   it('should throw when no valid token', async () => {
     createMsalClient.mockResolvedValue({});
-    acquireTokenSilently.mockResolvedValue(null);
+    acquireTokenSilently.mockResolvedValue({ result: null, reason: 'no_account' });
     validateTokenScopes.mockImplementation(() => {});
 
     const client = await createGraphClient('test', {
@@ -168,8 +171,11 @@ describe('401 retry', () => {
 
     // Return fresh token on retry
     acquireTokenSilently.mockResolvedValue({
-      accessToken: 'fresh-token',
-      expiresOn: new Date(Date.now() + 3600_000),
+      result: {
+        accessToken: 'fresh-token',
+        expiresOn: new Date(Date.now() + 3600_000),
+      },
+      reason: null,
     });
 
     const result = await client.get('/me/messages');
@@ -362,12 +368,40 @@ describe('network error handling', () => {
     client._cachedToken = null;
     client._tokenExpiry = 0;
 
-    mockAcquire.mockResolvedValueOnce(null);
+    mockAcquire.mockResolvedValueOnce({ result: null, reason: 'no_account' });
 
     const err = await client.get('/me/messages').catch(e => e);
     expect(err.name).toBe('AuthError');
     expect(err.code).toBe('AUTH_NO_TOKEN');
     expect(err.suggestedAction).toContain('auth login');
+  });
+
+  it('should throw specific AuthError when refresh token expired', async () => {
+    const { acquireTokenSilently: mockAcquire } = await import('../../../src/node/auth/msal-client.js');
+    const client = await createTestClient();
+    client._cachedToken = null;
+    client._tokenExpiry = 0;
+
+    mockAcquire.mockResolvedValueOnce({ result: null, reason: 'refresh_token_expired' });
+
+    const err = await client.get('/me/messages').catch(e => e);
+    expect(err.name).toBe('AuthError');
+    expect(err.code).toBe('AUTH_TOKEN_EXPIRED');
+    expect(err.message).toContain('expired');
+  });
+
+  it('should throw specific AuthError when password changed', async () => {
+    const { acquireTokenSilently: mockAcquire } = await import('../../../src/node/auth/msal-client.js');
+    const client = await createTestClient();
+    client._cachedToken = null;
+    client._tokenExpiry = 0;
+
+    mockAcquire.mockResolvedValueOnce({ result: null, reason: 'password_changed' });
+
+    const err = await client.get('/me/messages').catch(e => e);
+    expect(err.name).toBe('AuthError');
+    expect(err.code).toBe('AUTH_PASSWORD_CHANGED');
+    expect(err.suggestedAction).toContain('new password');
   });
 });
 
