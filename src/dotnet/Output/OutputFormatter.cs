@@ -184,7 +184,7 @@ public static class OutputFormatter
             }
 
             lines.Add("");
-            lines.Add($"{messages.GetArrayLength()} message(s) \u2014 use #N with read, reply, forward, move, flag, mark-read, send");
+            lines.Add($"{messages.GetArrayLength()} message(s) \u2014 use N (or \"#N\") with read, reply, forward, move, flag, mark-read, send");
             return string.Join('\n', lines);
         }
 

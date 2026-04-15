@@ -125,7 +125,7 @@ export function mailList(messages) {
   }
 
   lines.push('');
-  lines.push(`${messages.length} message(s) — use #N with read, reply, forward, move, flag, mark-read, send`);
+  lines.push(`${messages.length} message(s) — use N (or "#N") with read, reply, forward, move, flag, mark-read, send`);
   return lines.join('\n');
 }
 
