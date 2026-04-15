@@ -37,7 +37,8 @@ public static class MailService
     /// <param name="folder">Folder name (default: "Inbox").</param>
     /// <param name="top">Maximum number of messages to return (default: 25).</param>
     /// <param name="unreadOnly">If true, only return unread messages.</param>
-    public static async Task<JsonElement?> ListMessagesAsync(
+    /// <param name="skip">Number of messages to skip for pagination.</param>
+    public static async Task<(JsonElement? Messages, bool HasNextLink)> ListMessagesAsync(
         GraphClient client, string folder = "Inbox", int top = 25, bool unreadOnly = false, int skip = 0)
     {
         var orderby = Uri.EscapeDataString("receivedDateTime desc");
@@ -56,7 +57,8 @@ public static class MailService
         }
 
         var response = await client.GetAsync(path);
-        return GetValue(response);
+        var hasNext = HasNextLink(response);
+        return (GetValue(response), hasNext);
     }
 
     /// <summary>
@@ -94,7 +96,7 @@ public static class MailService
     /// <param name="client">Graph API client.</param>
     /// <param name="query">KQL search query.</param>
     /// <param name="top">Maximum number of results (default: 25).</param>
-    public static async Task<JsonElement?> SearchMessagesAsync(
+    public static async Task<(JsonElement? Messages, bool HasNextLink)> SearchMessagesAsync(
         GraphClient client, string query, int top = 25, int skip = 0)
     {
         var path = $"{client.UserPath}/messages?$search=\"{Uri.EscapeDataString(query)}\"" +
@@ -104,7 +106,8 @@ public static class MailService
             path += $"&$skip={skip}";
         }
         var response = await client.GetAsync(path);
-        return GetValue(response);
+        var hasNext = HasNextLink(response);
+        return (GetValue(response), hasNext);
     }
 
     /// <summary>
@@ -326,5 +329,11 @@ public static class MailService
             response.Value.TryGetProperty("value", out var value))
             return value;
         return response;
+    }
+
+    private static bool HasNextLink(JsonElement? response)
+    {
+        return response?.ValueKind == JsonValueKind.Object &&
+               response.Value.TryGetProperty("@odata.nextLink", out _);
     }
 }

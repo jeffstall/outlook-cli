@@ -27,6 +27,7 @@ import { output, resolveFormat } from '../output/render.js';
 import { loadInput, mergeInput, resolveBody } from '../input.js';
 import { resolveAlias } from '../contacts/aliases.js';
 import { saveResultIds, resolveId } from '../output/last-results.js';
+import { savePageState, getPageState } from '../output/page-state.js';
 import { createInterface } from 'readline';
 import { assertWriteAllowed } from '../security/write-guard.js';
 
@@ -139,26 +140,71 @@ export function registerMailCommands(program) {
     .option('--input <file>', 'load options from JSON file (use "-" for stdin)')
     .option('--top <n>', 'number of messages')
     .option('--skip <n>', 'skip first N messages (for pagination)')
+    .option('--page <direction>', 'page navigation: next or prev')
     .option('--unread', 'show unread only')
     .option('--folder <name>', 'folder name (default: Inbox)')
     .action(async (options) => {
       const globalOpts = program.opts();
       const jsonInput = await loadInput(options.input);
       const opts = mergeInput(jsonInput, {
-        top: options.top, skip: options.skip, unread: options.unread, folder: options.folder,
+        top: options.top, skip: options.skip, page: options.page,
+        unread: options.unread, folder: options.folder,
       });
 
       const { client } = await buildClient(globalOpts);
+      const top = parseInt(opts.top || '25');
+      let skip = parseInt(opts.skip || '0');
+
+      // Handle --page next/prev using saved cursor state
+      if (opts.page) {
+        const saved = getPageState('mail-inbox');
+        if (opts.page === 'next') {
+          if (!saved || !saved.nextLink) {
+            console.error('No more pages. You are at the last page of results.');
+            process.exit(1);
+          }
+          skip = saved.currentSkip + saved.top;
+        } else if (opts.page === 'prev') {
+          if (!saved || saved.currentSkip <= 0) {
+            console.error('Already at the first page.');
+            process.exit(1);
+          }
+          skip = Math.max(0, saved.currentSkip - saved.top);
+        } else {
+          console.error(`Invalid --page value: "${opts.page}". Use "next" or "prev".`);
+          process.exit(1);
+        }
+      }
 
       const result = await mailApi.listMessages(client, {
         folder: opts.folder || 'Inbox',
-        top: parseInt(opts.top || '25'),
-        skip: parseInt(opts.skip || '0'),
+        top,
+        skip,
         unreadOnly: opts.unread,
       });
 
+      // Save pagination state for --page next/prev
+      savePageState('mail-inbox', {
+        nextLink: result.nextLink,
+        currentSkip: skip,
+        top,
+        resultCount: result.messages.length,
+      });
+
       saveResultIds(result.messages);
-      await output(result.messages, 'mailList', globalOpts);
+
+      // Show pagination info if there are more pages
+      if (result.nextLink) {
+        await output(result.messages, 'mailList', globalOpts);
+        const page = Math.floor(skip / top) + 1;
+        console.error(`\nPage ${page} — use --page next for more results`);
+      } else {
+        await output(result.messages, 'mailList', globalOpts);
+        if (skip > 0) {
+          const page = Math.floor(skip / top) + 1;
+          console.error(`\nPage ${page} (last page) — use --page prev to go back`);
+        }
+      }
     });
 
   mail
@@ -189,25 +235,64 @@ export function registerMailCommands(program) {
     .option('--input <file>', 'load options from JSON file (use "-" for stdin)')
     .option('--top <n>', 'number of results')
     .option('--skip <n>', 'skip first N results (for pagination)')
+    .option('--page <direction>', 'page navigation: next or prev')
     .action(async (query, options) => {
       const globalOpts = program.opts();
       const jsonInput = await loadInput(options.input);
-      const opts = mergeInput(jsonInput, { top: options.top, skip: options.skip });
+      const opts = mergeInput(jsonInput, { top: options.top, skip: options.skip, page: options.page });
       const q = query || opts.query;
 
-      if (!q) {
+      if (!q && !opts.page) {
         console.error('Error: query is required (positional arg or "query" in --input JSON)');
         process.exit(1);
       }
 
       const { client } = await buildClient(globalOpts);
-      const result = await mailApi.searchMessages(client, q, {
-        top: parseInt(opts.top || '25'),
-        skip: parseInt(opts.skip || '0'),
+      const top = parseInt(opts.top || '25');
+      let skip = parseInt(opts.skip || '0');
+
+      if (opts.page) {
+        const saved = getPageState('mail-search');
+        if (opts.page === 'next') {
+          if (!saved || !saved.nextLink) {
+            console.error('No more pages. You are at the last page of results.');
+            process.exit(1);
+          }
+          skip = saved.currentSkip + saved.top;
+        } else if (opts.page === 'prev') {
+          if (!saved || saved.currentSkip <= 0) {
+            console.error('Already at the first page.');
+            process.exit(1);
+          }
+          skip = Math.max(0, saved.currentSkip - saved.top);
+        } else {
+          console.error(`Invalid --page value: "${opts.page}". Use "next" or "prev".`);
+          process.exit(1);
+        }
+      }
+
+      const result = await mailApi.searchMessages(client, q || '', {
+        top,
+        skip,
+      });
+
+      savePageState('mail-search', {
+        nextLink: result.nextLink,
+        currentSkip: skip,
+        top,
+        resultCount: result.messages.length,
       });
 
       saveResultIds(result.messages);
       await output(result.messages, 'mailList', globalOpts);
+
+      if (result.nextLink) {
+        const page = Math.floor(skip / top) + 1;
+        console.error(`\nPage ${page} — use --page next for more results`);
+      } else if (skip > 0) {
+        const page = Math.floor(skip / top) + 1;
+        console.error(`\nPage ${page} (last page) — use --page prev to go back`);
+      }
     });
 
   mail
