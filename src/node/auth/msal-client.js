@@ -180,9 +180,17 @@ export async function acquireTokenSilently(msalClient, options = {}) {
     const msg = err?.message || '';
     const errorCode = err?.errorCode || '';
 
-    // MSAL InteractionRequiredAuthError — user must re-login
+    // MSAL InteractionRequiredAuthError — user must re-login.
+    // Common cause: new scopes added to the scope list after a code update.
+    // The cached token doesn't have the new scopes, so MSAL can't refresh silently.
     if (err?.name === 'InteractionRequiredAuthError') {
-      return { result: null, reason: 'interaction_required' };
+      const isConsentRequired = errorCode === 'consent_required'
+        || msg.includes('consent_required')
+        || msg.includes('AADSTS65001');
+      return {
+        result: null,
+        reason: isConsentRequired ? 'consent_required' : 'interaction_required',
+      };
     }
 
     // invalid_grant — refresh token expired/revoked/password changed

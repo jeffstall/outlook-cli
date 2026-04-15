@@ -131,13 +131,22 @@ class GraphClient {
               suggestedAction: `Run \`outlook-cli auth login --account ${this.accountAlias}\` to complete MFA.`,
             }
           );
+        case 'consent_required':
+          throw new AuthError(
+            `New permissions required for account "${this.accountAlias}".`,
+            {
+              code: 'AUTH_CONSENT_REQUIRED',
+              suggestedAction: `Run \`outlook-cli auth login --account ${this.accountAlias}\` to grant new permissions. This happens after a CLI update that adds new features (e.g., OneDrive support).`,
+              technicalDetail: 'The cached token was granted with fewer scopes than the current version requires. A fresh login will request all needed permissions.',
+            }
+          );
         case 'interaction_required':
           throw new AuthError(
             `Re-authentication required for account "${this.accountAlias}".`,
             {
               code: 'AUTH_INTERACTION_REQUIRED',
-              suggestedAction: `Run \`outlook-cli auth login --account ${this.accountAlias}\` to re-authenticate.`,
-              technicalDetail: 'The identity provider requires interactive authentication.',
+              suggestedAction: `Run \`outlook-cli auth login --account ${this.accountAlias}\` to re-authenticate. This can happen after a CLI update that adds new permissions.`,
+              technicalDetail: 'The identity provider requires interactive authentication. This commonly occurs when new API scopes are added in a CLI update.',
             }
           );
         default:

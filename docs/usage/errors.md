@@ -53,6 +53,21 @@ outlook-cli account list                  # See available accounts
 outlook-cli auth login --account <alias>  # Create a new one
 ```
 
+### `Re-authentication required` / `New permissions required`
+
+**Cause:** A CLI update added new API permissions (scopes). Your cached token was granted with fewer scopes than the current version needs. MSAL cannot silently upgrade tokens — a fresh interactive login is required to consent to the new permissions.
+
+**This is expected after upgrading** outlook-cli to a version that adds new features (e.g., OneDrive support added `Files.Read` and `Files.ReadWrite` scopes). It is a one-time requirement per account.
+
+**Fix:**
+```bash
+outlook-cli auth login --account <alias>
+```
+
+**If using Azure App Registration in enterprise:** Your Azure admin may also need to grant admin consent for the new permissions in the App Registration portal before users can consent.
+
+**Technical detail:** MSAL's `acquireTokenSilent` compares requested scopes against the cached token's scopes. If the requested set is broader, it throws `InteractionRequiredAuthError` (Node.js) or `MsalUiRequiredException` (C#). There is no automatic incremental consent flow for silent token acquisition.
+
 ---
 
 ## Permission Errors

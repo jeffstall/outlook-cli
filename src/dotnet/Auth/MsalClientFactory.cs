@@ -151,9 +151,20 @@ public static class MsalClientFactory
             var scopes = GetScopesForAccount(accountConfig);
             return await app.AcquireTokenSilent(scopes, account).ExecuteAsync();
         }
-        catch (MsalUiRequiredException)
+        catch (MsalUiRequiredException ex)
         {
-            // Silent acquisition failed — refresh token revoked, expired, or password changed.
+            // Silent acquisition failed. Common causes:
+            //   1. New scopes added in a code update (cached token has fewer scopes)
+            //   2. Refresh token revoked or expired
+            //   3. Password changed or MFA policy changed
+            // In all cases, user must re-login to get a token with current scopes.
+            Console.Error.WriteLine($"? Re-authentication required.");
+            if (ex.Classification == UiRequiredExceptionClassification.ConsentRequired
+                || ex.ErrorCode == "consent_required")
+            {
+                Console.Error.WriteLine("   Cause: New permissions needed (likely after a CLI update).");
+            }
+            Console.Error.WriteLine($"   Fix: Run `outlook-cli auth login --account <alias>` to authenticate.");
             return null;
         }
         catch (MsalServiceException ex) when (ex.ErrorCode == "invalid_grant")
