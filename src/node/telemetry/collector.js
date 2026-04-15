@@ -93,6 +93,13 @@ export class TelemetryCollector {
     `);
     const tx = this.db.transaction((events) => {
       for (const e of events) {
+        // Pack extra fields into metadata that aren't in the schema
+        const extra = { ...e.metadata };
+        if (e.graphMethod) extra.graphMethod = e.graphMethod;
+        if (e.command) extra.command = e.command;
+        if (e.success !== undefined) extra.success = e.success;
+        const metadataJson = Object.keys(extra).length > 0 ? JSON.stringify(extra) : null;
+
         stmt.run(
           e.id, e.correlationId ?? null, e.timestamp, e.event, e.account ?? null,
           e.durationMs ?? null, e.waitMs ?? null, e.heapUsedMB ?? null, e.rssMB ?? null,
@@ -102,7 +109,7 @@ export class TelemetryCollector {
           e.graphBytesReceived ?? null,
           e.sqliteRowsAffected ?? null, e.sqliteQueryMs ?? null,
           e.watchJobId ?? null, e.watchCycleNumber ?? null, e.watchScheduleDriftMs ?? null,
-          e.metadata ? JSON.stringify(e.metadata) : null
+          metadataJson
         );
       }
     });
@@ -160,7 +167,24 @@ export class TelemetryCollector {
       if (options.event) { sql += ' AND event = ?'; params.push(options.event); }
       sql += ' ORDER BY timestamp DESC';
       if (options.limit) { sql += ' LIMIT ?'; params.push(options.limit); }
-      return this.db.prepare(sql).all(...params);
+      const rows = this.db.prepare(sql).all(...params);
+      // Map snake_case DB columns to camelCase JS properties
+      return rows.map(r => {
+        const meta = r.metadata ? JSON.parse(r.metadata) : {};
+        return {
+          id: r.id, timestamp: r.timestamp, event: r.event, account: r.account,
+          correlationId: r.correlation_id, durationMs: r.duration_ms, waitMs: r.wait_ms,
+          heapUsedMB: r.heap_used_mb, rssMB: r.rss_mb,
+          cpuUserMs: r.cpu_user_ms, cpuSystemMs: r.cpu_system_ms,
+          graphEndpoint: r.graph_endpoint,
+          graphMethod: meta.graphMethod ?? null,
+          graphStatusCode: r.graph_status_code, graphThrottled: !!r.graph_throttled,
+          graphRetryCount: r.graph_retry_count, graphPageCount: r.graph_page_count,
+          graphItemCount: r.graph_item_count, graphBytesReceived: r.graph_bytes_received,
+          command: meta.command ?? null, success: meta.success ?? null,
+          metadata: meta,
+        };
+      });
     }
     return this.getRecent(options);
   }
