@@ -169,6 +169,55 @@ public class GraphClient
         return await RequestAsync("DELETE", path, null, headers);
     }
 
+    /// <summary>Upload binary content via PUT (for file uploads).</summary>
+    /// <param name="path">Graph API path.</param>
+    /// <param name="content">Raw byte content.</param>
+    /// <param name="contentType">MIME type.</param>
+    public async Task<JsonElement?> PutBytesAsync(string path, byte[] content, string contentType)
+    {
+        var url = path.StartsWith("http") ? path : $"{GraphBase}{path}";
+        var token = await GetTokenAsync();
+
+        using var request = new HttpRequestMessage(HttpMethod.Put, url);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        request.Content = new ByteArrayContent(content);
+        request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(contentType);
+
+        var response = await _httpClient.SendAsync(request);
+
+        if (response.StatusCode == HttpStatusCode.NoContent)
+            return null;
+
+        var responseContent = await response.Content.ReadAsStringAsync();
+        if (!response.IsSuccessStatusCode)
+        {
+            JsonElement? errorBody = null;
+            try { errorBody = JsonDocument.Parse(responseContent).RootElement; } catch { }
+            throw GraphApiException.FromStatusCode((int)response.StatusCode, path);
+        }
+
+        return JsonDocument.Parse(responseContent).RootElement;
+    }
+
+    /// <summary>Download raw bytes from a Graph API path (for file downloads).</summary>
+    public async Task<byte[]> GetBytesAsync(string path)
+    {
+        var url = path.StartsWith("http") ? path : $"{GraphBase}{path}";
+        var token = await GetTokenAsync();
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        var response = await _httpClient.SendAsync(request);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            throw GraphApiException.FromStatusCode((int)response.StatusCode, path);
+        }
+
+        return await response.Content.ReadAsByteArrayAsync();
+    }
+
     /// <summary>
     /// Core HTTP request method with retry logic.
     ///

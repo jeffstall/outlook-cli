@@ -46,6 +46,8 @@ public static class MsalClientFactory
         "Calendars.Read",         // Read own calendar
         "Calendars.ReadWrite",    // Create events in own calendar
         "Calendars.Read.Shared",  // Read delegate calendars
+        "Files.Read",             // Read OneDrive files (list, download)
+        "Files.ReadWrite",        // Upload files, create folders, share links
         "offline_access",         // Gives us a refresh token for long-lived sessions
     };
 
@@ -106,6 +108,7 @@ public static class MsalClientFactory
         "Calendars.Read",
         "Calendars.Read.Shared",
         "Contacts.Read",
+        "Files.Read",             // Read-only accounts can browse/download OneDrive
         "offline_access",
     };
 

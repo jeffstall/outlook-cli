@@ -177,6 +177,13 @@ class GraphClient {
   }
 
   /**
+   * Make a PUT request to the Graph API (used for file uploads).
+   */
+  async put(path, body, options = {}) {
+    return this.request('PUT', path, body, options);
+  }
+
+  /**
    * Make a DELETE request to the Graph API.
    */
   async delete(path, options = {}) {
@@ -215,7 +222,11 @@ class GraphClient {
 
       const fetchOptions = { method, headers };
       if (body) {
-        fetchOptions.body = JSON.stringify(body);
+        // Buffer/ArrayBuffer bodies are sent raw (file uploads).
+        // Objects are JSON-serialized.
+        fetchOptions.body = Buffer.isBuffer(body) || body instanceof ArrayBuffer
+          ? body
+          : JSON.stringify(body);
       }
 
       // Abort controller provides request timeout protection
@@ -291,6 +302,32 @@ class GraphClient {
           durationMs: Date.now() - requestStart,
         });
         return null;
+      }
+
+      // Binary response requested (file downloads).
+      // Returns a Buffer instead of parsing JSON.
+      if (options.raw) {
+        if (!response.ok) {
+          telemetry.emit({
+            event: 'graph.error',
+            account: this.accountAlias,
+            graphEndpoint: path,
+            graphMethod: method,
+            graphStatusCode: response.status,
+            durationMs: Date.now() - requestStart,
+          });
+          throw GraphApiError.fromResponse(response.status, null, path);
+        }
+        telemetry.emit({
+          event: 'graph.request',
+          account: this.accountAlias,
+          graphEndpoint: path,
+          graphMethod: method,
+          graphStatusCode: response.status,
+          durationMs: Date.now() - requestStart,
+        });
+        const arrayBuffer = await response.arrayBuffer();
+        return Buffer.from(arrayBuffer);
       }
 
       const responseBody = await response.json().catch(() => null);
