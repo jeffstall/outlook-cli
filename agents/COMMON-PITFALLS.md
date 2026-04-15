@@ -483,3 +483,24 @@ Pagination state (`~/.outlook-cli/page-state.json`) and short ID mapping (`~/.ou
 - `page-state.json`: Tracks cursor position per command. Updated (not overwritten) by inbox/search.
 
 When implementing `--page next`, the short IDs update to reflect the new page's messages, but the page cursor continues from where it left off. Don't confuse the two systems.
+
+## 32. Soak Tests Must Use OUTLOOK_CLI_TEST_ACCOUNT
+
+Integration soak tests (`test/integration/soak/`) use the Node.js modules directly (not CLI spawning). They previously used `loadConfig()` + `createGraphClient('default', ...)`, which fails when no "default" alias exists. **Always use `resolveAccount(process.env.OUTLOOK_CLI_TEST_ACCOUNT || 'default')` to get the correct account config.** This matches how the CLI commands resolve accounts.
+
+## 33. Telemetry Requires SQLite for Cross-Invocation Persistence
+
+The telemetry ring buffer is in-memory — it's lost when the process exits. For `telemetry show` to display events from previous commands, events must be flushed to SQLite via `collector.stop()` at command completion. The DB is wired lazily in the action wrapper (async context), not at startup (sync `createProgram()`). Without this, `telemetry show` always reports "No events."
+
+## 34. Telemetry DB Uses snake_case, JS Objects Use camelCase
+
+The SQLite telemetry table uses `duration_ms`, `graph_endpoint`, `graph_status_code` (snake_case), but the JavaScript telemetry events use `durationMs`, `graphEndpoint`, `graphStatusCode` (camelCase). The `export()` method in `collector.js` maps between these formats. If you add new telemetry fields, you must update both the `flush()` (JS→DB) and `export()` (DB→JS) methods, or the field will be silently lost.
+
+## 35. C# Regex Must Use Source Generators for NativeAOT
+
+In the C# implementation, all regex patterns must use `[GeneratedRegex(...)]` source generators (partial methods). Runtime `new Regex(...)` compiles correctly in debug builds but causes trimming warnings and potential failures in NativeAOT published binaries. See `src/dotnet/Output/HtmlToText.cs` for the correct pattern with 25+ source-generated regexes.
+
+## 36. HTML-to-Text Conversion Only in Text Format
+
+The HTML-to-text converter (`html-to-text.js`, `HtmlToText.cs`) only runs when rendering in text format. JSON and HTML output formats preserve the original HTML body unchanged. This is intentional — programmatic consumers (agents, scripts) need the raw HTML. The converter is triggered in `formatter.js`/`OutputFormatter.cs` based on the body's `contentType` field or by detecting HTML tags with `isHtml()`.
+
