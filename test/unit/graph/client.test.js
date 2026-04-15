@@ -403,6 +403,36 @@ describe('network error handling', () => {
     expect(err.code).toBe('AUTH_PASSWORD_CHANGED');
     expect(err.suggestedAction).toContain('new password');
   });
+
+  it('should throw specific AuthError when scopes are unauthorized', async () => {
+    const { acquireTokenSilently: mockAcquire } = await import('../../../src/node/auth/msal-client.js');
+    const client = await createTestClient();
+    client._cachedToken = null;
+    client._tokenExpiry = 0;
+
+    mockAcquire.mockResolvedValueOnce({ result: null, reason: 'scopes_unauthorized' });
+
+    const err = await client.get('/me/messages').catch(e => e);
+    expect(err.name).toBe('AuthError');
+    expect(err.code).toBe('AUTH_SCOPES_UNAUTHORIZED');
+    expect(err.message).toContain('not authorized');
+    expect(err.suggestedAction).toContain('Azure App Registration');
+  });
+
+  it('should throw specific AuthError when rate limited by Microsoft', async () => {
+    const { acquireTokenSilently: mockAcquire } = await import('../../../src/node/auth/msal-client.js');
+    const client = await createTestClient();
+    client._cachedToken = null;
+    client._tokenExpiry = 0;
+
+    mockAcquire.mockResolvedValueOnce({ result: null, reason: 'rate_limited' });
+
+    const err = await client.get('/me/messages').catch(e => e);
+    expect(err.name).toBe('AuthError');
+    expect(err.code).toBe('AUTH_RATE_LIMITED');
+    expect(err.message).toContain('Too many authentication attempts');
+    expect(err.suggestedAction).toContain('Wait');
+  });
 });
 
 // ── URL construction ────────────────────────────────────────────────────

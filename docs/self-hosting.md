@@ -130,6 +130,21 @@ This tells Microsoft which data outlook-cli is allowed to access.
 |---|---|
 | `Mail.Send` | Send email from your own account |
 
+**Optional — for OneDrive file access:**
+
+| Permission | What it does |
+|---|---|
+| `Files.Read` | Browse and download files from OneDrive |
+| `Files.ReadWrite` | Upload files, create folders, create sharing links |
+
+> **Note:** OneDrive scopes are **opt-in** — they are not requested during login unless you add them to your Azure App Registration. Add these only if you plan to use `outlook-cli drive` commands.
+
+**Optional — for contacts:**
+
+| Permission | What it does |
+|---|---|
+| `Contacts.Read` | Read your contacts (used by `contacts list`, `contacts search`) |
+
 6. Click **"Add permissions"**
 
 > ⚠️ **Security note:** `Mail.Send` lets the CLI send email. If you don't need to send email from the CLI, leave it off. You can always add it later. The permission system in outlook-cli lets you control which accounts can send, even if the Azure app allows it.

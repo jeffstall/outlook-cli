@@ -149,6 +149,24 @@ class GraphClient {
               technicalDetail: 'The identity provider requires interactive authentication. This commonly occurs when new API scopes are added in a CLI update.',
             }
           );
+        case 'scopes_unauthorized':
+          throw new AuthError(
+            `Some requested API scopes are not authorized in the Azure App Registration for account "${this.accountAlias}".`,
+            {
+              code: 'AUTH_SCOPES_UNAUTHORIZED',
+              suggestedAction: `Run \`outlook-cli auth login --account ${this.accountAlias}\` to re-authenticate. If the error persists, check that all required scopes are added to your Azure App Registration's API permissions (portal.azure.com → App registrations → API permissions).`,
+              technicalDetail: 'The identity provider rejected the token request because one or more requested scopes are not configured in the Azure App Registration. This commonly happens after a CLI update that adds optional features (e.g., OneDrive).',
+            }
+          );
+        case 'rate_limited':
+          throw new AuthError(
+            `Too many authentication attempts for account "${this.accountAlias}". Microsoft has temporarily blocked token requests.`,
+            {
+              code: 'AUTH_RATE_LIMITED',
+              suggestedAction: `Wait 5–10 minutes, then try again. If the problem persists, run \`outlook-cli auth login --account ${this.accountAlias}\` to get a fresh token.`,
+              technicalDetail: 'Microsoft Entra ID detected too many token requests in a short period and activated abuse protection (AADSTS70000). This is temporary and resolves after a cooldown period.',
+            }
+          );
         default:
           throw AuthError.noToken(this.accountAlias);
       }

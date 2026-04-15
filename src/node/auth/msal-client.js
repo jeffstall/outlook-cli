@@ -41,10 +41,23 @@ const SCOPES = [
   'Calendars.Read',      // Read own calendar
   'Calendars.ReadWrite', // Create events in own calendar
   'Calendars.Read.Shared', // Read delegate calendars
-  'Files.Read',          // Read OneDrive files (list, download)
-  'Files.ReadWrite',     // Upload files, create folders, share links
   'offline_access',      // Gives us a refresh token for long-lived sessions
 ];
+
+/**
+ * OneDrive scopes — opt-in only.
+ *
+ * These must be added to the Azure App Registration's API permissions
+ * before they can be requested. Including them in the default list breaks
+ * existing users whose App Registration doesn't have Files permissions.
+ *
+ * To enable: add Files.Read (or Files.ReadWrite) in Azure Portal →
+ * App Registrations → API permissions, then re-login.
+ *
+ * Users can also add them per-account:
+ *   outlook-cli account add myacct --scopes "User.Read,Mail.Read,...,Files.Read,Files.ReadWrite,offline_access"
+ */
+export const DRIVE_SCOPES = ['Files.Read', 'Files.ReadWrite'];
 
 // Redirect port for interactive (PKCE) auth flow.
 // Chosen to avoid conflicts with common dev servers (3000, 8080, etc.).
@@ -99,7 +112,6 @@ const READ_ONLY_SCOPES = [
   'Calendars.Read',
   'Calendars.Read.Shared',
   'Contacts.Read',
-  'Files.Read',          // Read-only accounts can browse/download OneDrive
   'offline_access',
 ];
 
@@ -193,17 +205,38 @@ export async function acquireTokenSilently(msalClient, options = {}) {
       };
     }
 
-    // invalid_grant — refresh token expired/revoked/password changed
+    // invalid_grant — could be refresh token expired/revoked, password changed,
+    // unauthorized scopes, or abuse detection (too many auth attempts).
+    // Many AADSTS errors arrive as invalid_grant, so check specific codes first.
     if (errorCode === 'invalid_grant' || msg.includes('invalid_grant')) {
+      // MFA required (AADSTS50076, AADSTS50079)
+      if (msg.includes('AADSTS50076') || msg.includes('AADSTS50079')) {
+        return { result: null, reason: 'mfa_required' };
+      }
+      // Password changed (AADSTS50173)
+      if (msg.includes('AADSTS50173')) {
+        return { result: null, reason: 'password_changed' };
+      }
+      // Refresh token fully expired (AADSTS70043, AADSTS700082)
+      if (msg.includes('AADSTS70043') || msg.includes('AADSTS700082')) {
+        return { result: null, reason: 'refresh_token_expired' };
+      }
+      // AADSTS70000 has multiple sub-causes — check message text to differentiate
+      if (msg.includes('AADSTS70000')) {
+        if (msg.includes('unauthorized')) {
+          return { result: null, reason: 'scopes_unauthorized' };
+        }
+        if (msg.includes('abuse')) {
+          return { result: null, reason: 'rate_limited' };
+        }
+      }
+      // Generic invalid_grant without a specific AADSTS code
       return { result: null, reason: 'refresh_token_expired' };
     }
 
-    // AADSTS errors that mean the token is actually invalid
+    // AADSTS errors with non-invalid_grant error codes (uncommon but possible)
     if (msg.includes('AADSTS50076') || msg.includes('AADSTS50079')) {
       return { result: null, reason: 'mfa_required' };
-    }
-    if (msg.includes('AADSTS70043') || msg.includes('AADSTS700082')) {
-      return { result: null, reason: 'refresh_token_expired' };
     }
     if (msg.includes('AADSTS50173')) {
       return { result: null, reason: 'password_changed' };

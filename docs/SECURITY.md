@@ -159,13 +159,22 @@ On Windows, the directory inherits user-level ACLs from the home directory.
 | `Contacts.Read` | Read contacts |
 | `offline_access` | Token refresh |
 
+### Optional Scopes (opt-in)
+
+| Scope | Purpose | Risk Level | Required For |
+|---|---|---|---|
+| `Files.Read` | Read OneDrive files (list, download) | Medium | `drive list`, `drive download`, `drive search` |
+| `Files.ReadWrite` | Upload files, create folders, sharing links | High | `drive upload`, `drive mkdir`, `drive share` |
+
+> **Note:** Files/OneDrive scopes are not included in the default scope list. They must be added to the Azure App Registration first, then the user must re-authenticate. This prevents token acquisition failures for users who haven't configured OneDrive permissions.
+
 ## What outlook-cli Cannot Do
 
 - ❌ Access all mailboxes in the organization (`Mail.ReadWrite.All` is forbidden)
-- ❌ Delete emails permanently (only move to Deleted Items via `mail move`)
+- ❌ Delete emails permanently (only move to Deleted Items via `mail delete`)
 - ❌ Access admin-level mail data (application permissions not requested — delegated only)
 - ❌ Modify mail rules, inbox settings, or transport rules
-- ❌ Access Teams, SharePoint, or Planner data
+- ❌ Access Teams, SharePoint, or Planner data (OneDrive files only, with opt-in)
 - ❌ Bypass Azure AD conditional access policies or MFA requirements
 
 ## Recommendations

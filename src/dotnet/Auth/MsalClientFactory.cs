@@ -46,10 +46,15 @@ public static class MsalClientFactory
         "Calendars.Read",         // Read own calendar
         "Calendars.ReadWrite",    // Create events in own calendar
         "Calendars.Read.Shared",  // Read delegate calendars
-        "Files.Read",             // Read OneDrive files (list, download)
-        "Files.ReadWrite",        // Upload files, create folders, share links
         "offline_access",         // Gives us a refresh token for long-lived sessions
     };
+
+    /// <summary>
+    /// OneDrive scopes — opt-in only.
+    /// Must be added to Azure App Registration API permissions before use.
+    /// Including them in defaults breaks users whose App Registration lacks Files permissions.
+    /// </summary>
+    public static readonly string[] DriveScopes = { "Files.Read", "Files.ReadWrite" };
 
     /// <summary>
     /// Redirect port for interactive (PKCE) auth flow.
@@ -108,7 +113,6 @@ public static class MsalClientFactory
         "Calendars.Read",
         "Calendars.Read.Shared",
         "Contacts.Read",
-        "Files.Read",             // Read-only accounts can browse/download OneDrive
         "offline_access",
     };
 
