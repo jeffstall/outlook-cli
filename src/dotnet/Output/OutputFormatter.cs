@@ -223,6 +223,19 @@ public static class OutputFormatter
             if (GetBool(message, "hasAttachments"))
                 lines.Add("Attachments: yes");
 
+            // Show attachment details if fetched via --attachments flag
+            if (message.TryGetProperty("attachmentList", out var attList) &&
+                attList.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var att in attList.EnumerateArray())
+                {
+                    var attName = att.TryGetProperty("name", out var an) ? an.GetString() ?? "unnamed" : "unnamed";
+                    var attSize = att.TryGetProperty("size", out var asize) ? asize.GetInt64() : 0;
+                    var inline = att.TryGetProperty("isInline", out var ai) && ai.GetBoolean() ? " [inline]" : "";
+                    lines.Add($"  📎 {attName} ({FormatSizeHelper(attSize)}){inline}");
+                }
+            }
+
             lines.Add($"ID:      {GetStr(message, "id")}");
             lines.Add(new string('─', 60));
             lines.Add("");
@@ -390,6 +403,42 @@ public static class OutputFormatter
             }
             lines.Add($"\n{contacts.GetArrayLength()} contact(s)\n");
             return string.Join('\n', lines);
+        }
+
+        public static string AttachmentList(JsonElement data)
+        {
+            if (data.ValueKind != JsonValueKind.Array || data.GetArrayLength() == 0)
+                return "No attachments found.";
+
+            var lines = new List<string> { "", "Attachments:" };
+            lines.Add(new string('─', 80));
+            lines.Add(PadColumns(
+                ("Name", 35), ("Size", 12), ("Type", 25), ("Inline", 6)));
+            lines.Add(new string('─', 80));
+
+            foreach (var att in data.EnumerateArray())
+            {
+                var name = att.TryGetProperty("name", out var n) ? n.GetString() ?? "unnamed" : "unnamed";
+                var size = att.TryGetProperty("size", out var s) ? s.GetInt64() : 0;
+                var contentType = att.TryGetProperty("contentType", out var ct) ? ct.GetString() ?? "" : "";
+                var isInline = att.TryGetProperty("isInline", out var il) && il.GetBoolean();
+
+                lines.Add(PadColumns(
+                    (Truncate(name, 33), 35),
+                    (FormatSizeHelper(size), 12),
+                    (Truncate(contentType, 23), 25),
+                    (isInline ? "yes" : "no", 6)));
+            }
+            lines.Add($"\n{data.GetArrayLength()} attachment(s)\n");
+            return string.Join('\n', lines);
+        }
+
+        private static string FormatSizeHelper(long bytes)
+        {
+            if (bytes < 1024) return $"{bytes} B";
+            if (bytes < 1024 * 1024) return $"{bytes / 1024.0:F1} KB";
+            if (bytes < 1024L * 1024 * 1024) return $"{bytes / (1024.0 * 1024):F1} MB";
+            return $"{bytes / (1024.0 * 1024 * 1024):F1} GB";
         }
 
         public static string Generic(JsonElement data)
@@ -922,6 +971,7 @@ public static class OutputFormatter
                 "eventDetail" => MarkdownFormatter.EventDetail(data),
                 "calendarList" => MarkdownFormatter.CalendarList(data),
                 "contactList" => MarkdownFormatter.ContactList(data),
+                "attachmentList" => TextFormatter.AttachmentList(data),
                 _ => MarkdownFormatter.Generic(data),
             },
             "html" => entityType switch
@@ -933,6 +983,7 @@ public static class OutputFormatter
                 "eventDetail" => HtmlFormatter.EventDetail(data),
                 "calendarList" => HtmlFormatter.CalendarList(data),
                 "contactList" => HtmlFormatter.ContactList(data),
+                "attachmentList" => TextFormatter.AttachmentList(data),
                 _ => HtmlFormatter.Generic(data),
             },
             _ => entityType switch // text (default)
@@ -944,6 +995,7 @@ public static class OutputFormatter
                 "eventDetail" => TextFormatter.EventDetail(data),
                 "calendarList" => TextFormatter.CalendarList(data),
                 "contactList" => TextFormatter.ContactList(data),
+                "attachmentList" => TextFormatter.AttachmentList(data),
                 _ => TextFormatter.Generic(data),
             },
         };

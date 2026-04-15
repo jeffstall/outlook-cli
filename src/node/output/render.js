@@ -37,7 +37,7 @@ const renderers = { text, markdown, md: markdown, html };
  *
  * @param {*} data - The data to render
  * @param {string} entityType - One of: mailList, mailDetail, folderList,
- *   eventList, eventDetail, calendarList, contactList, generic
+ *   eventList, eventDetail, calendarList, contactList, attachmentList, generic
  * @param {string} format - One of: text, json, markdown, md, html
  * @param {*} extra - Extra arg passed to the renderer (e.g., title for eventList)
  * @returns {string}

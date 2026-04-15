@@ -386,4 +386,52 @@ public static class MailService
         }
         return message;
     }
+
+    // ─── Attachment operations ───────────────────────────────────────────
+
+    /// <summary>Default $select fields for attachment metadata.</summary>
+    private const string AttachmentFields = "id,name,contentType,size,isInline,lastModifiedDateTime";
+
+    /// <summary>
+    /// List attachments on a message.
+    /// Returns metadata only (not content bytes) to keep payloads small.
+    /// Use GetAttachmentAsync to download individual attachment content.
+    /// </summary>
+    public static async Task<JsonElement?> ListAttachmentsAsync(
+        GraphClient client, string messageId)
+    {
+        var response = await client.GetAsync(
+            $"{client.UserPath}/messages/{Uri.EscapeDataString(messageId)}/attachments?$select={AttachmentFields}");
+        return GetValue(response);
+    }
+
+    /// <summary>
+    /// Get a single attachment with content bytes.
+    /// Returns the full attachment object including contentBytes (base64-encoded).
+    /// </summary>
+    public static async Task<JsonElement?> GetAttachmentAsync(
+        GraphClient client, string messageId, string attachmentId)
+    {
+        return await client.GetAsync(
+            $"{client.UserPath}/messages/{Uri.EscapeDataString(messageId)}/attachments/{Uri.EscapeDataString(attachmentId)}");
+    }
+
+    /// <summary>
+    /// Add a file attachment to a draft message.
+    /// Maximum size for inline attachments is 3MB. For larger files, use upload sessions.
+    /// </summary>
+    public static async Task<JsonElement?> AddAttachmentAsync(
+        GraphClient client, string messageId, string name, string contentType, string contentBytes)
+    {
+        var body = new JsonObject
+        {
+            ["@odata.type"] = "#microsoft.graph.fileAttachment",
+            ["name"] = name,
+            ["contentType"] = contentType,
+            ["contentBytes"] = contentBytes,
+        };
+        return await client.PostAsync(
+            $"{client.UserPath}/messages/{Uri.EscapeDataString(messageId)}/attachments",
+            body.ToJsonString());
+    }
 }

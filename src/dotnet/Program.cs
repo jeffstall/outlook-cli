@@ -113,6 +113,15 @@ static JsonElement NodeToElement(JsonNode obj)
     return JsonDocument.Parse(obj.ToJsonString()).RootElement.Clone();
 }
 
+/// <summary>Format byte count as human-readable file size (e.g., "2.4 MB").</summary>
+static string FormatFileSize(long bytes)
+{
+    if (bytes < 1024) return $"{bytes} B";
+    if (bytes < 1024 * 1024) return $"{bytes / 1024.0:F1} KB";
+    if (bytes < 1024L * 1024 * 1024) return $"{bytes / (1024.0 * 1024):F1} MB";
+    return $"{bytes / (1024.0 * 1024 * 1024):F1} GB";
+}
+
 // ════════════════════════════════════════════════════════
 //  AUTH COMMANDS
 // ════════════════════════════════════════════════════════
@@ -707,10 +716,12 @@ var readCommand = new Command("read", "Read a message");
 var plainOption = new Option<bool>("--plain") { Description = "Request plain text body" };
 var bodyPreviewOption = new Option<bool>("--body-preview") { Description = "Show only body preview (~255 chars)" };
 var truncateOption = new Option<int?>("--truncate") { Description = "Truncate body to N characters" };
+var readAttachmentsOption = new Option<bool>("--attachments") { Description = "Include attachment list in output" };
 readCommand.Arguments.Add(readMsgIdArg);
 readCommand.Options.Add(plainOption);
 readCommand.Options.Add(bodyPreviewOption);
 readCommand.Options.Add(truncateOption);
+readCommand.Options.Add(readAttachmentsOption);
 
 readCommand.SetAction(async (parseResult) =>
 {
@@ -723,6 +734,7 @@ readCommand.SetAction(async (parseResult) =>
     var plain = parseResult.GetValue(plainOption);
     var usePreview = parseResult.GetValue(bodyPreviewOption);
     var truncateLen = parseResult.GetValue(truncateOption);
+    var showAttachments = parseResult.GetValue(readAttachmentsOption);
 
     if (string.IsNullOrEmpty(msgId))
     {
@@ -746,6 +758,28 @@ readCommand.SetAction(async (parseResult) =>
             else if (truncateLen.HasValue)
             {
                 message = MailService.ApplyTruncate(message.Value, truncateLen.Value);
+            }
+        }
+
+        // Fetch attachment metadata if requested
+        if (showAttachments && message.HasValue)
+        {
+            try
+            {
+                var attachments = await MailService.ListAttachmentsAsync(client, msgId);
+                if (attachments.HasValue)
+                {
+                    var obj = JsonNode.Parse(message.Value.GetRawText())?.AsObject();
+                    if (obj != null)
+                    {
+                        obj["attachmentList"] = JsonNode.Parse(attachments.Value.GetRawText());
+                        message = JsonDocument.Parse(obj.ToJsonString()).RootElement.Clone();
+                    }
+                }
+            }
+            catch (Exception attEx)
+            {
+                Console.Error.WriteLine($"Warning: Could not fetch attachments: {attEx.Message}");
             }
         }
 
@@ -1245,6 +1279,73 @@ deleteCommand.SetAction(async (parseResult) =>
     catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
 });
 mailCommand.Subcommands.Add(deleteCommand);
+
+// mail attachments <messageId>
+var attMsgIdArg = new Argument<string>("messageId") { Description = "Message ID or short ID" };
+var attachmentsCommand = new Command("attachments", "List attachments on a message");
+attachmentsCommand.Arguments.Add(attMsgIdArg);
+attachmentsCommand.SetAction(async (parseResult) =>
+{
+    var acct = parseResult.GetValue(accountOption);
+    var asEmail = parseResult.GetValue(asOption);
+    var fmt = parseResult.GetValue(formatOption);
+    var isJson = parseResult.GetValue(jsonOption);
+    var outFile = parseResult.GetValue(outputOption);
+    var msgId = LastResults.ResolveId(parseResult.GetValue(attMsgIdArg));
+
+    try
+    {
+        var client = BuildClient(acct, asEmail);
+        var attachments = await MailService.ListAttachmentsAsync(client, msgId);
+        await RenderOutput(attachments, "attachmentList", fmt, isJson, outFile);
+    }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
+});
+mailCommand.Subcommands.Add(attachmentsCommand);
+
+// mail download-attachment <messageId> <attachmentId>
+var dlMsgIdArg = new Argument<string>("messageId") { Description = "Message ID or short ID" };
+var dlAttIdArg = new Argument<string>("attachmentId") { Description = "Attachment ID" };
+var outputDirOption = new Option<string>("--output-dir") { Description = "Directory to save attachment", DefaultValueFactory = _ => "." };
+var downloadAttachmentCommand = new Command("download-attachment", "Download an attachment to a file");
+downloadAttachmentCommand.Arguments.Add(dlMsgIdArg);
+downloadAttachmentCommand.Arguments.Add(dlAttIdArg);
+downloadAttachmentCommand.Options.Add(outputDirOption);
+downloadAttachmentCommand.SetAction(async (parseResult) =>
+{
+    var acct = parseResult.GetValue(accountOption);
+    var asEmail = parseResult.GetValue(asOption);
+    var msgId = LastResults.ResolveId(parseResult.GetValue(dlMsgIdArg));
+    var attId = parseResult.GetValue(dlAttIdArg)!;
+    var dir = parseResult.GetValue(outputDirOption)!;
+
+    try
+    {
+        var client = BuildClient(acct, asEmail);
+        var attachment = await MailService.GetAttachmentAsync(client, msgId, attId);
+
+        if (!attachment.HasValue ||
+            !attachment.Value.TryGetProperty("contentBytes", out var contentProp))
+        {
+            Console.Error.WriteLine("Error: Attachment has no downloadable content.");
+            Environment.ExitCode = 1;
+            return;
+        }
+
+        Directory.CreateDirectory(dir);
+        var name = attachment.Value.TryGetProperty("name", out var nameProp)
+            ? nameProp.GetString() ?? $"attachment-{attId}"
+            : $"attachment-{attId}";
+        var filePath = Path.Combine(dir, name);
+        var bytes = Convert.FromBase64String(contentProp.GetString()!);
+        await File.WriteAllBytesAsync(filePath, bytes);
+
+        var size = attachment.Value.TryGetProperty("size", out var sizeProp) ? sizeProp.GetInt64() : bytes.Length;
+        Console.WriteLine($"Downloaded: {filePath} ({FormatFileSize(size)})");
+    }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
+});
+mailCommand.Subcommands.Add(downloadAttachmentCommand);
 
 rootCommand.Subcommands.Add(mailCommand);
 

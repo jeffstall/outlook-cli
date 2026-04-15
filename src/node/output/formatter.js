@@ -161,6 +161,15 @@ export function mailDetail(message) {
     lines.push('Attachments: yes');
   }
 
+  // Show attachment details if fetched via --attachments flag
+  if (message.attachmentList?.length > 0) {
+    for (const att of message.attachmentList) {
+      const size = att.size ? ` (${formatSize(att.size)})` : '';
+      const inline = att.isInline ? ' [inline]' : '';
+      lines.push(`  📎 ${att.name || 'unnamed'}${size}${inline}`);
+    }
+  }
+
   lines.push(`ID:      ${message.id}`);
   lines.push('─'.repeat(60));
   lines.push('');
@@ -310,6 +319,41 @@ export function contactList(contacts) {
     ]));
   }
   lines.push(`\n${contacts.length} contact(s)\n`);
+  return lines.join('\n');
+}
+
+/** Format byte count as human-readable file size. */
+function formatSize(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+}
+
+export function attachmentList(attachments) {
+  if (!attachments || attachments.length === 0) {
+    return 'No attachments found.';
+  }
+
+  const lines = ['', 'Attachments:'];
+  lines.push('─'.repeat(80));
+  lines.push(padColumns([
+    { text: 'Name', width: 35 },
+    { text: 'Size', width: 12 },
+    { text: 'Type', width: 25 },
+    { text: 'Inline', width: 6 },
+  ]));
+  lines.push('─'.repeat(80));
+
+  for (const att of attachments) {
+    lines.push(padColumns([
+      { text: truncate(att.name || 'unnamed', 33), width: 35 },
+      { text: formatSize(att.size || 0), width: 12 },
+      { text: truncate(att.contentType || '', 23), width: 25 },
+      { text: att.isInline ? 'yes' : 'no', width: 6 },
+    ]));
+  }
+  lines.push(`\n${attachments.length} attachment(s)\n`);
   return lines.join('\n');
 }
 
