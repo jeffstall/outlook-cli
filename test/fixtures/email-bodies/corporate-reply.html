@@ -1,0 +1,71 @@
+<html>
+<head>
+<style>
+<!--
+.MsoNormal { margin: 0in; font-size: 11pt; font-family: "Calibri",sans-serif; }
+.MsoReplyText { margin: 0in; font-size: 11pt; font-family: "Calibri",sans-serif; }
+-->
+</style>
+</head>
+<body lang="EN-US" style="word-wrap:break-word">
+<div class="WordSection1">
+  <p class="MsoNormal">Thanks Sarah — I reviewed the updated architecture diagram and the proposed schema changes look good. A few things to address before we proceed:</p>
+  <p class="MsoNormal">&nbsp;</p>
+  <ol>
+    <li class="MsoNormal">The <b>foreign key constraint</b> on <code>user_preferences.account_id</code> should cascade on delete, not restrict. We don't want orphaned preference rows when accounts are deprovisioned.</li>
+    <li class="MsoNormal">The <b>index strategy</b> for the <code>audit_events</code> table needs a composite index on <code>(tenant_id, timestamp)</code> since that's our primary query pattern. The current single-column index on <code>timestamp</code> won't perform well at scale (we're projecting 50M+ rows/month).</li>
+    <li class="MsoNormal">Please add a <b>migration rollback script</b> — our policy requires reversible migrations for any production schema change. The forward migration looks clean but I don't see the corresponding down migration.</li>
+  </ol>
+  <p class="MsoNormal">&nbsp;</p>
+  <p class="MsoNormal">I've looped in David from the DBA team to review the index strategy. He should have bandwidth Thursday or Friday.</p>
+  <p class="MsoNormal">&nbsp;</p>
+  <p class="MsoNormal">Let's aim to have the final PR ready by EOD Monday so we can deploy to staging during the Tuesday maintenance window.</p>
+  <p class="MsoNormal">&nbsp;</p>
+  <p class="MsoNormal">—Alex</p>
+  <p class="MsoNormal">&nbsp;</p>
+  <div style="border:none;border-top:solid #E1E1E1 1.0pt;padding:3.0pt 0in 0in 0in">
+    <p class="MsoNormal"><b>From:</b> Sarah Chen &lt;sarah.chen@contoso.example.com&gt;<br>
+    <b>Sent:</b> Wednesday, July 9, 2025 2:47 PM<br>
+    <b>To:</b> Alex Rodriguez &lt;alex.rodriguez@contoso.example.com&gt;<br>
+    <b>Cc:</b> Backend Team &lt;backend@contoso.example.com&gt;<br>
+    <b>Subject:</b> RE: Database Schema Update — User Preferences v3</p>
+    <p class="MsoNormal">&nbsp;</p>
+    <p class="MsoNormal">Hi Alex,</p>
+    <p class="MsoNormal">&nbsp;</p>
+    <p class="MsoNormal">I've attached the updated architecture diagram (v3.2) incorporating feedback from last week's design review. Key changes:</p>
+    <ul>
+      <li class="MsoNormal">Split the monolithic <code>preferences</code> table into <code>user_preferences</code> (per-user settings) and <code>tenant_defaults</code> (org-wide defaults with override semantics)</li>
+      <li class="MsoNormal">Added JSON column for extensible preference keys — validated against a schema stored in <code>preference_schemas</code></li>
+      <li class="MsoNormal">Introduced soft-delete with <code>deleted_at</code> timestamp and 90-day retention before hard delete</li>
+    </ul>
+    <p class="MsoNormal">&nbsp;</p>
+    <p class="MsoNormal">The migration script is at <code>migrations/2025-07-09-user-prefs-v3.sql</code> in the feature branch. I tested it against a copy of production data (anonymized) — completes in ~4 minutes for our current 12M row dataset.</p>
+    <p class="MsoNormal">&nbsp;</p>
+    <p class="MsoNormal">Let me know if you have any concerns.</p>
+    <p class="MsoNormal">&nbsp;</p>
+    <p class="MsoNormal">Thanks,<br>Sarah</p>
+    <p class="MsoNormal">&nbsp;</p>
+    <div style="border:none;border-top:solid #E1E1E1 1.0pt;padding:3.0pt 0in 0in 0in">
+      <p class="MsoNormal"><b>From:</b> Alex Rodriguez &lt;alex.rodriguez@contoso.example.com&gt;<br>
+      <b>Sent:</b> Monday, July 7, 2025 10:15 AM<br>
+      <b>To:</b> Sarah Chen &lt;sarah.chen@contoso.example.com&gt;<br>
+      <b>Subject:</b> Database Schema Update — User Preferences v3</p>
+      <p class="MsoNormal">&nbsp;</p>
+      <p class="MsoNormal">Sarah,</p>
+      <p class="MsoNormal">&nbsp;</p>
+      <p class="MsoNormal">Following up on our conversation about the preference system redesign. Can you put together the schema changes we discussed? Key requirements:</p>
+      <ul>
+        <li class="MsoNormal">Support per-user overrides of tenant-level defaults</li>
+        <li class="MsoNormal">Maintain full audit history of preference changes</li>
+        <li class="MsoNormal">Schema-validated extensible keys (no untyped JSON blobs)</li>
+        <li class="MsoNormal">Migration must be backward-compatible (old API version reads still work)</li>
+      </ul>
+      <p class="MsoNormal">&nbsp;</p>
+      <p class="MsoNormal">Target: have the design reviewed by end of week, deploy to staging the following week.</p>
+      <p class="MsoNormal">&nbsp;</p>
+      <p class="MsoNormal">Thanks,<br>Alex</p>
+    </div>
+  </div>
+</div>
+</body>
+</html>
