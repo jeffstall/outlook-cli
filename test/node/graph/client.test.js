@@ -275,7 +275,8 @@ describe('error handling', () => {
     const err = await client.get('/me/messages/bad-id').catch(e => e);
     expect(err.message).toContain('not found');
     expect(err.statusCode).toBe(404);
-    expect(err.graphError.code).toBe('ErrorItemNotFound');
+    expect(err.code).toBe('GRAPH_NOT_FOUND');
+    expect(err.technicalDetail).toContain('ErrorItemNotFound');
   });
 
   it('should throw with status text when no error body', async () => {
@@ -291,6 +292,82 @@ describe('error handling', () => {
     const err = await client.get('/me/messages').catch(e => e);
     expect(err.message).toContain('500');
     expect(err.statusCode).toBe(500);
+  });
+});
+
+// ── Network error handling ──────────────────────────────────────────────
+
+describe('network error handling', () => {
+  it('should throw NetworkError on DNS resolution failure', async () => {
+    const client = await createTestClient();
+    mockFetch.mockRejectedValueOnce(new TypeError('fetch failed: getaddrinfo ENOTFOUND graph.microsoft.com'));
+
+    const err = await client.get('/me/messages').catch(e => e);
+    expect(err.name).toBe('NetworkError');
+    expect(err.code).toBe('GRAPH_NETWORK_ERROR');
+    expect(err.message).toContain('Microsoft Graph API');
+    expect(err.suggestedAction).toContain('DNS');
+  });
+
+  it('should throw NetworkError on connection refused', async () => {
+    const client = await createTestClient();
+    mockFetch.mockRejectedValueOnce(new TypeError('fetch failed: connect ECONNREFUSED 127.0.0.1:443'));
+
+    const err = await client.get('/me/messages').catch(e => e);
+    expect(err.name).toBe('NetworkError');
+    expect(err.code).toBe('GRAPH_NETWORK_ERROR');
+    expect(err.suggestedAction).toContain('refused');
+  });
+
+  it('should throw NetworkError on timeout (AbortError)', async () => {
+    const client = await createTestClient();
+    const abortErr = new DOMException('The operation was aborted', 'AbortError');
+    mockFetch.mockRejectedValueOnce(abortErr);
+
+    const err = await client.get('/me/messages').catch(e => e);
+    expect(err.name).toBe('NetworkError');
+    expect(err.code).toBe('GRAPH_TIMEOUT');
+    expect(err.message).toContain('timed out');
+  });
+
+  it('should throw NetworkError on generic network failure', async () => {
+    const client = await createTestClient();
+    mockFetch.mockRejectedValueOnce(new TypeError('fetch failed'));
+
+    const err = await client.get('/me/messages').catch(e => e);
+    expect(err.name).toBe('NetworkError');
+    expect(err.code).toBe('GRAPH_NETWORK_ERROR');
+  });
+
+  it('should throw NetworkError when token refresh fails due to network', async () => {
+    const { acquireTokenSilently: mockAcquire } = await import('../../../src/node/auth/msal-client.js');
+    const client = await createTestClient();
+    // First call succeeds (from createTestClient), expire it
+    client._cachedToken = null;
+    client._tokenExpiry = 0;
+
+    const netErr = new Error('fetch failed: getaddrinfo ENOTFOUND login.microsoftonline.com');
+    netErr.code = 'ENOTFOUND';
+    mockAcquire.mockRejectedValueOnce(netErr);
+
+    const err = await client.get('/me/messages').catch(e => e);
+    expect(err.name).toBe('NetworkError');
+    expect(err.code).toBe('AUTH_NETWORK_ERROR');
+    expect(err.suggestedAction).toContain('network issue, not an auth issue');
+  });
+
+  it('should throw AuthError when no token exists (not a network error)', async () => {
+    const { acquireTokenSilently: mockAcquire } = await import('../../../src/node/auth/msal-client.js');
+    const client = await createTestClient();
+    client._cachedToken = null;
+    client._tokenExpiry = 0;
+
+    mockAcquire.mockResolvedValueOnce(null);
+
+    const err = await client.get('/me/messages').catch(e => e);
+    expect(err.name).toBe('AuthError');
+    expect(err.code).toBe('AUTH_NO_TOKEN');
+    expect(err.suggestedAction).toContain('auth login');
   });
 });
 

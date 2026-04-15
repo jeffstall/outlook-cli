@@ -15,6 +15,7 @@
  */
 import { acquireTokenSilently, createMsalClient } from '../auth/msal-client.js';
 import { validateTokenScopes } from '../security/token-validator.js';
+import { AuthError, GraphApiError, NetworkError } from '../errors.js';
 
 const GRAPH_BASE = 'https://graph.microsoft.com/v1.0';
 
@@ -83,11 +84,22 @@ class GraphClient {
       return this._cachedToken;
     }
 
-    const result = await acquireTokenSilently(this.msalClient);
+    let result;
+    try {
+      result = await acquireTokenSilently(this.msalClient);
+    } catch (err) {
+      // Network errors during token refresh — don't mislead user about auth state
+      if (err instanceof NetworkError) {
+        throw err;
+      }
+      if (isNetworkError(err)) {
+        throw NetworkError.authNetworkError(this.accountAlias, err);
+      }
+      throw err;
+    }
+
     if (!result) {
-      throw new Error(
-        `No valid token for account "${this.accountAlias}". Run \`outlook-cli auth login --account ${this.accountAlias}\` to authenticate.`
-      );
+      throw AuthError.noToken(this.accountAlias);
     }
 
     // Defense-in-depth: validate scopes on every token acquisition.
@@ -145,6 +157,7 @@ class GraphClient {
     const maxRetries = options.maxRetries ?? 2;
     // Support both relative paths (/me/messages) and full URLs (@odata.nextLink)
     const url = path.startsWith('http') ? path : `${GRAPH_BASE}${path}`;
+    const timeoutMs = options.timeout ?? 30_000;
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       const token = await this.getToken();
@@ -160,7 +173,22 @@ class GraphClient {
         fetchOptions.body = JSON.stringify(body);
       }
 
-      const response = await fetch(url, fetchOptions);
+      // Abort controller provides request timeout protection
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      fetchOptions.signal = controller.signal;
+
+      let response;
+      try {
+        response = await fetch(url, fetchOptions);
+      } catch (fetchError) {
+        clearTimeout(timer);
+        if (fetchError.name === 'AbortError') {
+          throw NetworkError.timeout(`Graph API ${method} ${path}`);
+        }
+        throw NetworkError.connectionFailed('Microsoft Graph API', fetchError);
+      }
+      clearTimeout(timer);
 
       // 401 = token expired between getToken() and the request arriving.
       // Clear the in-memory cache so getToken() refreshes on the next attempt.
@@ -187,18 +215,17 @@ class GraphClient {
       const responseBody = await response.json().catch(() => null);
 
       if (!response.ok) {
-        const error = new Error(
-          responseBody?.error?.message || `Graph API error: ${response.status} ${response.statusText}`
-        );
-        error.statusCode = response.status;
-        error.graphError = responseBody?.error;
-        throw error;
+        throw GraphApiError.fromResponse(response.status, responseBody, path);
       }
 
       return responseBody;
     }
 
-    throw new Error('Max retries exceeded');
+    throw new GraphApiError('Max retries exceeded for Graph API request.', {
+      code: 'GRAPH_MAX_RETRIES',
+      suggestedAction: 'Try again later.',
+      technicalDetail: `${method} ${path} failed after ${maxRetries + 1} attempts.`,
+    });
   }
 
   /**
@@ -237,4 +264,20 @@ class GraphClient {
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Detect network-level errors from MSAL or fetch.
+ * Used to distinguish "network is down" from "token expired".
+ */
+function isNetworkError(err) {
+  const msg = err?.message || '';
+  const code = err?.code || '';
+  return (
+    code === 'ENOTFOUND' || code === 'ECONNREFUSED' || code === 'ETIMEDOUT' ||
+    code === 'ENETUNREACH' || code === 'ECONNRESET' || code === 'ERR_NETWORK' ||
+    msg.includes('ENOTFOUND') || msg.includes('ECONNREFUSED') ||
+    msg.includes('ETIMEDOUT') || msg.includes('ENETUNREACH') ||
+    msg.includes('fetch failed') || msg.includes('network')
+  );
 }

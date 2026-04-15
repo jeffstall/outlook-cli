@@ -1510,8 +1510,26 @@ try
 catch (OutlookCliException ex)
 {
     var verbose = args.Contains("--verbose");
-    Console.Error.WriteLine(ErrorFormatter.FormatText(ex, verbose));
+    if (args.Contains("--json"))
+        Console.Error.WriteLine(ErrorFormatter.FormatJson(ex));
+    else
+        Console.Error.WriteLine(ErrorFormatter.FormatText(ex, verbose));
     return 1;
+}
+catch (HttpRequestException ex)
+{
+    // Network errors that escaped command-level handlers
+    Console.Error.WriteLine($"❌ Network error: {ex.Message}");
+    Console.Error.WriteLine("   Fix: Check your internet connection and try again.");
+    if (args.Contains("--verbose"))
+        Console.Error.WriteLine($"   Stack: {ex.StackTrace}");
+    return 2;
+}
+catch (TaskCanceledException ex) when (!ex.CancellationToken.IsCancellationRequested)
+{
+    Console.Error.WriteLine("❌ Request timed out.");
+    Console.Error.WriteLine("   Fix: Check your internet connection and try again.");
+    return 2;
 }
 catch (OperationCanceledException)
 {

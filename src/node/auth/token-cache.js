@@ -31,6 +31,10 @@ export function createCachePlugin(accountAlias) {
   const cacheFile = join(manager.getConfigDir(), `cache-${accountAlias}.enc`);
   const passphrase = getPassphrase(accountAlias);
 
+  // Track decryption failures so getToken() can surface the real cause
+  // instead of a misleading "no valid token" message.
+  let lastDecryptError = null;
+
   return {
     // MSAL calls this before reading/writing any tokens.
     // We decrypt the on-disk cache and deserialize it into MSAL's in-memory cache.
@@ -40,13 +44,16 @@ export function createCachePlugin(accountAlias) {
           const encryptedData = readFileSync(cacheFile);
           const decrypted = decrypt(encryptedData, passphrase);
           cacheContext.tokenCache.deserialize(decrypted);
+          lastDecryptError = null;
         } catch (err) {
           // Decryption failure = wrong passphrase, corrupt file, or file from
           // a different machine (machine-derived passphrase won't match).
           // Starting fresh means the user must re-authenticate, but it's safer
           // than crashing or using stale tokens.
+          lastDecryptError = err;
           console.error(`Warning: Could not decrypt token cache for "${accountAlias}": ${err.message}`);
-          console.error('Starting with empty cache. You may need to re-authenticate.');
+          console.error('Starting with empty cache. You will need to re-authenticate.');
+          console.error(`Fix: Run \`outlook-cli auth login --account ${accountAlias}\` to re-authenticate.`);
         }
       }
     },
@@ -62,6 +69,11 @@ export function createCachePlugin(accountAlias) {
         // ciphertext is different even if the content hasn't changed.
         writeFileSync(cacheFile, encryptedData);
       }
+    },
+
+    /** Check if the last cache access had a decryption error. */
+    getLastDecryptError() {
+      return lastDecryptError;
     },
   };
 }

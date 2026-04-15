@@ -182,13 +182,15 @@ export class GraphApiError extends OutlookCliError {
       code: 'GRAPH_API_ERROR',
     };
 
-    return new GraphApiError(entry.msg, {
+    const err = new GraphApiError(entry.msg, {
       code: entry.code,
       statusCode,
       suggestedAction: entry.action,
       technicalDetail: `${graphCode}: ${graphMessage}`,
       graphRequestId: requestId,
     });
+    err.graphCode = graphCode;
+    return err;
   }
 
   toJSON() {
@@ -368,6 +370,64 @@ export class PermissionError extends OutlookCliError {
       {
         code: 'PERMISSION_SECURITY_VIOLATION',
         suggestedAction: 'These scopes are forbidden. Revoke the token and reconfigure your Azure App Registration.',
+      }
+    );
+  }
+}
+
+/**
+ * Network errors — DNS failure, connection refused, timeout.
+ * Codes aligned with C# implementation (GRAPH_NETWORK_ERROR, GRAPH_TIMEOUT).
+ */
+export class NetworkError extends OutlookCliError {
+  constructor(userMessage, opts = {}) {
+    super(userMessage, { code: 'NETWORK_ERROR', ...opts });
+    this.name = 'NetworkError';
+  }
+
+  static connectionFailed(service, innerError) {
+    const detail = innerError?.message || '';
+    let action = 'Check your internet connection and try again.';
+
+    if (detail.includes('ENOTFOUND')) {
+      action = 'DNS resolution failed — check your internet connection.';
+    } else if (detail.includes('ECONNREFUSED')) {
+      action = 'Connection refused — check your network or firewall settings.';
+    } else if (detail.includes('ETIMEDOUT') || detail.includes('ENETUNREACH')) {
+      action = 'Network unreachable — check your internet connection.';
+    } else if (detail.includes('CERT_') || detail.includes('certificate') || detail.includes('SSL')) {
+      action = 'TLS/SSL error — check your system clock and proxy settings.';
+    }
+
+    return new NetworkError(
+      `Cannot reach ${service} — network error.`,
+      {
+        code: 'GRAPH_NETWORK_ERROR',
+        suggestedAction: action,
+        technicalDetail: detail,
+        cause: innerError,
+      }
+    );
+  }
+
+  static timeout(operation) {
+    return new NetworkError(
+      `${operation} timed out.`,
+      {
+        code: 'GRAPH_TIMEOUT',
+        suggestedAction: 'Check your internet connection and try again.',
+      }
+    );
+  }
+
+  static authNetworkError(account, innerError) {
+    return new NetworkError(
+      `Network error while refreshing token for "${account}".`,
+      {
+        code: 'AUTH_NETWORK_ERROR',
+        suggestedAction: 'Check your internet connection and try again. Your login is still valid — this is a network issue, not an auth issue.',
+        technicalDetail: innerError?.message || '',
+        cause: innerError,
       }
     );
   }

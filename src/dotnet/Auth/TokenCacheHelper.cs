@@ -58,7 +58,8 @@ public static class TokenCacheHelper
                     // Starting fresh means the user must re-authenticate, but it's safer
                     // than crashing or using stale tokens.
                     Console.Error.WriteLine($"Warning: Could not decrypt token cache for \"{accountAlias}\": {ex.Message}");
-                    Console.Error.WriteLine("Starting with empty cache. You may need to re-authenticate.");
+                    Console.Error.WriteLine("Starting with empty cache. You will need to re-authenticate.");
+                    Console.Error.WriteLine($"Fix: Run `outlook-cli auth login --account {accountAlias}` to re-authenticate.");
                 }
             }
         });

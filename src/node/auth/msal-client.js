@@ -117,7 +117,8 @@ export function getRedirectPort() {
  *   2. If access token expired but refresh token is valid → exchanges for new tokens
  *   3. If both expired → returns null (caller must initiate interactive login)
  *
- * Returns null if no cached account exists or silent acquisition fails.
+ * Returns null if no cached account exists or if reauth is needed.
+ * Throws network errors so callers can distinguish "network down" from "token expired".
  */
 export async function acquireTokenSilently(msalClient) {
   const cache = msalClient.getTokenCache();
@@ -136,9 +137,27 @@ export async function acquireTokenSilently(msalClient) {
       scopes: SCOPES,
     });
     return result;
-  } catch {
-    // Silent acquisition can fail if refresh token is revoked, expired,
-    // or the user's password changed. Caller should prompt for re-login.
-    return null;
+  } catch (err) {
+    // Only return null for known "reauth required" cases.
+    // Network errors and unexpected failures must bubble up so the caller
+    // can show the real cause instead of misleading "token expired" messages.
+    const msg = err?.message || '';
+    const errorCode = err?.errorCode || '';
+
+    // MSAL InteractionRequiredAuthError — user must re-login
+    if (err?.name === 'InteractionRequiredAuthError') return null;
+
+    // invalid_grant — refresh token expired/revoked/password changed
+    if (errorCode === 'invalid_grant' || msg.includes('invalid_grant')) return null;
+
+    // AADSTS errors that mean the token is actually invalid
+    if (msg.includes('AADSTS50076') || // MFA required
+        msg.includes('AADSTS50079') || // MFA required
+        msg.includes('AADSTS70043') || // Bad refresh token
+        msg.includes('AADSTS700082') || // Refresh token expired
+        msg.includes('AADSTS50173')) return null; // Password changed
+
+    // Everything else (network errors, unexpected MSAL failures) — let it throw
+    throw err;
   }
 }

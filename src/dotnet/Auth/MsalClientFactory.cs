@@ -103,7 +103,8 @@ public static class MsalClientFactory
     ///   2. If access token expired but refresh token is valid → exchanges for new tokens
     ///   3. If both expired → returns null (caller must initiate interactive login)
     ///
-    /// Returns null if no cached account exists or silent acquisition fails.
+    /// Returns null if no cached account exists or if reauth is needed.
+    /// Throws network errors so callers can distinguish "network down" from "token expired".
     /// </summary>
     public static async Task<AuthenticationResult?> AcquireTokenSilently(IPublicClientApplication app)
     {
@@ -115,19 +116,30 @@ public static class MsalClientFactory
 
         try
         {
-            // accounts[0] — we store one account per PCA instance (one per alias).
-            // Multi-account is handled by having separate PCA instances, not multiple
-            // accounts in a single PCA.
             return await app.AcquireTokenSilent(Scopes, account).ExecuteAsync();
         }
         catch (MsalUiRequiredException)
         {
-            // Silent acquisition can fail if refresh token is revoked, expired,
-            // or the user's password changed. Caller should prompt for re-login.
+            // Silent acquisition failed — refresh token revoked, expired, or password changed.
             return null;
+        }
+        catch (MsalServiceException ex) when (ex.ErrorCode == "invalid_grant")
+        {
+            // Refresh token is no longer valid — user must re-login.
+            return null;
+        }
+        catch (MsalServiceException ex) when (
+            ex.InnerException is HttpRequestException ||
+            ex.InnerException is TaskCanceledException ||
+            ex.StatusCode == 0)
+        {
+            // Network error during token refresh — rethrow so callers can show
+            // "network error" instead of misleading "token expired" message.
+            throw;
         }
         catch (MsalServiceException)
         {
+            // Other MSAL service errors (e.g., server-side issues) — reauth needed.
             return null;
         }
     }
