@@ -1790,6 +1790,172 @@ contactsCommand.Subcommands.Add(aliasCommand);
 rootCommand.Subcommands.Add(contactsCommand);
 
 // ═══════════════════════════════════════════════════════════════════════════
+// DRIVE COMMAND — OneDrive file operations
+// ═══════════════════════════════════════════════════════════════════════════
+
+var driveCommand = new Command("drive") { Description = "OneDrive file operations" };
+
+// drive list [path]
+var driveListCommand = new Command("list") { Description = "List files and folders" };
+var drivePathArg = new Argument<string?>("path") { Description = "Folder path (default: root)", Arity = ArgumentArity.ZeroOrOne };
+var driveTopOption = new Option<int>("--top") { Description = "Max items to return", DefaultValueFactory = _ => 50 };
+driveListCommand.Arguments.Add(drivePathArg);
+driveListCommand.Options.Add(driveTopOption);
+driveListCommand.SetAction(async (parseResult) =>
+{
+    var folderPath = parseResult.GetValue(drivePathArg);
+    var top = parseResult.GetValue(driveTopOption);
+    var acctAlias = parseResult.GetValue(accountOption);
+    var asUser = parseResult.GetValue(asOption);
+    var useJson = parseResult.GetValue(jsonOption);
+
+    var client = BuildClient(acctAlias, asUser);
+    var result = await DriveService.ListFilesAsync(client, folderPath, top);
+
+    if (useJson)
+    {
+        Console.WriteLine(result?.ToString() ?? "null");
+    }
+    else if (result?.TryGetProperty("value", out var items) == true)
+    {
+        Console.WriteLine();
+        Console.WriteLine("  Name                                    Size        Type      Modified");
+        Console.WriteLine("  " + new string('─', 75));
+        foreach (var item in items.EnumerateArray())
+        {
+            var name = item.GetProperty("name").GetString() ?? "";
+            var isFolder = item.TryGetProperty("folder", out _);
+            var size = isFolder ? "—" : DriveService.FormatFileSize(item.TryGetProperty("size", out var s) ? s.GetInt64() : 0);
+            var type = isFolder ? "📁 Folder" : "📄 File  ";
+            var modified = item.TryGetProperty("lastModifiedDateTime", out var dt)
+                ? DateTime.Parse(dt.GetString()!).ToShortDateString() : "—";
+            Console.WriteLine($"  {name,-40} {size,10}  {type}  {modified}");
+        }
+        Console.WriteLine($"\n  {items.GetArrayLength()} item(s)");
+    }
+});
+driveCommand.Subcommands.Add(driveListCommand);
+
+// drive upload <localFile> [remotePath]
+var driveUploadCommand = new Command("upload") { Description = "Upload a file to OneDrive" };
+var driveLocalFileArg = new Argument<string>("localFile") { Description = "Local file path" };
+var driveRemotePathArg = new Argument<string?>("remotePath") { Description = "Remote path", Arity = ArgumentArity.ZeroOrOne };
+driveUploadCommand.Arguments.Add(driveLocalFileArg);
+driveUploadCommand.Arguments.Add(driveRemotePathArg);
+driveUploadCommand.SetAction(async (parseResult) =>
+{
+    var localFile = parseResult.GetValue(driveLocalFileArg)!;
+    var remotePath = parseResult.GetValue(driveRemotePathArg);
+    var acctAlias = parseResult.GetValue(accountOption);
+    var asUser = parseResult.GetValue(asOption);
+
+    AssertWriteAllowed(acctAlias, "upload file");
+
+    var content = File.ReadAllBytes(localFile);
+    if (content.Length > 4 * 1024 * 1024)
+    {
+        Console.Error.WriteLine("Error: File exceeds 4MB. Large file upload sessions are not yet supported.");
+        return;
+    }
+
+    var client = BuildClient(acctAlias, asUser);
+    var dest = remotePath ?? Path.GetFileName(localFile);
+    await DriveService.UploadFileAsync(client, dest, content);
+    Console.WriteLine($"✓ Uploaded: {dest} ({DriveService.FormatFileSize(content.Length)})");
+});
+driveCommand.Subcommands.Add(driveUploadCommand);
+
+// drive download <itemId> [localPath]
+var driveDownloadCommand = new Command("download") { Description = "Download a file from OneDrive" };
+var driveItemIdArg = new Argument<string>("itemId") { Description = "OneDrive item ID" };
+var driveLocalPathArg = new Argument<string?>("localPath") { Description = "Local file name", Arity = ArgumentArity.ZeroOrOne };
+var driveOutputDirOption = new Option<string>("--output-dir") { Description = "Output directory", DefaultValueFactory = _ => "." };
+driveDownloadCommand.Arguments.Add(driveItemIdArg);
+driveDownloadCommand.Arguments.Add(driveLocalPathArg);
+driveDownloadCommand.Options.Add(driveOutputDirOption);
+driveDownloadCommand.SetAction(async (parseResult) =>
+{
+    var itemId = parseResult.GetValue(driveItemIdArg)!;
+    var localPath = parseResult.GetValue(driveLocalPathArg);
+    var outputDir = parseResult.GetValue(driveOutputDirOption) ?? ".";
+    var acctAlias = parseResult.GetValue(accountOption);
+    var asUser = parseResult.GetValue(asOption);
+
+    var client = BuildClient(acctAlias, asUser);
+    var meta = await DriveService.GetFileMetadataAsync(client, itemId);
+    var fileName = localPath ?? meta?.GetProperty("name").GetString() ?? "download";
+    var fileSize = meta?.TryGetProperty("size", out var sz) == true ? sz.GetInt64() : 0;
+
+    Directory.CreateDirectory(outputDir);
+    var fullPath = Path.Combine(outputDir, fileName);
+
+    var bytes = await DriveService.DownloadFileAsync(client, itemId);
+    File.WriteAllBytes(fullPath, bytes);
+    Console.WriteLine($"✓ Downloaded: {fullPath} ({DriveService.FormatFileSize(fileSize)})");
+});
+driveCommand.Subcommands.Add(driveDownloadCommand);
+
+// drive search <query>
+var driveSearchCommand = new Command("search") { Description = "Search for files" };
+var driveQueryArg = new Argument<string>("query") { Description = "Search query" };
+var driveSearchTopOption = new Option<int>("--top") { Description = "Max results", DefaultValueFactory = _ => 25 };
+driveSearchCommand.Arguments.Add(driveQueryArg);
+driveSearchCommand.Options.Add(driveSearchTopOption);
+driveSearchCommand.SetAction(async (parseResult) =>
+{
+    var query = parseResult.GetValue(driveQueryArg)!;
+    var top = parseResult.GetValue(driveSearchTopOption);
+    var acctAlias = parseResult.GetValue(accountOption);
+    var asUser = parseResult.GetValue(asOption);
+    var useJson = parseResult.GetValue(jsonOption);
+
+    var client = BuildClient(acctAlias, asUser);
+    var result = await DriveService.SearchFilesAsync(client, query, top);
+
+    if (useJson)
+    {
+        Console.WriteLine(result?.ToString() ?? "null");
+    }
+    else if (result?.TryGetProperty("value", out var items) == true)
+    {
+        Console.WriteLine($"\n  {items.GetArrayLength()} result(s) for \"{query}\":\n");
+        foreach (var item in items.EnumerateArray())
+        {
+            var name = item.GetProperty("name").GetString() ?? "";
+            var isFolder = item.TryGetProperty("folder", out _);
+            var size = isFolder ? "folder" : DriveService.FormatFileSize(item.TryGetProperty("size", out var s) ? s.GetInt64() : 0);
+            Console.WriteLine($"  {name} ({size})");
+            if (item.TryGetProperty("webUrl", out var url))
+                Console.WriteLine($"    {url.GetString()}");
+        }
+    }
+});
+driveCommand.Subcommands.Add(driveSearchCommand);
+
+// drive mkdir <name> [parentPath]
+var driveMkdirCommand = new Command("mkdir") { Description = "Create a folder" };
+var driveFolderNameArg = new Argument<string>("name") { Description = "Folder name" };
+var driveMkdirParentArg = new Argument<string?>("parentPath") { Description = "Parent folder path", Arity = ArgumentArity.ZeroOrOne };
+driveMkdirCommand.Arguments.Add(driveFolderNameArg);
+driveMkdirCommand.Arguments.Add(driveMkdirParentArg);
+driveMkdirCommand.SetAction(async (parseResult) =>
+{
+    var name = parseResult.GetValue(driveFolderNameArg)!;
+    var parentPath = parseResult.GetValue(driveMkdirParentArg);
+    var acctAlias = parseResult.GetValue(accountOption);
+    var asUser = parseResult.GetValue(asOption);
+
+    AssertWriteAllowed(acctAlias, "create folder");
+
+    var client = BuildClient(acctAlias, asUser);
+    await DriveService.CreateFolderAsync(client, name, parentPath);
+    Console.WriteLine($"✓ Created folder: {name}");
+});
+driveCommand.Subcommands.Add(driveMkdirCommand);
+
+rootCommand.Subcommands.Add(driveCommand);
+
+// ═══════════════════════════════════════════════════════════════════════════
 // LOG COMMAND — query and summarize the operations log
 // ═══════════════════════════════════════════════════════════════════════════
 

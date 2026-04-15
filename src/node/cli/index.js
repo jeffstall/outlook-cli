@@ -17,6 +17,7 @@ import { registerAccountCommands } from './account.js';
 import { registerMailCommands } from './mail.js';
 import { registerCalendarCommands } from './calendar.js';
 import { registerContactsCommands } from './contacts.js';
+import { registerDriveCommands } from './drive.js';
 import { registerWatchCommands } from './watch.js';
 import { registerDoctorCommand } from './doctor.js';
 import { registerUpgradeCommand, runStartupMigration } from './upgrade.js';
@@ -61,6 +62,7 @@ export function createProgram() {
   registerMailCommands(program);
   registerCalendarCommands(program);
   registerContactsCommands(program);
+  registerDriveCommands(program);
   registerWatchCommands(program);
   registerDoctorCommand(program);
   registerUpgradeCommand(program);
