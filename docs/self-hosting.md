@@ -11,14 +11,17 @@ A step-by-step guide to setting up outlook-cli for yourself or your team. No pri
 3. [Install outlook-cli](#3-install-outlook-cli)
 4. [Authenticate Your First Account](#4-authenticate-your-first-account)
 5. [Verify It Works](#5-verify-it-works)
-6. [Common Operations](#6-common-operations)
-7. [Add More Accounts](#7-add-more-accounts)
-8. [Configure Permissions](#8-configure-permissions)
-9. [Set Up Watch Mode](#9-set-up-watch-mode)
-10. [OpenClaw / NanoClaw Integration](#10-openclaw--nanoclaw-integration)
-11. [Diagnostics — Logs, Telemetry, Doctor](#11-diagnostics--logs-telemetry-doctor)
-12. [Rolling Out to Your Team](#12-rolling-out-to-your-team)
-13. [Troubleshooting](#13-troubleshooting)
+6. [Short IDs and Message References](#6-short-ids-and-message-references)
+7. [Common Operations](#7-common-operations)
+8. [Common Workflows](#8-common-workflows)
+9. [Add More Accounts](#9-add-more-accounts)
+10. [Configure Permissions](#10-configure-permissions)
+11. [Configuration Resolution](#11-configuration-resolution)
+12. [Set Up Watch Mode](#12-set-up-watch-mode)
+13. [OpenClaw / NanoClaw Integration](#13-openclaw--nanoclaw-integration)
+14. [Diagnostics — Logs, Telemetry, Doctor](#14-diagnostics--logs-telemetry-doctor)
+15. [Rolling Out to Your Team](#15-rolling-out-to-your-team)
+16. [Troubleshooting Quick Reference](#16-troubleshooting-quick-reference)
 
 ---
 
@@ -26,11 +29,11 @@ A step-by-step guide to setting up outlook-cli for yourself or your team. No pri
 
 You need:
 
-- **A Microsoft account** — personal (Outlook.com), work (Microsoft 365), or school. If you have an email address ending in `@outlook.com`, `@hotmail.com`, `@live.com`, or your company uses Microsoft 365, you're set.
-- **Node.js 18+** (for the Node.js version) or **.NET 8 SDK** (for the .NET version). You only need one.
-- A computer running **Windows**, **macOS**, or **Linux**.
+- **A Microsoft account** — personal (Outlook.com), work (Microsoft 365), or school. If you have an email address ending in `@outlook.com`, `@hotmail.com`, `@live.com`, or your company uses Microsoft 365, you're set. Any account type that can sign in to `outlook.office.com` will work with outlook-cli — the CLI uses the same Microsoft Graph API that the Outlook web app uses.
+- **Node.js 18+** (for the Node.js version) or **.NET 8 SDK** (for the .NET version). You only need one. The Node.js implementation runs as ES modules directly — there is no build or transpilation step. The .NET implementation compiles to a NativeAOT binary that needs no runtime on the target machine.
+- A computer running **Windows**, **macOS**, or **Linux**. All three platforms are tested in CI. The `~/.outlook-cli/` directory stores config, token caches, and operation logs in the same format across all platforms.
 
-**Cost:** Everything here is free. The Azure App Registration is free. The Microsoft Graph API calls are free (included with any Microsoft account). outlook-cli is MIT licensed.
+**Cost:** Everything here is free. The Azure App Registration is free. The Microsoft Graph API calls are free (included with any Microsoft account). outlook-cli is MIT licensed. There are no usage limits beyond Microsoft's standard Graph API throttling (which is generous for individual use — typically 10,000 requests per 10 minutes per user).
 
 ---
 
@@ -41,6 +44,8 @@ This is a one-time setup. Once registered, the same app can be shared by everyon
 ### What is an Azure App Registration?
 
 When outlook-cli connects to your email, Microsoft needs to know *which program* is asking for access. An "App Registration" is like a name tag — it says "I'm outlook-cli, and I'd like to read this user's email." It's free and takes about 5 minutes.
+
+A single App Registration can serve your entire organization — every user authenticates with their own Microsoft credentials, gets their own private token cache, and nobody can access anyone else's data. The Client ID is just an identifier (not a secret), so it's safe to share it in documentation, chat messages, or config files. This is why the multi-account setup (Section [9](#9-add-more-accounts)) reuses the same Client ID across personal, work, and shared accounts.
 
 ### Option A: Use the Azure Portal (visual, point-and-click)
 
@@ -160,7 +165,7 @@ The script:
 
 ## 3. Install outlook-cli
 
-Choose **one** of the two implementations. They're fully interchangeable — same commands, same config, same token cache.
+Choose **one** of the two implementations. They're fully interchangeable — same commands, same config, same token cache. A token cache encrypted by the Node.js implementation decrypts correctly in the .NET implementation and vice versa, because both use the same binary format: AES-256-GCM with PBKDF2-SHA512 key derivation at 310,000 iterations (see [SECURITY.md](SECURITY.md) for details). You can switch between implementations at any time without re-authenticating.
 
 ### Option A: Node.js (easiest to get started)
 
@@ -310,15 +315,75 @@ outlook-cli mail inbox
 outlook-cli calendar today
 ```
 
-If you see your emails and calendar events, you're all set!
+If you see your emails and calendar events, you're all set! The `auth status` command validates that your token cache can be decrypted and that the cached refresh token is still valid. If it shows "Authenticated: ✗ no", your token has expired — run `outlook-cli auth login` to re-authenticate.
 
 > **Note:** In the examples below, `outlook-cli` means either `node bin/outlook-cli.js` (Node.js) or `./outlook-cli.exe` (.NET). The commands are identical.
 
 ---
 
-## 6. Common Operations
+## 6. Short IDs and Message References
+
+### How short IDs work
+
+When you run `mail inbox`, `mail search`, or any command that lists messages, outlook-cli assigns each result a short numeric ID (#1, #2, #3, etc.) displayed alongside the message. These short IDs are a convenience feature so you don't need to copy and paste the full Microsoft Graph message IDs, which are opaque strings like `AAMkAGI2TG93AAA=`. You can use a short ID anywhere a full message ID is accepted — `mail read 1`, `mail reply 3`, `mail move 2 --folder Archive`, and so on. The `#` prefix is optional: both `1` and `#1` work.
+
+### Where the mapping is stored
+
+The mapping from short IDs to full Graph IDs is stored in `~/.outlook-cli/last-results.json`. This file is **overwritten entirely** every time a list command runs — there is no append or merge. The file records a timestamp, the count of results, and a simple `{ "1": "AAMk...", "2": "AAMk..." }` dictionary. Both the Node.js and .NET implementations read and write the same file in the same format.
+
+### The clobber problem
+
+Because `last-results.json` is a single global file, **any list command in any terminal window overwrites it**. If you have two terminal windows open and run `inbox` in one, the short IDs from the other window's previous `search` are gone. This is by design — short IDs are meant for quick interactive use in a single terminal session, not for durable references.
+
+Here's the most common way this bites you:
+
+```bash
+$ outlook-cli mail inbox          # Short IDs 1-7 now map to inbox messages
+$ outlook-cli mail read 1         # ✓ Reads first inbox message
+
+$ outlook-cli mail search "meeting"  # Short IDs 1-3 now map to search results!
+$ outlook-cli mail read 1         # ⚠ Reads first SEARCH result, not inbox message
+```
+
+The second `mail read 1` resolves to a completely different message because `search` overwrote the mapping that `inbox` created.
+
+### When to use full Graph IDs
+
+For any of these scenarios, use the full Graph message ID instead of short IDs:
+
+- **Scripts and automation** — A cron job or agent should capture the full ID from `--json` output (e.g., `outlook-cli mail inbox --json | jq '.[0].id'`) and pass it to subsequent commands. Short IDs are unreliable when multiple processes may run list commands.
+- **Multi-window workflows** — If you frequently switch between terminal windows, copy the full ID from the output or use `--json` to extract it.
+- **CI/CD pipelines** — Never rely on `last-results.json` in automated environments. Use `--json` output and parse the `id` field.
+
+### Checking what the current short IDs point to
+
+You can inspect the mapping file directly:
+
+```bash
+cat ~/.outlook-cli/last-results.json
+```
+
+```json
+{
+  "timestamp": "2026-01-15T14:32:01.000Z",
+  "count": 7,
+  "ids": {
+    "1": "AAMkAGI2TG93AAA=",
+    "2": "AAMkAGI2TG94BBB=",
+    "3": "AAMkAGI2TG95CCC="
+  }
+}
+```
+
+If the timestamp is from a different terminal session or an unexpected command, the IDs may not be what you expect. When in doubt, re-run `mail inbox` to refresh the mapping.
+
+---
+
+## 7. Common Operations
 
 ### 📬 Reading Email
+
+The `mail inbox` command fetches messages from the Microsoft Graph API's `/me/mailFolders/inbox/messages` endpoint. Results are sorted by received date (newest first) and each message is assigned a short numeric ID for use in subsequent commands (see [Short IDs](#6-short-ids-and-message-references)). By default, 25 messages are returned — use `--top` to change this limit.
 
 ```bash
 # List your inbox (latest 25 messages)
@@ -334,13 +399,14 @@ outlook-cli mail inbox --top 10
 outlook-cli mail inbox --folder "Sent Items"
 outlook-cli mail inbox --folder "Archive"
 
-# Read a specific email (copy the message ID from the inbox list)
+# Read a specific email (use short ID from inbox output, or full Graph ID)
+outlook-cli mail read 1
 outlook-cli mail read MESSAGE_ID
 
 # Read in plain text (strips HTML)
 outlook-cli mail read MESSAGE_ID --plain
 
-# Search for emails
+# Search for emails (uses Microsoft Graph $search, supports KQL syntax)
 outlook-cli mail search "quarterly report"
 outlook-cli mail search "from:alice@example.com"
 outlook-cli mail search "hasAttachments:true"
@@ -349,7 +415,11 @@ outlook-cli mail search "hasAttachments:true"
 outlook-cli mail folders
 ```
 
+> **Note:** The `search` command also saves short IDs, overwriting the ones from `inbox`. If you need to reference both inbox and search results, capture the full IDs from `--json` output. See [Short IDs](#6-short-ids-and-message-references) for details.
+
 ### ✉️ Composing Email
+
+Drafting and sending are separate operations in outlook-cli. The `mail draft` command creates a message in your Drafts folder without sending it — this is a safety feature, especially when agents or scripts compose email. The `mail send` command sends a previously-created draft, and requires `Mail.Send` in the account's allowed permissions (see [Configure Permissions](#10-configure-permissions)). The `--yes` flag skips the confirmation prompt, which is required for non-interactive use (scripts, agents).
 
 ```bash
 # Create a draft (does NOT send — saves to Drafts folder)
@@ -379,6 +449,8 @@ outlook-cli mail send DRAFT_ID
 ```
 
 ### 📁 Organizing Email
+
+These commands modify messages in your mailbox. Each accepts either a short ID from the last list command or a full Graph message ID. The `move` command calls the Graph API's `/messages/{id}/move` endpoint and returns the message's new ID (Graph reassigns IDs when moving between folders). The `flag` and `mark-read` commands use PATCH requests to update message properties in place.
 
 ```bash
 # Move a message to Archive
@@ -442,7 +514,7 @@ outlook-cli mail draft --to alice --subject "Quick question" --body "..."
 
 ### 📊 Output Formats
 
-Every command supports multiple output formats:
+Every command supports multiple output formats via the `--format` flag (or the shorthand `--json`). The rendering engine uses a strategy pattern — `render.js` dispatches to format-specific modules (`formatter.js`, `markdown.js`, `html.js`) where each module exports functions named after entity types (`mailList`, `mailDetail`, `eventList`, etc.). The `--output` flag writes to a file instead of stdout. JSON output is the most important format for scripting and agent integration because it includes the full Graph API message IDs and all metadata.
 
 ```bash
 # Human-readable text (default)
@@ -460,7 +532,7 @@ outlook-cli mail inbox --format html --output inbox.html
 
 ### 📋 JSON Input Files
 
-For complex operations, use a JSON file instead of many flags:
+For complex operations, use a JSON file instead of many flags. The `--input` flag loads parameters from a JSON file, but **CLI flags always override JSON values** — this lets you use a template file and selectively override fields on the command line. If the JSON includes a `bodyFile` path, it takes priority over an inline `body` value. HTML content type is auto-detected when the file extension is `.html` or `.htm`. See [JSON-INPUT.md](JSON-INPUT.md) for the full schema and supported fields.
 
 ```bash
 # Create draft.json:
@@ -480,7 +552,86 @@ outlook-cli mail draft --input draft.json --yes --json
 
 ---
 
-## 7. Add More Accounts
+## 8. Common Workflows
+
+These multi-step examples show realistic sequences you'd use in day-to-day work. Each step builds on the previous one using short IDs — remember that short IDs are reassigned whenever a list command runs (see [Short IDs](#6-short-ids-and-message-references)).
+
+### Read and reply to recent email
+
+```bash
+# Step 1: See what's in your inbox
+$ outlook-cli mail inbox --top 5
+#1  alice@example.com    "Q3 Budget Review"         2026-01-15 09:12
+#2  bob@contoso.com      "Standup Notes"             2026-01-15 08:45
+#3  carol@example.com    "Lunch tomorrow?"           2026-01-14 17:30
+
+# Step 2: Read the full message
+$ outlook-cli mail read 1
+From: alice@example.com
+Subject: Q3 Budget Review
+Can you review the attached spreadsheet and confirm the numbers?
+
+# Step 3: Reply
+$ outlook-cli mail reply 1 --body "Reviewed — numbers look correct. Approved."
+# Creates a reply draft. Add --yes to skip confirmation.
+
+# Step 4: Send the reply (if Mail.Send is allowed)
+$ outlook-cli mail send DRAFT_ID --yes
+```
+
+### Search, flag, and move a message
+
+```bash
+# Step 1: Find the message
+$ outlook-cli mail search "project alpha deadline"
+#1  pm@contoso.com       "Project Alpha — deadline moved"   2026-01-14
+#2  pm@contoso.com       "RE: Project Alpha timeline"       2026-01-10
+
+# Step 2: Flag it for follow-up
+$ outlook-cli mail flag 1
+
+# Step 3: Move it to a project folder
+$ outlook-cli mail move 1 --folder "Project Alpha"
+# Note: after move, the message gets a new Graph ID. The short ID #1 still
+# points to the old ID in last-results.json, so further operations on this
+# message require the new ID from the move command's output.
+```
+
+### Draft, review, and send
+
+```bash
+# Step 1: Create a draft
+$ outlook-cli mail draft \
+    --to "team@contoso.com" \
+    --subject "Weekly Status" \
+    --body-file status-update.html \
+    --yes --json
+# JSON output includes the draft's message ID
+
+# Step 2: Review what you drafted
+$ outlook-cli mail read DRAFT_ID
+
+# Step 3: Send it
+$ outlook-cli mail send DRAFT_ID --yes
+```
+
+### Script-safe workflow with full IDs
+
+When automating, always use `--json` and extract the full ID to avoid short ID clobber issues:
+
+```bash
+# Capture the full ID of the first inbox message
+MSG_ID=$(outlook-cli mail inbox --json | jq -r '.[0].id')
+
+# Now use it directly — this is immune to short ID overwrites
+outlook-cli mail read "$MSG_ID"
+outlook-cli mail flag "$MSG_ID"
+outlook-cli mail move "$MSG_ID" --folder Archive --yes
+```
+
+---
+
+## 9. Add More Accounts
 
 You can manage multiple email accounts (personal + work, multiple work accounts, etc.):
 
@@ -506,7 +657,7 @@ outlook-cli mail inbox --account work
 outlook-cli account list
 ```
 
-> **Tip:** Multiple users in your organization can share the same Client ID. Each person authenticates with their own Microsoft credentials and gets their own private token cache. No one can access anyone else's data.
+> **Tip:** Multiple users in your organization can share the same Client ID. The Client ID identifies the *application* (outlook-cli), not the *user*. Each person authenticates with their own Microsoft credentials and gets their own private token cache file (`cache-{alias}.enc`), encrypted with a machine-specific key or passphrase. No one can access anyone else's data — the Client ID is not a secret and can be shared freely in documentation or config files.
 
 ### Multi-Account Examples
 
@@ -569,7 +720,7 @@ outlook-cli auth status --account work
 
 #### Delegate access with `--as`
 
-The `--as` flag lets you access another user's mailbox — if they've granted you delegate permissions. You can combine `--account` and `--as`:
+The `--as` flag lets you access another user's mailbox — if they've granted you delegate permissions. You can combine `--account` and `--as`. Under the hood, `--as` changes the Graph API path from `/me` to `/users/{email}`, so all API calls target the delegated mailbox instead of your own. This requires the `.Shared` permission variants (e.g., `Mail.Read.Shared`) to be granted in your Azure App Registration. See [DELEGATE-ACCESS.md](DELEGATE-ACCESS.md) for how to configure delegate permissions in Exchange/Entra.
 
 ```bash
 # Read your manager's inbox using your work credentials
@@ -609,9 +760,9 @@ dotnet run --project src/dotnet -- mail inbox --account work --as boss
 
 ---
 
-## 8. Configure Permissions
+## 10. Configure Permissions
 
-outlook-cli has a configurable permission system that controls what each account is allowed to do. This is stored in `~/.outlook-cli/accounts.json`.
+outlook-cli has a configurable permission system that controls what each account is allowed to do. This is stored in `~/.outlook-cli/accounts.json`. The permission system operates as defense-in-depth: even if your Azure App Registration grants `Mail.Send`, outlook-cli will block sending unless the account's local configuration also allows it. The token validator (`src/node/security/token-validator.js`) checks both the MSAL result's scopes array and the decoded JWT `scp` claim on **every token acquisition**, so a compromised or overly-broad token cannot bypass local permission rules.
 
 ### Basic permission structure
 
@@ -643,9 +794,9 @@ outlook-cli has a configurable permission system that controls what each account
 
 ### What this means:
 
-- **defaults** — Applied to all accounts. Here, `Mail.Send` is forbidden globally.
-- **personal account** — Inherits defaults. Cannot send email.
-- **work account** — Adds `Mail.Send` (the `+` prefix overrides the forbidden list), but only to whitelisted recipients (`send_to`).
+- **defaults** — Applied to all accounts unless overridden. Here, `Mail.Send` is forbidden globally, which means no account can send email unless it explicitly opts in with the `+` modifier. This is a safe starting point — you can always relax permissions per-account.
+- **personal account** — Inherits defaults and adds no overrides. Cannot send email. Can read and organize mail, read and write calendar events.
+- **work account** — Adds `Mail.Send` (the `+` prefix overrides the forbidden list), but restricts sending to whitelisted recipients (`send_to`). If someone (or an agent) tries to send to an address not in the `send_to` list, outlook-cli rejects the request locally before it reaches the Graph API. This is especially useful for agent-integrated accounts where you want to limit blast radius.
 
 ### Permission modifiers
 
@@ -657,7 +808,7 @@ outlook-cli has a configurable permission system that controls what each account
 
 ### Parent chains
 
-Accounts can inherit from other accounts:
+Accounts can inherit from other accounts, forming a hierarchy. When outlook-cli resolves permissions for an account, it walks the `parent` chain, merging `allowed` and `forbidden` lists at each level. The `+` and `-` modifiers apply relative to the inherited list. This avoids repeating common permissions across many accounts — define a base profile once, then customize per-account. Circular parent references are detected and rejected at startup.
 
 ```json
 {
@@ -677,11 +828,58 @@ Accounts can inherit from other accounts:
 
 The `power-user` account inherits everything from `base` and adds write permissions.
 
+> 🔒 **Security:** `Mail.ReadWrite.All` is a **forbidden scope** in outlook-cli and will be rejected even if granted in Azure. This application-level permission grants access to every mailbox in the organization and is never appropriate for a CLI tool. See [SECURITY.md](SECURITY.md) for the full security model.
+
 ---
 
-## 9. Set Up Watch Mode
+## 11. Configuration Resolution
 
-Watch mode monitors your mailbox and calendar for changes in real-time. Three modes are available:
+outlook-cli resolves settings from multiple sources in a specific order. Understanding this order prevents surprises when a setting doesn't behave as expected.
+
+### Resolution order (last wins)
+
+1. **Hardcoded defaults** — `tenantId: "common"`, `logLevel: "warn"`. These are baked into the source code and provide sensible starting values.
+2. **Environment variables** — `OUTLOOK_CLI_CLIENT_ID`, `OUTLOOK_CLI_TENANT_ID`, `OUTLOOK_CLI_PASSPHRASE`, `OUTLOOK_CLI_LOG_LEVEL`. Set these in your shell profile or CI environment.
+3. **Config file** (`~/.outlook-cli/config.json`) — **Overrides environment variables.** This is intentional: the config file represents the user's persistent preference, while environment variables may be set globally for other tools.
+4. **Per-account settings** in `accounts.json` — Account-specific `clientId`, `tenantId`, and `permissions` override global config.
+5. **CLI flags** — `--client-id`, `--tenant`, `--account`, `--verbose`, etc. These always win.
+
+### Surprising behavior: config.json beats env vars
+
+The most common surprise is that `config.json` overrides environment variables. For example:
+
+```bash
+# You set this in your shell:
+export OUTLOOK_CLI_CLIENT_ID="env-client-id-111"
+
+# But config.json contains:
+# { "clientId": "file-client-id-222" }
+
+# Result: outlook-cli uses "file-client-id-222"
+```
+
+This happens because `loadConfig()` in `src/node/config.js` uses `Object.assign(config, fileConfig)` — the file config overwrites any env-var-derived values. If you need environment variables to take priority, don't set the same key in `config.json`. This design choice ensures that a user's explicit config file settings aren't silently overridden by inherited shell environment variables.
+
+### Per-account overrides
+
+The `accounts.json` file can override `clientId` and `tenantId` per account, which is useful when different accounts belong to different Azure tenants or use different App Registrations:
+
+```json
+{
+  "accounts": {
+    "personal": { "clientId": "aaa-bbb", "tenant": "common" },
+    "work":     { "clientId": "ccc-ddd", "tenant": "contoso.onmicrosoft.com" }
+  }
+}
+```
+
+In this example, the personal account uses one App Registration while the work account uses a different one. CLI flags like `--client-id` override even account-specific values.
+
+---
+
+## 12. Set Up Watch Mode
+
+Watch mode monitors your mailbox and calendar for changes in real-time. It uses Microsoft Graph delta queries (not webhooks in poll/fast-poll mode) to efficiently detect changes without re-downloading your entire inbox each time. Delta tokens are stored per-account in `~/.outlook-cli/delta-{alias}.json` — if a delta token expires (typically after 30 days of inactivity), outlook-cli automatically falls back to a full sync. Three modes are available:
 
 | Mode | Latency | Setup | Use Case |
 |---|---|---|---|
@@ -771,7 +969,7 @@ See [WATCH-MODE.md](WATCH-MODE.md) for full options reference.
 
 ---
 
-## 10. OpenClaw / NanoClaw Integration
+## 13. OpenClaw / NanoClaw Integration
 
 outlook-cli integrates with AI agent frameworks in two modes:
 
@@ -920,13 +1118,13 @@ Without a tunnel, the gateway scripts automatically fall back to fast-poll mode 
 
 ---
 
-## 11. Diagnostics — Logs, Telemetry, Doctor
+## 14. Diagnostics — Logs, Telemetry, Doctor
 
-outlook-cli includes built-in diagnostics for troubleshooting and monitoring. For full details, see [DIAGNOSTICS.md](DIAGNOSTICS.md).
+outlook-cli includes built-in diagnostics for troubleshooting and monitoring. Every CLI operation is logged with a correlation ID, so you can trace a full request chain from command invocation through Graph API calls to completion or failure. For full details, see [DIAGNOSTICS.md](DIAGNOSTICS.md).
 
 ### Operations Log
 
-Every CLI command is automatically recorded in a SQLite database at `~/.outlook-cli/outlook-cli.db`:
+Every CLI command is automatically recorded in a SQLite database at `~/.outlook-cli/outlook-cli.db` (using WAL mode for concurrent access). Each operation gets a unique correlation ID that links the start, completion, and any errors together. The database is managed by `src/node/db/database.js` and logged by `src/node/db/logger.js`. This log is invaluable for diagnosing intermittent failures — you can filter by account, status, time range, or correlation ID to find exactly what happened.
 
 ```bash
 # Show recent operations
@@ -950,25 +1148,25 @@ Run a comprehensive health check of your setup:
 outlook-cli doctor
 ```
 
-This validates Node.js version, config files, token cache encryption, Graph API connectivity, and granted scopes. Each check reports ✅/❌ with fix instructions.
+This validates Node.js version, config files (`accounts.json`, `config.json`, `aliases.json`), token cache encryption, Graph API connectivity, and granted scopes. Each check reports ✅/❌ with fix instructions. Running `doctor` after initial setup or after moving `~/.outlook-cli/` to a new machine is a good practice — it catches the most common misconfiguration issues in seconds.
 
 ### Telemetry (Optional)
 
-Disabled by default. Enable for detailed API and performance metrics:
+Disabled by default. Enable for detailed API timing, request counts, and performance metrics. Telemetry uses an in-memory ring buffer (1,000 events) with optional SQLite persistence. All data stays local — nothing is sent externally, ever. This is useful for diagnosing slow commands, tracking API rate-limit headers, and profiling startup time. See [DIAGNOSTICS.md](DIAGNOSTICS.md) for details on interpreting telemetry output.
 
 ```bash
 OUTLOOK_CLI_TELEMETRY=1 outlook-cli mail inbox
 ```
 
-All data stays local — nothing is sent externally. See [DIAGNOSTICS.md](DIAGNOSTICS.md) for details.
+All data stays local — nothing is sent externally. Set `OUTLOOK_CLI_TELEMETRY=0` or remove the variable to disable. See [DIAGNOSTICS.md](DIAGNOSTICS.md) for details.
 
 ---
 
-## 12. Rolling Out to Your Team
+## 15. Rolling Out to Your Team
 
 ### Share the Client ID
 
-One App Registration works for your entire organization. Share the Client ID (it's not a secret — it's just an identifier). Each person authenticates with their own Microsoft account.
+One App Registration works for your entire organization. Share the Client ID (it's not a secret — it's just an identifier, like a username). Each person authenticates with their own Microsoft account and gets their own encrypted token cache file. The token cache uses AES-256-GCM encryption with PBKDF2-SHA512 key derivation (310,000 iterations), keyed to either a machine-specific value or a user-supplied `OUTLOOK_CLI_PASSPHRASE`. Even if someone copies another user's `cache-{alias}.enc` file, they cannot decrypt it without the original machine's key material or passphrase.
 
 ### Quick setup for your team
 
@@ -1024,7 +1222,7 @@ Have each team member place this in their `~/.outlook-cli/accounts.json`, then r
 
 ### Admin consent (work/school accounts)
 
-For Microsoft 365 organizational accounts, an admin may need to grant consent for the app. Go to:
+For Microsoft 365 organizational accounts, an admin may need to grant consent for the app before users can authenticate. Without admin consent, each user sees a "needs admin approval" error on first login. Go to:
 
 **Entra admin center → Enterprise applications → outlook-cli → Permissions → Grant admin consent**
 
@@ -1032,52 +1230,76 @@ This is a one-time action that approves the app for all users in the organizatio
 
 ---
 
-## 13. Troubleshooting
+## 16. Troubleshooting Quick Reference
+
+This section covers the most common issues. For in-depth troubleshooting with root cause analysis and step-by-step fixes, see [troubleshooting.md](troubleshooting.md). You can also run `outlook-cli doctor` to automatically diagnose most setup problems.
 
 ### "AADSTS700016: Application not found"
 
-- Double-check the Client ID matches your app registration
-- If using a work account, the app may need to be registered in your organization's tenant
+- Double-check the Client ID matches your app registration. It should be a GUID like `a1b2c3d4-e5f6-7890-abcd-ef1234567890`.
+- If using a work account, the app may need to be registered in your organization's tenant (not your personal tenant). Check with your Azure AD admin.
+- Verify you haven't accidentally deleted the App Registration in the Azure portal.
 
 ### "redirect_uri does not match"
 
-- Ensure `http://localhost:53847/callback` is set as the redirect URI
-- Ensure the platform is **"Mobile and desktop applications"** (not Web)
+- Ensure `http://localhost:53847/callback` is set as the redirect URI in your Azure App Registration under Authentication → Mobile and desktop applications.
+- Ensure the platform type is **"Mobile and desktop applications"** (not "Web"). The web platform requires HTTPS and a different auth flow, which outlook-cli doesn't use.
+- If you've changed the port, make sure the redirect URI matches exactly — the port number, path, and protocol must all match.
 
 ### "AADSTS65001: consent required"
 
-- First login requires you to click "Accept" on the consent screen
-- For work accounts, your admin may need to grant consent (see [Rolling Out](#11-rolling-out-to-your-team))
+- First login requires you to click "Accept" on the consent screen in the browser. If you dismiss or cancel, authentication fails.
+- For work accounts, your admin may need to grant tenant-wide consent (see [Rolling Out](#15-rolling-out-to-your-team)). Until consent is granted, users see "needs admin approval" instead of the consent screen.
+- If you've added new API permissions to the App Registration after initial consent, users may need to re-consent by running `outlook-cli auth login` again.
 
 ### "Port 53847 is in use"
 
-- Another program is using that port
-- Use `--device-code` instead: `outlook-cli auth login --device-code --client-id YOUR_CLIENT_ID`
+- Another program (or another instance of outlook-cli) is using that port. The interactive login flow starts a temporary HTTP server on `localhost:53847` to receive the OAuth callback.
+- Use `--device-code` instead to avoid the local server entirely: `outlook-cli auth login --device-code --client-id YOUR_CLIENT_ID`. This works on any machine, including servers and containers.
+- On Windows, you can find what's using the port with `netstat -ano | findstr :53847` and stop that process.
 
 ### "Could not decrypt token cache"
 
-- The token cache is encrypted with a machine-specific key. If you moved `~/.outlook-cli/` from another machine, re-authenticate: `outlook-cli auth login`
-- In containers, set `OUTLOOK_CLI_PASSPHRASE` environment variable to a consistent value
+- The token cache (`cache-{alias}.enc`) is encrypted with AES-256-GCM, keyed to a machine-specific value or the `OUTLOOK_CLI_PASSPHRASE` environment variable. If you moved `~/.outlook-cli/` from another machine, the key material doesn't match — re-authenticate: `outlook-cli auth login`.
+- In containers, always set `OUTLOOK_CLI_PASSPHRASE` to a consistent value so the cache survives container restarts. Without it, each container instance generates a different machine key and can't decrypt caches from previous runs.
+- outlook-cli handles decryption failures gracefully: it logs a warning, starts with an empty cache, and the user re-authenticates on next use. No data is lost — the old encrypted file is simply ignored.
 
 ### Device code shows "undefined" or blank
 
-- **"Allow public client flows"** is not enabled in the app registration (Step 2.4, item 7)
-- Verify the **Supported account types** includes your account type
-- Run with `--verbose` for detailed error output
+- **"Allow public client flows"** is not enabled in the app registration (Step 2.4, item 7). Without this, the device code grant type is rejected by Azure AD.
+- Verify the **Supported account types** includes your account type. If you registered the app as "single tenant" but are using a personal Microsoft account, the flow will fail.
+- Run with `--verbose` for detailed error output. The verbose log shows the exact MSAL error code and message, which helps identify the root cause.
 
 ### "No valid token" errors
 
-- Your token may have expired. Re-authenticate: `outlook-cli auth login`
-- If using `offline_access` permission, tokens refresh automatically. Without it, you'll need to re-login periodically.
+- Your token may have expired. Re-authenticate: `outlook-cli auth login`. With the `offline_access` permission, tokens refresh automatically via MSAL's silent token acquisition — you shouldn't need to re-login unless the refresh token itself expires (typically 90 days of inactivity).
+- If using `offline_access` permission, tokens refresh automatically. Without it, you'll need to re-login periodically. The `offline_access` scope is strongly recommended — add it in your Azure App Registration if it's missing.
+- Run `outlook-cli auth status` to check whether the current token is valid before investigating further.
 
 ### Node.js vs .NET gives different results
 
-- Both implementations share the same config and token cache in `~/.outlook-cli/`
-- Make sure you're running the latest version of both
-- If one works and the other doesn't, try re-authenticating with the working one — the shared cache will be refreshed
+- Both implementations share the same config and token cache in `~/.outlook-cli/`. The binary cache format (`salt(32) + iv(16) + authTag(16) + ciphertext`) is identical, so a cache encrypted by Node.js decrypts in .NET and vice versa.
+- Make sure you're running the latest version of both. The .NET NativeAOT binary in `publish/` is compiled at a point in time and doesn't auto-update — rebuild it after `git pull` with `dotnet publish` or `./build.ps1 dotnet -Publish`.
+- If one works and the other doesn't, try re-authenticating with the working one — the shared cache will be refreshed. Check `outlook-cli --version` on both to confirm they match.
+
+### "Network error" or "ENOTFOUND" or "ETIMEDOUT"
+
+- Check your internet connectivity and DNS resolution. outlook-cli needs to reach `graph.microsoft.com` and `login.microsoftonline.com`.
+- If you're behind a corporate proxy, set the `HTTPS_PROXY` environment variable. Node.js respects this for outbound HTTPS connections.
+- Transient network errors are retried automatically for 429 (rate limit) responses, but other network failures are not retried by default. If the error is intermittent, simply re-run the command.
+
+### Config file seems to override my environment variables
+
+This is by design. The config file (`~/.outlook-cli/config.json`) intentionally takes priority over environment variables — see [Configuration Resolution](#11-configuration-resolution) for the full explanation. If you want environment variables to win, remove the conflicting key from `config.json`. You can inspect your resolved config with `outlook-cli --verbose` which logs the final merged configuration.
+
+### Short IDs point to wrong messages
+
+Short IDs in `~/.outlook-cli/last-results.json` are overwritten every time any list command runs (`inbox`, `search`, `mail inbox --folder ...`). If you ran a search after listing your inbox, the short IDs now point to search results. See [Short IDs](#6-short-ids-and-message-references) for details and workarounds. For scripts, always use full Graph IDs from `--json` output.
 
 ### Need more help?
 
-- Check `outlook-cli --verbose` for detailed logging
-- Review the docs: `docs/architecture.md`, `docs/usage.md`, `docs/SECURITY.md`
+- Run `outlook-cli doctor` for automated health checks
+- Use `outlook-cli --verbose` for detailed logging of every step
+- Check the operations log: `outlook-cli log search --status failed`
+- Review the docs: [architecture.md](architecture.md), [usage.md](usage.md), [SECURITY.md](SECURITY.md), [troubleshooting.md](troubleshooting.md)
 - File an issue: `https://github.com/jeffstall/outlook-cli/issues`

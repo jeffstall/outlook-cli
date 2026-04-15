@@ -32,26 +32,38 @@ outlook-cli watch --heartbeat --heartbeat-interval 300
 
 ## Watch Modes
 
+### Choosing the Right Mode
+
+| Question | Recommendation |
+|---|---|
+| Just monitoring for notifications? | `poll` (default) — 30-60s is fine for human attention |
+| AI agent needs quick response? | `fast-poll` — no external dependencies, 5-10s response |
+| Building a real-time gateway? | `webhook` — ~1-5 second push, but needs a tunnel |
+| Running on a server with a public IP? | `webhook` — skip the tunnel, use `--webhook-port` |
+| Multiple accounts simultaneously? | `poll` or `fast-poll` with staggered intervals to avoid rate limits |
+| Limited API quota / shared tenant? | `poll` at 60s — fewest API calls |
+
 ### Poll Mode (Default)
 
-Uses Microsoft Graph **delta queries** — an efficient pull-based approach:
+Uses Microsoft Graph **delta queries** — an efficient pull-based approach that minimizes API calls. Delta queries only return items that changed since your last call, so even if you have 10,000 messages, each poll transfers only the new/changed ones.
 
-1. **Initial sync**: Fetches all existing items and establishes a baseline (no events emitted).
-2. **Incremental sync**: Each subsequent call returns **only what changed** since the last check.
-3. **Delta tokens**: Sync state is persisted to `~/.outlook-cli/delta-{alias}.json`, surviving restarts.
+1. **Initial sync**: Fetches all existing items and establishes a baseline (no events emitted). This can take several seconds for large mailboxes but only happens once.
+2. **Incremental sync**: Each subsequent call returns **only what changed** since the last check. Microsoft Graph tracks the changes server-side using a delta token.
+3. **Delta tokens**: Sync state is persisted to `~/.outlook-cli/delta-{alias}.json`, surviving restarts. When you restart the watcher, it picks up where it left off — no duplicate events.
 
-Minimum interval: 30 seconds. Default: 60 seconds.
+Minimum interval: 30 seconds. Default: 60 seconds. Microsoft Graph rate limits apply — for personal accounts, you get ~10,000 API calls per 10 minutes across all applications.
 
 ### Fast-Poll Mode
 
-Same delta query mechanism but with **adaptive polling**:
+Same delta query mechanism but with **adaptive polling** that automatically adjusts its frequency based on activity. This is the best mode for AI agent integration when you don't want to set up a tunnel:
 
 - Starts at the configured interval (minimum 5 seconds)
-- When changes are detected, drops to 5-second polling
-- When no changes are found, backs off by 1.5× each cycle
-- Caps at the configured `--interval` value
+- When changes are detected, **drops to 5-second polling** — catching follow-up messages almost immediately
+- When no changes are found, **backs off by 1.5× each cycle** — e.g., 5s → 7.5s → 11s → 17s → 25s → 38s → max
+- Caps at the configured `--interval` value (default 60s)
+- **Resets to 5s immediately** when any change is detected
 
-This gives near-instant response during active conversation while conserving API calls during quiet periods.
+This means: during an active email conversation, polling happens every 5 seconds. After the conversation stops, it gradually relaxes back to the configured maximum. This balances responsiveness with API efficiency.
 
 ```bash
 # Adaptive polling: 5–30 second range
@@ -180,7 +192,7 @@ process.stdin.on('data', (chunk) => {
 
 ## Delta Token Management
 
-Delta tokens are stored in `~/.outlook-cli/delta-{alias}.json`:
+Delta tokens are the backbone of the watch system. They allow the CLI to ask Microsoft Graph "what changed since I last checked?" instead of re-fetching everything. Tokens are stored per-account in `~/.outlook-cli/delta-{alias}.json`:
 
 ```json
 {
@@ -189,9 +201,10 @@ Delta tokens are stored in `~/.outlook-cli/delta-{alias}.json`:
 }
 ```
 
-- **Persistence**: Tokens survive process restarts — only new changes are reported
-- **Expiry**: Tokens expire after ~30 days of inactivity; automatic fallback to full re-sync
-- **Reset**: Delete the file to force a full re-sync on next watch start
+- **Persistence**: Tokens survive process restarts — only new changes are reported. You can stop the watcher, restart your machine, and when you start watching again, it only reports changes that happened while you were away.
+- **Expiry**: Tokens expire after ~30 days of inactivity. When a token expires, the Graph API returns a `410 Gone` response, and the watcher automatically falls back to a full re-sync (establishing a new baseline and getting a fresh token). The initial sync is suppressed so you don't get a flood of old messages.
+- **Reset**: Delete the delta file (`~/.outlook-cli/delta-{alias}.json`) to force a full re-sync. This is useful if you suspect the delta state is corrupted or out of sync.
+- **Multiple watchers**: Each account has its own delta file. You can watch multiple accounts simultaneously without conflicts. However, running two watchers for the same account simultaneously will cause delta token conflicts — the second watcher may miss events or report duplicates.
 
 ## Graceful Shutdown
 
@@ -210,3 +223,63 @@ For OpenClaw and NanoClaw integration, use the provided scripts in `skill/opencl
 - Handle binary detection and account selection
 
 See `skill/openclaw/SKILL.md` and `skill/nanoclaw/SKILL.md` for full setup instructions.
+
+## Multi-Job Watch Configuration
+
+For advanced scenarios, you can define multiple watch jobs in a JSON configuration file. Each job has its own account, folder, interval, and rules:
+
+```json
+{
+  "jobs": [
+    {
+      "name": "personal-inbox",
+      "account": "personal",
+      "folder": "Inbox",
+      "interval": 60,
+      "mode": "poll",
+      "rules": [
+        {
+          "condition": { "from": "*@company.com" },
+          "actions": ["mark-read", { "move": "Work" }]
+        }
+      ]
+    },
+    {
+      "name": "work-urgent",
+      "account": "work",
+      "folder": "Inbox",
+      "interval": 15,
+      "mode": "fast-poll",
+      "rules": [
+        {
+          "condition": { "importance": "high", "isRead": false },
+          "actions": ["flag", { "run": "notify-send 'Urgent: ${subject}'" }]
+        }
+      ]
+    }
+  ]
+}
+```
+
+```bash
+# Run multi-job watch
+outlook-cli watch --config watches.json
+
+# Validate config without running
+outlook-cli watch --config watches.json --validate
+```
+
+Each job runs independently with its own delta token and polling interval. Rules are evaluated on each change event, and matching actions are executed in order. The `run` action can execute arbitrary commands with variable substitution (`${subject}`, `${from}`, `${id}`).
+
+## C# Implementation Notes
+
+The C# implementation supports `poll` and `fast-poll` modes. Webhook mode is not available in C# — when `--mode webhook` is specified, the C# binary displays a message directing the user to the Node.js implementation:
+
+```
+⚠️  Webhook mode is only available in the Node.js implementation.
+   Run: outlook-cli watch --mode webhook
+   (Requires Node.js runtime)
+   Falling back to fast-poll mode...
+```
+
+This is because the webhook infrastructure (tunnel management, HTTP server, subscription lifecycle) is complex and Node.js-specific. For gateway scenarios requiring webhook mode, use the Node.js runtime.
