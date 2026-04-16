@@ -132,7 +132,7 @@ describeE2E('mail combinations: multi-flag and multi-step', () => {
     expect(draftId).toBeTruthy();
 
     await throttle();
-    await runCli(['mail', 'send', draftId]);
+    await runCli(['mail', 'send', draftId, '--yes']);
     await throttle();
 
     // Wait for message to arrive and be searchable
@@ -174,7 +174,7 @@ describeE2E('mail combinations: multi-flag and multi-step', () => {
     ]);
     const draftId = draft.messageId ?? draft.id ?? draft.draftId;
     await throttle();
-    await runCli(['mail', 'send', draftId]);
+    await runCli(['mail', 'send', draftId, '--yes']);
     await throttle();
 
     const msg = await pollUntil(async () => {
