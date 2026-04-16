@@ -5,7 +5,8 @@
 
 .DESCRIPTION
     Builds and tests both the Node.js and .NET implementations.
-    Optionally publishes NativeAOT binaries for specified platforms.
+    All building and publishing happens first, then tests run against
+    both runtimes with a side-by-side timing comparison.
 
 .PARAMETER Target
     What to build: 'node', 'dotnet', or 'all'. Default: 'all'.
@@ -73,6 +74,15 @@ function Get-CurrentRid {
     else { return 'win-x64' }
 }
 
+# Get the NativeAOT binary path for the current platform (or $null if not built)
+function Get-NativeBinaryPath {
+    $rid = Get-CurrentRid
+    $ext = ($rid -like 'win-*') ? '.exe' : ''
+    $binary = Join-Path $script:PublishDir $rid "outlook-cli$ext"
+    if (Test-Path $binary) { return $binary }
+    return $null
+}
+
 # Track results for summary table
 $script:Results = [System.Collections.Generic.List[PSCustomObject]]::new()
 
@@ -104,10 +114,8 @@ function Show-TestSkipSummary {
         }
     }
 
-    $rid = Get-CurrentRid
-    $ext = ($rid -like 'win-*') ? '.exe' : ''
-    $nativeBinary = Join-Path $script:PublishDir $rid "outlook-cli$ext"
-    if (-not (Test-Path $nativeBinary)) {
+    $nativeBinary = Get-NativeBinaryPath
+    if (-not $nativeBinary) {
         $skips += "NativeAOT binary tests (1 file): run .\build.ps1 all to build the native binary"
     }
 
@@ -136,22 +144,33 @@ function Invoke-NodeBuild {
     finally { Pop-Location }
 }
 
-function Invoke-NodeTest {
-    Write-StepHeader "Node.js: Run tests"
+function Invoke-VitestRun([string]$Label, [string]$ReportFile, [string]$BinOverride) {
+    Write-StepHeader "Tests: $Label"
     try {
         Push-Location $ProjectRoot
-        npx vitest run 2>&1 | Out-Host
-        if ($LASTEXITCODE -ne 0) { throw "Node.js tests failed" }
-        Add-Result "Node.js tests" $true
 
-        # Report why tests were skipped so users/CI aren't left guessing
-        Show-TestSkipSummary
+        $savedBin = $env:OUTLOOK_CLI_BIN
+        if ($BinOverride) {
+            $env:OUTLOOK_CLI_BIN = $BinOverride
+            Write-Host "  OUTLOOK_CLI_BIN=$BinOverride" -ForegroundColor DarkGray
+        }
+        else {
+            Remove-Item Env:\OUTLOOK_CLI_BIN -ErrorAction SilentlyContinue
+        }
+
+        npx vitest run --outputFile.json="$ReportFile" 2>&1 | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "$Label tests failed" }
+        Add-Result "$Label tests" $true
     }
     catch {
-        Add-Result "Node.js tests" $false $_.Exception.Message
-        throw
+        Add-Result "$Label tests" $false $_.Exception.Message
     }
-    finally { Pop-Location }
+    finally {
+        # Restore env var
+        if ($savedBin) { $env:OUTLOOK_CLI_BIN = $savedBin }
+        else { Remove-Item Env:\OUTLOOK_CLI_BIN -ErrorAction SilentlyContinue }
+        Pop-Location
+    }
 }
 
 # ── .NET ─────────────────────────────────────────────────
@@ -172,20 +191,19 @@ function Invoke-DotnetBuild {
 function Invoke-DotnetTest {
     $testProject = Join-Path $ProjectRoot 'test' 'dotnet' 'OutlookCli.Tests' 'OutlookCli.Tests.csproj'
     if (Test-Path $testProject) {
-        Write-StepHeader ".NET: Run tests"
+        Write-StepHeader ".NET: Run unit tests"
         try {
             dotnet test $testProject -c $Configuration --nologo 2>&1 | Out-Host
             if ($LASTEXITCODE -ne 0) { throw "dotnet tests failed" }
-            Add-Result ".NET tests" $true
+            Add-Result ".NET unit tests" $true
         }
         catch {
-            Add-Result ".NET tests" $false $_.Exception.Message
-            throw
+            Add-Result ".NET unit tests" $false $_.Exception.Message
         }
     }
     else {
         Write-Host "  (No .NET test project found — skipping)" -ForegroundColor Yellow
-        Add-Result ".NET tests" $true "(no test project)"
+        Add-Result ".NET unit tests" $true "(no test project)"
     }
 }
 
@@ -218,6 +236,22 @@ function Invoke-DotnetPublish([string[]]$Rids) {
             Add-Result "Publish $rid" $false $_.Exception.Message
             throw
         }
+    }
+}
+
+# ── Test comparison report ───────────────────────────────
+
+function Invoke-TestComparison {
+    $nodeReport = Join-Path $ProjectRoot 'test-results' 'vitest-report-node.json'
+    $dotnetReport = Join-Path $ProjectRoot 'test-results' 'vitest-report-dotnet.json'
+    $compareScript = Join-Path $ProjectRoot 'scripts' 'compare-results.js'
+
+    if ((Test-Path $nodeReport) -and (Test-Path $dotnetReport) -and (Test-Path $compareScript)) {
+        Write-StepHeader "Test Comparison: Node.js vs .NET"
+        node $compareScript --node "$nodeReport" --dotnet "$dotnetReport" 2>&1 | Out-Host
+    }
+    elseif ((Test-Path $nodeReport) -and -not (Test-Path $dotnetReport)) {
+        Show-TestSkipSummary
     }
 }
 
@@ -256,51 +290,79 @@ function Show-Summary {
 $doNode = ($Target -eq 'node') -or ($Target -eq 'all')
 $doDotnet = ($Target -eq 'dotnet') -or ($Target -eq 'all')
 
+# Clean stale test reports so the comparison never reads outdated data
+$testResultsDir = Join-Path $ProjectRoot 'test-results'
+if (-not (Test-Path $testResultsDir)) {
+    New-Item -ItemType Directory -Path $testResultsDir -Force | Out-Null
+}
+Remove-Item (Join-Path $testResultsDir 'vitest-report-node.json') -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $testResultsDir 'vitest-report-dotnet.json') -ErrorAction SilentlyContinue
+
 try {
-    if ($TestOnly) {
-        if ($doNode)   { Invoke-NodeTest }
-        if ($doDotnet) { Invoke-DotnetTest }
-    }
-    else {
+    # ── Phase 1: Build everything ────────────────────────
+    if (-not $TestOnly) {
         if ($doNode -and -not $NoBuild) { Invoke-NodeBuild }
-        if ($doNode)                     { Invoke-NodeTest }
         if ($doDotnet -and -not $NoBuild) { Invoke-DotnetBuild }
-        if ($doDotnet)                    { Invoke-DotnetTest }
-    }
 
-    # 'all' implies publish unless -NoPublish; -Publish can also be explicit
-    $shouldPublish = ($Publish -or ($Target -eq 'all')) -and (-not $NoPublish)
-    if ($shouldPublish -and $doDotnet) {
-        $rids = if ($Runtime -eq 'all') {
-            $AllRuntimes
-        }
-        elseif ($Runtime) {
-            $Runtime -split ','
-        }
-        else {
-            @(Get-CurrentRid)
-        }
+        # Publish NativeAOT binaries (needed before dotnet test run)
+        $shouldPublish = ($Publish -or ($Target -eq 'all')) -and (-not $NoPublish)
+        if ($shouldPublish -and $doDotnet) {
+            $rids = if ($Runtime -eq 'all') {
+                $AllRuntimes
+            }
+            elseif ($Runtime) {
+                $Runtime -split ','
+            }
+            else {
+                @(Get-CurrentRid)
+            }
 
-        # Auto-publish from 'all' is best-effort (NativeAOT needs C++ toolchain).
-        # Explicit -Publish should fail hard.
-        if ($Publish) {
-            Invoke-DotnetPublish $rids
-        }
-        else {
-            try {
+            if ($Publish) {
                 Invoke-DotnetPublish $rids
             }
-            catch {
-                # Replace the FAIL result with a WARN-style entry
-                $last = $script:Results[$script:Results.Count - 1]
-                $script:Results[$script:Results.Count - 1] = [PSCustomObject]@{
-                    Step   = $last.Step
-                    Status = 'SKIP'
-                    Detail = 'NativeAOT requires C++ Desktop Development workload — install via Visual Studio Installer'
+            else {
+                try {
+                    Invoke-DotnetPublish $rids
+                }
+                catch {
+                    $last = $script:Results[$script:Results.Count - 1]
+                    $script:Results[$script:Results.Count - 1] = [PSCustomObject]@{
+                        Step   = $last.Step
+                        Status = 'SKIP'
+                        Detail = 'NativeAOT requires C++ Desktop Development workload — install via Visual Studio Installer'
+                    }
                 }
             }
         }
     }
+
+    # ── Phase 2: Run tests ───────────────────────────────
+    $nodeReport = Join-Path $testResultsDir 'vitest-report-node.json'
+    $dotnetReport = Join-Path $testResultsDir 'vitest-report-dotnet.json'
+
+    if ($doNode) {
+        Invoke-VitestRun "Node.js" $nodeReport
+    }
+
+    if ($doDotnet) {
+        # Run .NET xunit tests (separate test project)
+        Invoke-DotnetTest
+
+        # Run vitest suite against the NativeAOT binary
+        $nativeBinary = Get-NativeBinaryPath
+        if ($nativeBinary) {
+            Invoke-VitestRun "Dotnet" $dotnetReport $nativeBinary
+        }
+        else {
+            Write-Host ""
+            Write-Host "  Skipping dotnet vitest run — no NativeAOT binary found." -ForegroundColor Yellow
+            Write-Host "  Run .\build.ps1 all to build it, or .\build.ps1 dotnet -Publish" -ForegroundColor Yellow
+            Add-Result "Dotnet tests" $false "NativeAOT binary not found"
+        }
+    }
+
+    # ── Phase 3: Comparison report ───────────────────────
+    Invoke-TestComparison
 }
 catch {
     # Error already logged via Add-Result
