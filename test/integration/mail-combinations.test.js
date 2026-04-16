@@ -23,14 +23,17 @@
  * Environment: OUTLOOK_CLI_E2E=1, OUTLOOK_CLI_TEST_ACCOUNT=<alias>
  */
 
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, beforeAll } from 'vitest';
 import {
   describeE2E, runCli, runCliJson, throttle, pollUntil,
   uniqueSubject, E2E_TEST_TIMEOUT, E2E_SUITE_TIMEOUT,
+  assertAuthReady,
 } from './helpers.js';
 
 describeE2E('mail combinations: multi-flag and multi-step', () => {
   const cleanup = []; // message IDs to delete in afterAll
+
+  beforeAll(() => assertAuthReady(), E2E_TEST_TIMEOUT);
 
   afterAll(async () => {
     for (const id of cleanup) {
@@ -138,7 +141,7 @@ describeE2E('mail combinations: multi-flag and multi-step', () => {
       return searchResult.find(m =>
         (m.subject ?? m.Subject ?? '').includes('combo-chain')
       );
-    }, { initialDelay: 3000, maxTotal: 90_000 });
+    }, { initialDelay: 3000, maxTotal: 120_000 });
 
     expect(found).toBeDefined();
     const foundId = found.id ?? found.Id;
@@ -177,7 +180,7 @@ describeE2E('mail combinations: multi-flag and multi-step', () => {
     const msg = await pollUntil(async () => {
       const msgs = await runCliJson(['mail', 'inbox', '--top', '10']);
       return msgs.find(m => (m.subject ?? '').includes('combo-state'));
-    }, { initialDelay: 3000, maxTotal: 90_000 });
+    }, { initialDelay: 3000, maxTotal: 120_000 });
 
     const msgId = msg.id;
     cleanup.push(msgId);

@@ -36,7 +36,7 @@
  * @see src/node/cli/mail.js — mail command handlers
  */
 
-import { expect, it, afterAll } from 'vitest';
+import { expect, it, afterAll, beforeAll } from 'vitest';
 import {
   describeE2E,
   runCli,
@@ -46,10 +46,13 @@ import {
   uniqueSubject,
   E2E_TEST_TIMEOUT,
   E2E_SUITE_TIMEOUT,
+  assertAuthReady,
 } from './helpers.js';
 
 describeE2E('workflow chains (E2E)', () => {
   const cleanupIds = [];
+
+  beforeAll(() => assertAuthReady(), E2E_TEST_TIMEOUT);
 
   afterAll(async () => {
     for (const id of cleanupIds) {
