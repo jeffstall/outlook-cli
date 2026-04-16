@@ -68,7 +68,8 @@ read-only Graph API scopes at login time. Write operations are blocked at two le
 
 ```bash
 # Configure a read-only account
-outlook-cli account add monitoring --client-id YOUR_ID --mode read-only
+outlook-cli account add monitoring --client-id YOUR_ID --read-only
+outlook-cli auth login --account monitoring
 ```
 
 ### 4. Write Confirmation

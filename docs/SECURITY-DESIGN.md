@@ -65,10 +65,10 @@ User / Agent
     │
     ▼
 ┌─────────────────────────────────────────────────────────────┐
-│ CLI Layer (Commander.js / System.CommandLine)                │
+│ CLI Layer (Commander.js / System.CommandLine)               │
 │  • Parse flags, validate input, resolve short IDs           │
 │  • Write-guard: block writes for read-only accounts         │
-│  • Confirmation prompts (--yes bypasses for agents)          │
+│  • Confirmation prompts (--yes bypasses for agents)         │
 └────────────────┬────────────────────────────────────────────┘
                  │
                  ▼
@@ -243,22 +243,22 @@ This flow is recommended for OpenClaw/NanoClaw containers that lack a browser.
                     │  • Refresh(90d) │
                     └────────┬────────┘
                              │
-              ┌──────────────▼──────────────┐
+              ┌──────────────▼───────────────┐
               │  MSAL Token Cache            │
               │  (in-memory + encrypted disk)│
-              └──────────────┬──────────────┘
+              └──────────────┬───────────────┘
                              │
-               ┌─────────────▼─────────────┐
+               ┌─────────────▼──────────────┐
                │  Each CLI invocation:      │
                │  1. Decrypt cache from disk│
                │  2. acquireTokenSilent()   │
                │     → access token valid?  │
                │       Yes → use it         │
-               │       No → use refresh tok │
+               │       No  → use refresh tok│
                │  3. validateTokenScopes()  │
                │  4. Make Graph API call    │
                │  5. Re-encrypt if changed  │
-               └───────────────────────────┘
+               └────────────────────────────┘
 ```
 
 **Token expiration handling**:

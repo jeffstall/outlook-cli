@@ -54,6 +54,10 @@ $script:ProjectRoot = $PSScriptRoot
 $script:DotnetProject = Join-Path $ProjectRoot 'src' 'dotnet' 'OutlookCli.csproj'
 $script:PublishDir = Join-Path $ProjectRoot 'publish'
 
+# Ensure UTF-8 output so test runner symbols (✓, ○) display correctly
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = [System.Text.Encoding]::UTF8
+
 $AllRuntimes = @('win-x64', 'win-arm64', 'osx-arm64', 'linux-x64')
 
 # Determine current platform RID
