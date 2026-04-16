@@ -23,7 +23,7 @@ const BINARY_EXISTS = existsSync(BINARY);
 const skipReason = !IS_WINDOWS
   ? 'NativeAOT binary tests require Windows'
   : !BINARY_EXISTS
-    ? `NativeAOT binary not found at ${BINARY} — run: .\\build.ps1 dotnet -Publish`
+    ? `NativeAOT binary not found at ${BINARY} — run: .\\build.ps1 all`
     : null;
 const describeNative = skipReason ? describe.skip : describe;
 
