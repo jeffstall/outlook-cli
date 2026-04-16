@@ -64,7 +64,7 @@ $AllRuntimes = @('win-x64', 'win-arm64', 'osx-arm64', 'linux-x64')
 function Get-CurrentRid {
     if ($IsWindows -or $env:OS -eq 'Windows_NT') {
         $arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
-        return if ($arch -eq 'Arm64') { 'win-arm64' } else { 'win-x64' }
+        return ($arch -eq 'Arm64') ? 'win-arm64' : 'win-x64'
     }
     elseif ($IsMacOS) { return 'osx-arm64' }
     elseif ($IsLinux) { return 'linux-x64' }
@@ -91,6 +91,34 @@ function Write-StepHeader([string]$Message) {
 
 # ── Node.js ──────────────────────────────────────────────
 
+function Show-TestSkipSummary {
+    $skips = @()
+
+    if ($env:OUTLOOK_CLI_E2E -ne '1') {
+        $integrationDir = Join-Path $ProjectRoot 'test' 'integration'
+        $integrationFiles = Get-ChildItem -Path $integrationDir -Filter '*.test.js' -Recurse -ErrorAction SilentlyContinue
+        if ($integrationFiles) {
+            $skips += "Integration tests ($($integrationFiles.Count) files): set `$env:OUTLOOK_CLI_E2E='1' with a real Microsoft account"
+        }
+    }
+
+    $rid = Get-CurrentRid
+    $ext = ($rid -like 'win-*') ? '.exe' : ''
+    $nativeBinary = Join-Path $script:PublishDir $rid "outlook-cli$ext"
+    if (-not (Test-Path $nativeBinary)) {
+        $skips += "NativeAOT binary tests (1 file): run .\build.ps1 dotnet -Publish to build the native binary"
+    }
+
+    if ($skips.Count -gt 0) {
+        Write-Host ""
+        Write-Host "  Skipped test summary:" -ForegroundColor Yellow
+        foreach ($s in $skips) {
+            Write-Host "    - $s" -ForegroundColor Yellow
+        }
+        Write-Host ""
+    }
+}
+
 function Invoke-NodeBuild {
     Write-StepHeader "Node.js: Install dependencies"
     try {
@@ -113,6 +141,9 @@ function Invoke-NodeTest {
         npx vitest run 2>&1 | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "Node.js tests failed" }
         Add-Result "Node.js tests" $true
+
+        # Report why tests were skipped so users/CI aren't left guessing
+        Show-TestSkipSummary
     }
     catch {
         Add-Result "Node.js tests" $false $_.Exception.Message
