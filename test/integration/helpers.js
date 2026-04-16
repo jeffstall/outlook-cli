@@ -42,7 +42,7 @@ import { describe } from 'vitest';
 export const E2E_ENABLED = process.env.OUTLOOK_CLI_E2E === '1';
 
 if (!E2E_ENABLED) {
-  console.log('⊘ Integration tests: set OUTLOOK_CLI_E2E=1 with a real Microsoft account to enable');
+  console.log('⊘ Integration tests: requires real Microsoft account — run: $env:OUTLOOK_CLI_E2E=\'1\'');
 }
 
 /**

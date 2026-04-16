@@ -29,7 +29,8 @@
 .EXAMPLE
     .\build.ps1 node              # Build + test Node.js
     .\build.ps1 dotnet            # Build + test .NET
-    .\build.ps1 all               # Build + test both
+    .\build.ps1 all               # Build, test, publish for current platform
+    .\build.ps1 all -NoPublish    # Build + test only (skip publish)
     .\build.ps1 dotnet -Publish   # Build, test, publish for current platform
     .\build.ps1 dotnet -Publish -Runtime all            # All 4 targets
     .\build.ps1 dotnet -Publish -Runtime win-x64,osx-arm64
@@ -42,6 +43,7 @@ param(
     [string]$Target = 'all',
 
     [switch]$Publish,
+    [switch]$NoPublish,
     [string]$Runtime,
     [switch]$TestOnly,
     [switch]$NoBuild,
@@ -98,7 +100,7 @@ function Show-TestSkipSummary {
         $integrationDir = Join-Path $ProjectRoot 'test' 'integration'
         $integrationFiles = Get-ChildItem -Path $integrationDir -Filter '*.test.js' -Recurse -ErrorAction SilentlyContinue
         if ($integrationFiles) {
-            $skips += "Integration tests ($($integrationFiles.Count) files): set `$env:OUTLOOK_CLI_E2E='1' with a real Microsoft account"
+            $skips += "Integration tests ($($integrationFiles.Count) files): requires real Microsoft account — run: `$env:OUTLOOK_CLI_E2E='1'"
         }
     }
 
@@ -106,7 +108,7 @@ function Show-TestSkipSummary {
     $ext = ($rid -like 'win-*') ? '.exe' : ''
     $nativeBinary = Join-Path $script:PublishDir $rid "outlook-cli$ext"
     if (-not (Test-Path $nativeBinary)) {
-        $skips += "NativeAOT binary tests (1 file): run .\build.ps1 dotnet -Publish to build the native binary"
+        $skips += "NativeAOT binary tests (1 file): run .\build.ps1 all to build the native binary"
     }
 
     if ($skips.Count -gt 0) {
@@ -229,7 +231,11 @@ function Show-Summary {
 
     $anyFail = $false
     foreach ($r in $script:Results) {
-        $color = if ($r.Status -eq 'PASS') { 'Green' } else { 'Red'; $anyFail = $true }
+        $color = switch ($r.Status) {
+            'PASS' { 'Green' }
+            'SKIP' { 'Yellow' }
+            default { 'Red'; $anyFail = $true }
+        }
         $detail = if ($r.Detail) { " — $($r.Detail)" } else { '' }
         Write-Host ("  [{0}] {1}{2}" -f $r.Status, $r.Step, $detail) -ForegroundColor $color
     }
@@ -241,6 +247,7 @@ function Show-Summary {
     }
     else {
         Write-Host "  ✅ All steps passed" -ForegroundColor Green
+        exit 0
     }
 }
 
@@ -261,7 +268,9 @@ try {
         if ($doDotnet)                    { Invoke-DotnetTest }
     }
 
-    if ($Publish -and $doDotnet) {
+    # 'all' implies publish unless -NoPublish; -Publish can also be explicit
+    $shouldPublish = ($Publish -or ($Target -eq 'all')) -and (-not $NoPublish)
+    if ($shouldPublish -and $doDotnet) {
         $rids = if ($Runtime -eq 'all') {
             $AllRuntimes
         }
@@ -271,7 +280,26 @@ try {
         else {
             @(Get-CurrentRid)
         }
-        Invoke-DotnetPublish $rids
+
+        # Auto-publish from 'all' is best-effort (NativeAOT needs C++ toolchain).
+        # Explicit -Publish should fail hard.
+        if ($Publish) {
+            Invoke-DotnetPublish $rids
+        }
+        else {
+            try {
+                Invoke-DotnetPublish $rids
+            }
+            catch {
+                # Replace the FAIL result with a WARN-style entry
+                $last = $script:Results[$script:Results.Count - 1]
+                $script:Results[$script:Results.Count - 1] = [PSCustomObject]@{
+                    Step   = $last.Step
+                    Status = 'SKIP'
+                    Detail = 'NativeAOT requires C++ Desktop Development workload — install via Visual Studio Installer'
+                }
+            }
+        }
     }
 }
 catch {
