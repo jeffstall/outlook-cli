@@ -26,10 +26,11 @@
  * @see src/node/cli/mail.js — --page option handling
  */
 
-import { describe, it, expect, afterAll } from 'vitest';
-import { describeE2E, runCli, runCliJson, throttle, E2E_TEST_TIMEOUT, E2E_SUITE_TIMEOUT } from './helpers.js';
+import { describe, it, expect, afterAll, beforeAll } from 'vitest';
+import { describeE2E, runCli, runCliJson, throttle, E2E_TEST_TIMEOUT, E2E_SUITE_TIMEOUT, assertAuthReady } from './helpers.js';
 
 describeE2E('pagination: --top, --skip, --page', () => {
+  beforeAll(() => assertAuthReady(), E2E_TEST_TIMEOUT);
 
   // ── --top limits ───────────────────────────────────────────────────────
 

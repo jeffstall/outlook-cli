@@ -37,6 +37,56 @@ import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
 import { describe } from 'vitest';
 
+// ── error classification ────────────────────────────────────────────────────
+
+/**
+ * Classify CLI errors as auth, config, or unknown.
+ *
+ * Tries structured JSON first (errors formatted by handleCommandError with
+ * --json flag), then falls back to text pattern matching (for errors like
+ * resolveAccount that use console.error + process.exit directly).
+ *
+ * @param {string} stderr  raw stderr output from the CLI process
+ * @returns {'auth'|'config'|null}  error category, or null if unclassified
+ */
+function classifyCliError(stderr) {
+  const text = (stderr || '').trim();
+  if (!text) return null;
+
+  // Try structured JSON first — errors go through formatErrorJson when --json is used
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed?.code) {
+      if (parsed.code.startsWith('AUTH_') || parsed.code === 'GRAPH_AUTH_FAILED') return 'auth';
+      if (parsed.code.startsWith('CONFIG_')) return 'config';
+    }
+  } catch {
+    // Not JSON — fall through to text matching
+  }
+
+  // Text pattern matching for errors that bypass the JSON error handler
+  // (e.g., resolveAccount uses console.error + process.exit directly)
+  const AUTH_PATTERNS = [
+    'auth login', 're-authenticate',
+    'AUTH_TOKEN_EXPIRED', 'AUTH_NO_TOKEN', 'AUTH_CONSENT_REQUIRED',
+    'AUTH_INTERACTION_REQUIRED', 'AUTH_CACHE_CORRUPT', 'AUTH_PASSWORD_CHANGED',
+    'AUTH_MFA_REQUIRED', 'AUTH_SCOPES_UNAUTHORIZED', 'AUTH_RATE_LIMITED',
+    'AUTH_NO_CLIENT_ID', 'GRAPH_AUTH_FAILED',
+  ];
+  const CONFIG_PATTERNS = [
+    'not found. Run `outlook-cli account',
+    'No account configured',
+  ];
+
+  for (const p of AUTH_PATTERNS) {
+    if (text.includes(p)) return 'auth';
+  }
+  for (const p of CONFIG_PATTERNS) {
+    if (text.includes(p)) return 'config';
+  }
+  return null;
+}
+
 // ── skip guard ──────────────────────────────────────────────────────────────
 
 export const E2E_ENABLED = process.env.OUTLOOK_CLI_E2E === '1';
@@ -127,6 +177,9 @@ export function runCli(args = [], { timeout = 60_000 } = {}) {
  *   - stdout is not valid JSON (usually means the command wrote human text
  *     instead of JSON — check whether `--json` is supported for that command)
  *
+ * Auth and config errors are detected and thrown with clear prefixes so that
+ * callers like pollUntil can bail immediately instead of retrying.
+ *
  * IMPORTANT — cross-runtime JSON shape differences:
  *   Node.js often wraps Graph responses: { success: true, messageId, ... }
  *   C# may return the raw Graph API object: { id, subject, ... }
@@ -140,6 +193,22 @@ export async function runCliJson(args, opts) {
   const argsWithJson = [...args, '--json'];
   const result = await runCli(argsWithJson, opts);
   if (result.code !== 0) {
+    const errorType = classifyCliError(result.stderr);
+    if (errorType === 'auth') {
+      throw new Error(
+        `[AUTH] Tests cannot continue — authentication is required.\n` +
+        `${result.stderr.trim()}\n` +
+        `Fix: Run the suggested auth command, then re-run tests.`,
+      );
+    }
+    if (errorType === 'config') {
+      throw new Error(
+        `[CONFIG] Account configuration issue.\n` +
+        `${result.stderr.trim()}\n` +
+        `Fix: Verify your account with \`outlook-cli account list\`. ` +
+        `If other tests modify accounts.json concurrently, run with --sequence.`,
+      );
+    }
     throw new Error(
       `CLI exited with code ${result.code}\nstdout: ${result.stdout}\nstderr: ${result.stderr}`,
     );
@@ -194,6 +263,12 @@ export async function throttle(ms = 1500) {
  *   attempt 3: wait 8s → call fn
  *   ...capped at maxDelay (30s), total budget maxTotal (120s)
  *
+ * ERROR HANDLING:
+ *   - Auth/config errors (prefixed [AUTH] or [CONFIG]) → bail immediately.
+ *     Retrying won't help if the token is expired or the account is missing.
+ *   - Other errors (e.g., transient 429, timeout) → keep retrying until deadline.
+ *   - On timeout, includes the last error seen for easier debugging.
+ *
  * DEBUGGING: If pollUntil times out, it means the expected data never appeared.
  * Common causes:
  *   1. The preceding write failed silently (check the test's create/send step)
@@ -219,16 +294,32 @@ export async function pollUntil(fn, {
 } = {}) {
   const deadline = Date.now() + maxTotal;
   let delay = initialDelay;
+  let lastError = null;
+  let attempts = 0;
 
   while (Date.now() < deadline) {
-    const result = await fn();
-    if (result) return result;
+    attempts++;
+    try {
+      const result = await fn();
+      if (result) return result;
+    } catch (err) {
+      // Bail immediately on auth/config errors — retrying won't help
+      if (err.message?.startsWith('[AUTH]') || err.message?.startsWith('[CONFIG]')) {
+        throw err;
+      }
+      lastError = err;
+    }
     const remaining = deadline - Date.now();
     if (remaining <= 0) break;
     await sleep(Math.min(delay, maxDelay, remaining));
     delay *= factor;
   }
-  throw new Error(`pollUntil timed out after ${maxTotal} ms`);
+
+  const msg = `pollUntil timed out after ${maxTotal} ms (${attempts} attempts)`;
+  if (lastError) {
+    throw new Error(`${msg}\nLast error: ${lastError.message}`);
+  }
+  throw new Error(msg);
 }
 
 // ── test identifiers ────────────────────────────────────────────────────────
@@ -276,3 +367,49 @@ export const E2E_TEST_TIMEOUT = 5 * 60 * 1000;
  * @see agents/COMMON-PITFALLS.md — "afterAll hook timeouts"
  */
 export const E2E_SUITE_TIMEOUT = 15 * 60 * 1000;
+
+// ── auth pre-flight check ───────────────────────────────────────────────────
+
+/**
+ * Run a lightweight CLI command to verify authentication works.
+ *
+ * Call this at the top of `describeE2E` blocks (inside a `beforeAll`) to
+ * fail fast with a clear message instead of letting every test hang or
+ * time out when the token is expired.
+ *
+ * @throws {Error} with [AUTH] or [CONFIG] prefix if the check fails
+ *
+ * @example
+ *   describeE2E('my suite', () => {
+ *     beforeAll(() => assertAuthReady(), E2E_TEST_TIMEOUT);
+ *     // ...
+ *   });
+ */
+export async function assertAuthReady() {
+  const result = await runCli(['mail', 'inbox', '--top', '1', '--json'], { timeout: 30_000 });
+
+  if (result.code !== 0) {
+    const errorType = classifyCliError(result.stderr);
+    if (errorType === 'auth') {
+      throw new Error(
+        `[AUTH] Authentication check failed — tests cannot proceed.\n` +
+        `${result.stderr.trim()}\n` +
+        `Fix: Run the suggested auth command, then re-run tests.`,
+      );
+    }
+    if (errorType === 'config') {
+      throw new Error(
+        `[CONFIG] Account check failed — test account not available.\n` +
+        `${result.stderr.trim()}\n` +
+        `Fix: Verify your account with \`outlook-cli account list\`.`,
+      );
+    }
+    throw new Error(
+      `[PREFLIGHT] Auth pre-flight check failed.\n` +
+      `stdout: ${result.stdout}\nstderr: ${result.stderr}`,
+    );
+  }
+}
+
+// Re-export classifyCliError for tests that want to inspect errors directly
+export { classifyCliError };

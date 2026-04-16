@@ -34,7 +34,7 @@
  * @see src/node/output/formatter.js — text format
  */
 
-import { expect, it } from 'vitest';
+import { expect, it, beforeAll } from 'vitest';
 import {
   describeE2E,
   runCli,
@@ -42,9 +42,11 @@ import {
   throttle,
   E2E_TEST_TIMEOUT,
   E2E_SUITE_TIMEOUT,
+  assertAuthReady,
 } from './helpers.js';
 
 describeE2E('output format structure (E2E)', () => {
+  beforeAll(() => assertAuthReady(), E2E_TEST_TIMEOUT);
   // ── JSON structural validation ──────────────────────────────────────
 
   it('should return JSON array with expected message fields from inbox', async () => {
