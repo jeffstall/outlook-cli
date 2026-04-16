@@ -48,6 +48,7 @@ import {
   runCliJson,
   runCli,
   throttle,
+  assertAuthReady,
   E2E_TEST_TIMEOUT,
   E2E_SUITE_TIMEOUT,
 } from './helpers.js';
@@ -62,6 +63,7 @@ describeE2E('mail read operations (E2E)', () => {
   // tests that need a message ID skip gracefully.
 
   beforeAll(async () => {
+    await assertAuthReady();
     inboxMessages = await runCliJson(['mail', 'inbox', '--top', '10']);
     const list = Array.isArray(inboxMessages) ? inboxMessages : inboxMessages.value ?? [];
     if (list.length > 0) {

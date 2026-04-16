@@ -386,9 +386,13 @@ export const E2E_SUITE_TIMEOUT = 15 * 60 * 1000;
  *   });
  */
 export async function assertAuthReady() {
-  const result = await runCli(['mail', 'inbox', '--top', '1', '--json'], { timeout: 30_000 });
+  // Retry once on CONFIG error — accounts.json may be temporarily locked
+  // by account-readonly.test.js running in parallel (transient file contention).
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const result = await runCli(['mail', 'inbox', '--top', '1', '--json'], { timeout: 30_000 });
 
-  if (result.code !== 0) {
+    if (result.code === 0) return; // success
+
     const errorType = classifyCliError(result.stderr);
     if (errorType === 'auth') {
       throw new Error(
@@ -396,6 +400,11 @@ export async function assertAuthReady() {
         `${result.stderr.trim()}\n` +
         `Fix: Run the suggested auth command, then re-run tests.`,
       );
+    }
+    if (errorType === 'config' && attempt === 0) {
+      // Transient config error — retry after a short delay
+      await sleep(2000);
+      continue;
     }
     if (errorType === 'config') {
       throw new Error(
