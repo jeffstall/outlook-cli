@@ -17,25 +17,75 @@ Cross-platform CLI for Microsoft Outlook via the Microsoft Graph API, with dual 
 
 ## Quick Start
 
-### Node.js
+### 1. Clone and Build
 
 ```bash
 git clone https://github.com/jeffstall/outlook-cli.git
 cd outlook-cli
-npm install
-node bin/outlook-cli.js auth login --client-id YOUR_CLIENT_ID
-node bin/outlook-cli.js mail inbox
+.\build.ps1 all
 ```
 
-### .NET (NativeAOT)
+> `build.ps1` runs `npm install` automatically and builds both Node.js and .NET NativeAOT for your current OS/architecture. Both implementations share the same config directory (`~/.outlook-cli/`) and can be used interchangeably. See [docs/architecture.md](docs/architecture.md) for details.
+
+### 2. Set Up Accounts
+
+You need an Azure App Registration (free). See [docs/AZURE-SETUP.md](docs/AZURE-SETUP.md) for step-by-step instructions. Both accounts below can share the same client ID — each user authenticates independently.
 
 ```bash
-dotnet publish src/dotnet/OutlookCli.csproj -c Release -r win-x64 --self-contained /p:PublishAot=true -o publish/win-x64
-./publish/win-x64/outlook-cli auth login --client-id YOUR_CLIENT_ID
-./publish/win-x64/outlook-cli mail inbox
+# Add a read/write account
+node bin/outlook-cli.js account add work --client-id YOUR_CLIENT_ID
+node bin/outlook-cli.js auth login --account work
+
+# Add a read-only account (can read mail but cannot send, draft, move, or delete)
+node bin/outlook-cli.js account add monitor --client-id YOUR_CLIENT_ID --read-only
+node bin/outlook-cli.js auth login --account monitor
 ```
 
-> Both implementations share the same config directory (`~/.outlook-cli/`), accounts, aliases, and encrypted token cache. See [docs/architecture.md](docs/architecture.md) for details.
+Each `auth login` opens a browser to sign in with a different Microsoft account. Read-only is enforced at two layers: the token only contains read scopes, and the CLI blocks write commands before they reach the API. See [docs/usage/account.md](docs/usage/account.md#read-only-accounts) for details.
+
+### 3. Read Your Inbox
+
+```bash
+# List recent messages for the read/write account
+node bin/outlook-cli.js mail inbox --account work
+
+# Read message #1 (short IDs are assigned by inbox/search commands)
+node bin/outlook-cli.js mail read 1 --account work
+```
+
+### 4. Send a Message
+
+```bash
+# Compose and send a message from "work" to "monitor"
+node bin/outlook-cli.js mail draft --to "monitor@example.com" --subject "Hello from CLI" --body "Testing outlook-cli!" --send --yes --account work
+```
+
+> Replace `monitor@example.com` with the actual email address of the monitor account. Use `--send` to compose and send in one step, or omit it to create a draft you can review first.
+
+### 5. Verify It Arrived
+
+```bash
+# Check the read-only account's inbox
+node bin/outlook-cli.js mail inbox --account monitor
+```
+
+### Managing Accounts
+
+```bash
+# List all accounts
+node bin/outlook-cli.js account list
+
+# Remove a single account (deletes config and cached tokens)
+node bin/outlook-cli.js account remove monitor
+
+# Reset to clean state — remove the entire config directory
+# (Windows)
+rmdir /s /q "%USERPROFILE%\.outlook-cli"
+# (Mac/Linux)
+rm -rf ~/.outlook-cli
+```
+
+See [docs/usage/account.md](docs/usage/account.md) for the full account command reference.
 
 ## Documentation
 
@@ -57,20 +107,20 @@ dotnet publish src/dotnet/OutlookCli.csproj -c Release -r win-x64 --self-contain
 ## Architecture Overview
 
 ```
-┌──────────────────────────────────────────────────┐
-│                   outlook-cli                     │
-├────────────────────┬─────────────────────────────┤
-│    Node.js (ESM)   │     .NET 8 (NativeAOT)      │
-│  Commander.js CLI   │   System.CommandLine CLI     │
-│  @azure/msal-node   │       MSAL.NET              │
-│  Direct HTTP Graph  │   Direct HTTP Graph          │
-├────────────────────┴─────────────────────────────┤
-│              Shared Configuration                 │
-│   ~/.outlook-cli/accounts.json                    │
-│   ~/.outlook-cli/aliases.json                     │
-│   ~/.outlook-cli/token-cache-*.bin (AES-256-GCM)  │
-│   ~/.outlook-cli/delta-*.json                     │
-└──────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────┐
+│                     outlook-cli                      │
+├──────────────────────┬───────────────────────────────┤
+│  Node.js (ESM)       │  .NET 8 (NativeAOT)          │
+│  Commander.js CLI    │  System.CommandLine CLI       │
+│  @azure/msal-node   │  MSAL.NET                     │
+│  Direct HTTP Graph   │  Direct HTTP Graph            │
+├──────────────────────┴───────────────────────────────┤
+│                 Shared Configuration                 │
+│  ~/.outlook-cli/accounts.json                        │
+│  ~/.outlook-cli/aliases.json                         │
+│  ~/.outlook-cli/cache-*.enc (AES-256-GCM)            │
+│  ~/.outlook-cli/delta-*.json                         │
+└──────────────────────────────────────────────────────┘
 ```
 
 Both implementations produce identical CLI behavior and share all configuration files. You can switch between them freely.
@@ -104,6 +154,7 @@ You need a free App Registration in [Microsoft Entra ID](https://entra.microsoft
 
 ## Security Model
 
+- **Read-only accounts** — Restrict accounts to read-only operations with `--read-only` ([setup guide](docs/usage/account.md#read-only-accounts))
 - **Configurable permissions** — Each account defines allowed/forbidden scopes in `accounts.json`
 - **Forbidden scopes** — Block specific permissions (e.g., `Mail.Send`) at the config level
 - **send_to whitelist** — Restrict which recipients can receive mail from a given account
@@ -150,7 +201,7 @@ All configuration is stored in `~/.outlook-cli/`:
 |---|---|
 | `accounts.json` | Account definitions, permissions, defaults |
 | `aliases.json` | Contact aliases |
-| `token-cache-*.bin` | Encrypted MSAL token cache |
+| `cache-*.enc` | Encrypted MSAL token cache |
 | `delta-*.json` | Watch mode delta tokens |
 | `config.json` | Optional global configuration |
 

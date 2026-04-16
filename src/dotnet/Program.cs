@@ -375,6 +375,13 @@ addCommand.SetAction((parseResult) =>
     var readOnly = parseResult.GetValue(addReadOnlyOption);
     var scopesVal = parseResult.GetValue(addScopesOption);
 
+    if (string.IsNullOrEmpty(alias))
+    {
+        Console.Error.WriteLine("Error: Account alias is required.");
+        Environment.ExitCode = 1;
+        return;
+    }
+
     if (string.IsNullOrEmpty(clientIdVal))
     {
         Console.Error.WriteLine("Error: --client-id is required (or set OUTLOOK_CLI_CLIENT_ID env var)");
@@ -422,6 +429,13 @@ removeCommand.SetAction((parseResult) =>
     var alias = parseResult.GetValue(removeAliasArg);
     var isJson = parseResult.GetValue(jsonOption);
     var manager = AccountManager.Instance;
+
+    if (string.IsNullOrEmpty(alias))
+    {
+        Console.Error.WriteLine("Error: Account alias is required.");
+        Environment.ExitCode = 1;
+        return;
+    }
 
     if (manager.GetAccount(alias) == null)
     {
@@ -495,6 +509,13 @@ setDefaultCommand.SetAction((parseResult) =>
     var isJson = parseResult.GetValue(jsonOption);
     var manager = AccountManager.Instance;
 
+    if (string.IsNullOrEmpty(alias))
+    {
+        Console.Error.WriteLine("Error: Account alias is required.");
+        Environment.ExitCode = 1;
+        return;
+    }
+
     if (manager.GetAccount(alias) == null)
     {
         Console.Error.WriteLine($"Account \"{alias}\" not found.");
@@ -539,6 +560,14 @@ setCommand.SetAction((parseResult) =>
     var alias = parseResult.GetValue(setAliasArg);
     var isJson = parseResult.GetValue(jsonOption);
     var manager = AccountManager.Instance;
+
+    if (string.IsNullOrEmpty(alias))
+    {
+        Console.Error.WriteLine("Error: Account alias is required.");
+        Environment.ExitCode = 1;
+        return;
+    }
+
     var account = manager.GetAccount(alias);
 
     if (account == null)
@@ -1313,6 +1342,13 @@ attachmentsCommand.SetAction(async (parseResult) =>
     var outFile = parseResult.GetValue(outputOption);
     var msgId = LastResults.ResolveId(parseResult.GetValue(attMsgIdArg));
 
+    if (string.IsNullOrEmpty(msgId))
+    {
+        Console.Error.WriteLine("Error: Message ID is required.");
+        Environment.ExitCode = 1;
+        return;
+    }
+
     try
     {
         var client = BuildClient(acct, asEmail);
@@ -1338,6 +1374,13 @@ downloadAttachmentCommand.SetAction(async (parseResult) =>
     var msgId = LastResults.ResolveId(parseResult.GetValue(dlMsgIdArg));
     var attId = parseResult.GetValue(dlAttIdArg)!;
     var dir = parseResult.GetValue(outputDirOption)!;
+
+    if (string.IsNullOrEmpty(msgId))
+    {
+        Console.Error.WriteLine("Error: Message ID is required.");
+        Environment.ExitCode = 1;
+        return;
+    }
 
     try
     {
@@ -1713,6 +1756,13 @@ aliasSetCommand.SetAction(async (parseResult) =>
     var name = parseResult.GetValue(aliasNameArg);
     var email = parseResult.GetValue(aliasEmailArg);
 
+    if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(email))
+    {
+        Console.Error.WriteLine("Error: Both alias name and email are required.");
+        Environment.ExitCode = 1;
+        return;
+    }
+
     try
     {
         var (resolvedName, resolvedEmail) = AliasManager.SetAlias(name, email);
@@ -1739,6 +1789,13 @@ aliasRemoveCommand.SetAction(async (parseResult) =>
     var isJson = parseResult.GetValue(jsonOption);
     var outFile = parseResult.GetValue(outputOption);
     var name = parseResult.GetValue(aliasRemoveNameArg);
+
+    if (string.IsNullOrEmpty(name))
+    {
+        Console.Error.WriteLine("Error: Alias name is required.");
+        Environment.ExitCode = 1;
+        return;
+    }
 
     try
     {
