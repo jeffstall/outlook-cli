@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+  body { font-family: "Segoe UI", Tahoma, Geneva, sans-serif; color: #333333; margin: 0; padding: 20px; }
+  .invoice-header { display: flex; justify-content: space-between; border-bottom: 2px solid #2c3e50; padding-bottom: 20px; margin-bottom: 20px; }
+  .company-info { font-size: 12px; color: #666; }
+  .invoice-title { font-size: 28px; color: #2c3e50; font-weight: bold; }
+  .invoice-meta { text-align: right; }
+  .invoice-meta dt { font-weight: bold; color: #666; font-size: 12px; text-transform: uppercase; }
+  .invoice-meta dd { margin: 0 0 8px 0; font-size: 14px; }
+  .addresses { display: flex; gap: 40px; margin: 20px 0; }
+  .address-block { flex: 1; }
+  .address-block h3 { color: #2c3e50; font-size: 12px; text-transform: uppercase; border-bottom: 1px solid #ddd; padding-bottom: 5px; }
+  table { width: 100%; border-collapse: collapse; margin: 20px 0; }
+  th { background-color: #2c3e50; color: #ffffff; padding: 10px 12px; text-align: left; font-size: 12px; text-transform: uppercase; }
+  td { padding: 10px 12px; border-bottom: 1px solid #e0e0e0; }
+  .amount { text-align: right; }
+  .totals { width: 300px; margin-left: auto; }
+  .totals td { padding: 6px 12px; }
+  .totals .grand-total { font-size: 18px; font-weight: bold; color: #2c3e50; border-top: 2px solid #2c3e50; }
+  .payment-info { background-color: #f8f9fa; padding: 15px; border-radius: 4px; margin: 20px 0; font-size: 13px; }
+  .footer { font-size: 11px; color: #999; margin-top: 30px; border-top: 1px solid #ddd; padding-top: 15px; }
+</style>
+</head>
+<body>
+  <div class="invoice-header">
+    <div>
+      <div class="invoice-title">INVOICE</div>
+      <div class="company-info">
+        <strong>Northwind Traders Ltd.</strong><br>
+        742 Evergreen Terrace, Suite 200<br>
+        Springfield, IL 62704, United States<br>
+        Tax ID: 47-8291054<br>
+        contact@northwindtraders.example.com
+      </div>
+    </div>
+    <div class="invoice-meta">
+      <dl>
+        <dt>Invoice Number</dt><dd>NWT-2025-07142</dd>
+        <dt>Issue Date</dt><dd>July 10, 2025</dd>
+        <dt>Due Date</dt><dd>August 9, 2025</dd>
+        <dt>PO Number</dt><dd>PO-CONTOSO-89234</dd>
+      </dl>
+    </div>
+  </div>
+
+  <div class="addresses">
+    <div class="address-block">
+      <h3>Bill To</h3>
+      <strong>Contoso, Inc.</strong><br>
+      Attn: Accounts Payable<br>
+      1234 Innovation Drive, Suite 500<br>
+      Redmond, WA 98052<br>
+      ap@contoso.example.com
+    </div>
+    <div class="address-block">
+      <h3>Ship To</h3>
+      <strong>Contoso — Bellevue Office</strong><br>
+      555 108th Ave NE, Floor 12<br>
+      Bellevue, WA 98004<br>
+      receiving@contoso.example.com
+    </div>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Item</th>
+        <th>Description</th>
+        <th>Qty</th>
+        <th>Unit Price</th>
+        <th class="amount">Amount</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>NWT-SRV-ENT-01</td>
+        <td>Enterprise Server License — Annual<br><small style="color:#666">Includes 24/7 support, SLA 99.9%, up to 500 users</small></td>
+        <td>3</td>
+        <td>$12,500.00</td>
+        <td class="amount">$37,500.00</td>
+      </tr>
+      <tr>
+        <td>NWT-USR-500</td>
+        <td>Additional User Pack (500 users)<br><small style="color:#666">Extends base license by 500 concurrent users</small></td>
+        <td>2</td>
+        <td>$3,750.00</td>
+        <td class="amount">$7,500.00</td>
+      </tr>
+      <tr>
+        <td>NWT-IMPL-PREM</td>
+        <td>Premium Implementation Services<br><small style="color:#666">On-site deployment, data migration, training (40 hrs)</small></td>
+        <td>1</td>
+        <td>$18,000.00</td>
+        <td class="amount">$18,000.00</td>
+      </tr>
+      <tr>
+        <td>NWT-CERT-SSL</td>
+        <td>Wildcard SSL Certificate — 2 Year<br><small style="color:#666">*.contoso.example.com, SHA-256, OV validation</small></td>
+        <td>1</td>
+        <td>$450.00</td>
+        <td class="amount">$450.00</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <table class="totals">
+    <tr><td>Subtotal</td><td class="amount">$63,450.00</td></tr>
+    <tr><td>Sales Tax (10.1%)</td><td class="amount">$6,408.45</td></tr>
+    <tr><td>Shipping & Handling</td><td class="amount">$0.00</td></tr>
+    <tr class="grand-total"><td><strong>Total Due</strong></td><td class="amount"><strong>$69,858.45</strong></td></tr>
+  </table>
+
+  <div class="payment-info">
+    <strong>Payment Instructions</strong><br>
+    Bank: First National Bank of Springfield<br>
+    Account Name: Northwind Traders Ltd.<br>
+    Routing: 071000013 · Account: 8834-2291-0057<br>
+    SWIFT: FNBSUS33<br>
+    Reference: NWT-2025-07142<br><br>
+    Payment is due within 30 days. A 1.5% monthly finance charge will be applied to past-due balances.
+  </div>
+
+  <div class="footer">
+    <p>Thank you for your business. If you have questions about this invoice, please contact billing@northwindtraders.example.com or call +1 (217) 555-0142.</p>
+    <p>This invoice was generated electronically and is valid without a signature.</p>
+  </div>
+</body>
+</html>

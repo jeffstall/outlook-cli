@@ -1,0 +1,28 @@
+Hi Michael,
+
+I wanted to follow up on our discussion from the architecture review last Thursday regarding the migration to the event-driven model.
+
+After some research and prototyping over the weekend, I think we should consider using Azure Service Bus instead of Event Grid for our internal service communication. Here's my reasoning:
+
+1. Message ordering guarantees — Service Bus sessions give us FIFO ordering per entity, which we need for the order processing pipeline. Event Grid doesn't guarantee ordering.
+
+2. Dead-letter handling — Service Bus has built-in dead-letter queues with automatic forwarding after configurable retry attempts. With Event Grid we'd have to build this ourselves using Storage Queues as a DLQ.
+
+3. Transaction support — Service Bus supports transactions spanning multiple queues, which simplifies the saga pattern we're implementing for the checkout flow. Specifically, we can atomically send to the "order-created" and "inventory-reserved" queues in a single transaction.
+
+The trade-off is cost and complexity. Service Bus Premium is about 3x more expensive than Event Grid at our projected volume (roughly 500K messages/day initially, growing to 2M/day by Q1 2026). However, the operational simplicity of not building custom retry/ordering/DLQ infrastructure probably offsets this.
+
+I've put together a comparison matrix in the shared OneNote — see the "Architecture Decisions" section. I've also created a proof-of-concept in the feature/service-bus-poc branch that demonstrates the saga pattern with Service Bus sessions.
+
+One thing I'm not sure about: how does this interact with the compliance team's requirement for message retention? Service Bus has a maximum TTL of 14 days, but they mentioned needing 90 days for audit purposes. We might need a separate archival pipeline using Event Hubs Capture or similar.
+
+Can we schedule 30 minutes this week to walk through the PoC together? I think if we get alignment on the messaging strategy by Friday, we can include it in the Sprint 14 planning on Monday.
+
+Separately — are you going to the team offsite in Portland next month? I heard the agenda includes a workshop on distributed tracing that might be relevant to this work.
+
+Best,
+Jennifer Park
+Senior Software Engineer
+Cloud Infrastructure Team
+jennifer.park@contoso.example.com
++1 (425) 555-7891

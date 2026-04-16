@@ -1,0 +1,12 @@
+{
+  "version": "2.1.0",
+  "schemaVersion": 2,
+  "minCompatVersion": "2.0.0",
+  "configFiles": {
+    "accounts": { "currentSchema": 3 },
+    "aliases": { "currentSchema": 2 },
+    "lastResults": { "currentSchema": 2 },
+    "watchConfig": { "currentSchema": 2 },
+    "deltaTokens": { "currentSchema": 2 }
+  }
+}

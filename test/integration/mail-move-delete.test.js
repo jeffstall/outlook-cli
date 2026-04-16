@@ -1,0 +1,143 @@
+/**
+ * Integration tests: mail move and delete commands.
+ *
+ * WHAT THIS TESTS:
+ *   - `mail move <id> --folder <target>` — move a message to a different folder
+ *   - `mail delete <id>` — soft-delete a message (moves to DeletedItems)
+ *   - Structured output from move (returns new message ID in target folder)
+ *   - Error: deleting a non-existent message ID (Graph 404)
+ *
+ * WHY THIS TEST EXISTS:
+ *   Move and delete are destructive operations — they change the message's
+ *   location and ID. Agents use these for triage workflows (archive, delete,
+ *   move to processed folder). Key behaviors to validate:
+ *   1. Move returns the NEW message ID (the ID changes when moving between folders)
+ *   2. Delete returns a success indicator
+ *   3. Non-existent IDs produce clear errors
+ *
+ * IMPORTANT — ID CHANGES ON MOVE:
+ *   When a message is moved to a different folder, Graph assigns it a NEW ID
+ *   in the target folder. The old ID becomes invalid. This is a common source
+ *   of bugs — if code tries to use the old ID after a move, it gets a 404.
+ *   Node.js returns {success: true, newId: "..."}, C# returns the full Graph
+ *   response object with {id: "newId", ...}.
+ *
+ * TEST SETUP:
+ *   Each test creates a fresh message (draft→send→wait for delivery) so tests
+ *   are independent and don't interfere with each other's messages. This makes
+ *   each test take 30–120 seconds due to send + eventual consistency.
+ *
+ * DEBUGGING FAILURES:
+ *   - createAndSendTestMessage times out → Self-send delivery is slow. Check
+ *     Graph status and auth. The pollUntil has a 120s timeout.
+ *   - Move to Archive fails → Personal accounts may not have an Archive folder.
+ *     Check: outlook-cli mail folders --json
+ *   - Delete returns exit 0 but no success indicator → Check the JSON shape.
+ *     C# may return a different shape than Node.js.
+ *
+ * @see https://learn.microsoft.com/en-us/graph/api/message-move — move message
+ * @see https://learn.microsoft.com/en-us/graph/api/message-delete — delete message
+ */
+
+import { expect, it, afterAll } from 'vitest';
+import {
+  describeE2E,
+  runCliJson,
+  runCli,
+  throttle,
+  pollUntil,
+  uniqueSubject,
+  E2E_TEST_TIMEOUT,
+  E2E_SUITE_TIMEOUT,
+} from './helpers.js';
+
+/**
+ * Helper: create a draft, send it, and wait for delivery.
+ * Returns the delivered message ID.
+ */
+async function createAndSendTestMessage(label) {
+  const subject = uniqueSubject(label);
+  const draft = await runCliJson([
+    'mail', 'draft', '--to', 'me',
+    '--subject', subject,
+    '--body', `Move/delete test: ${label}`,
+  ]);
+  const draftId = draft.messageId ?? draft.id;
+
+  await throttle();
+  await runCliJson(['mail', 'send', draftId]);
+
+  await throttle();
+  const msg = await pollUntil(async () => {
+    const results = await runCliJson(['mail', 'search', subject]);
+    const list = Array.isArray(results) ? results : results.value ?? [];
+    return list.find((m) => m.subject === subject);
+  }, { initialDelay: 3000, maxTotal: 120_000 });
+
+  return { id: msg.id ?? msg.messageId, subject };
+}
+
+describeE2E('mail move and delete (E2E)', () => {
+  const cleanupIds = [];
+
+  afterAll(async () => {
+    for (const id of cleanupIds) {
+      try {
+        await throttle(500);
+        await runCli(['mail', 'delete', id, '--json', '--yes'], { timeout: 15_000 });
+      } catch { /* best-effort */ }
+    }
+  }, E2E_SUITE_TIMEOUT);
+
+  // ── mail move ─────────────────────────────────────────────────────────
+
+  it('should move a message to DeletedItems', async () => {
+    const { id } = await createAndSendTestMessage('move-deleted');
+    await throttle();
+
+    const result = await runCliJson(['mail', 'move', id, '--folder', 'DeletedItems']);
+    // Node.js returns {success: true, ...}, C# returns the raw moved message object
+    expect(result.success === true || result.id).toBeTruthy();
+    cleanupIds.push(result.newId ?? result.id ?? id);
+  }, E2E_SUITE_TIMEOUT);
+
+  it('should move a message to Archive', async () => {
+    const { id } = await createAndSendTestMessage('move-archive');
+    await throttle();
+
+    const result = await runCliJson(['mail', 'move', id, '--folder', 'Archive']);
+    expect(result.success === true || result.id).toBeTruthy();
+    cleanupIds.push(result.newId ?? result.id ?? id);
+  }, E2E_SUITE_TIMEOUT);
+
+  it('should return structured output from move', async () => {
+    const { id } = await createAndSendTestMessage('move-output');
+    await throttle();
+
+    const result = await runCliJson(['mail', 'move', id, '--folder', 'DeletedItems']);
+    // Both runtimes should return a valid JSON result with an ID
+    expect(result.id || result.newId || result.messageId).toBeTruthy();
+    cleanupIds.push(result.newId ?? result.id ?? id);
+  }, E2E_SUITE_TIMEOUT);
+
+  // ── mail delete ───────────────────────────────────────────────────────
+
+  it('should delete a message (soft-delete)', async () => {
+    const { id } = await createAndSendTestMessage('delete-soft');
+    await throttle();
+
+    const result = await runCliJson(['mail', 'delete', id]);
+    // Node.js returns {success: true, deleted: true}, C# returns {success: true, ...} or similar
+    expect(result.success === true || result.deleted === true).toBeTruthy();
+  }, E2E_SUITE_TIMEOUT);
+
+  it('should return error when deleting a non-existent ID', async () => {
+    await throttle();
+    const fakeId = 'AAMkAGZmNTAwMDAwLTAwMDAtMDAwMC0wMDAwLTAwMDAwMDAwMDAwMAAAAA==';
+    const result = await runCli(
+      ['mail', 'delete', fakeId, '--json', '--yes'],
+      { timeout: 30_000 },
+    );
+    expect(result.code).not.toBe(0);
+  }, E2E_TEST_TIMEOUT);
+}, E2E_SUITE_TIMEOUT);

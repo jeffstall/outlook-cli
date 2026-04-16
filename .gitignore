@@ -1,0 +1,25 @@
+node_modules/
+test-results/
+.env
+.env.*
+!.env.example
+*.enc
+dist/
+coverage/
+.outlook-cli/
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+package-lock.json
+
+# .NET / C# build artifacts
+src/dotnet/**/bin/
+src/dotnet/**/obj/
+publish/
+*.user
+*.suo

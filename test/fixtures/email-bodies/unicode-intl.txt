@@ -1,0 +1,72 @@
+件名: プロジェクト進捗報告 — 2025年7月第2週
+
+田中様、
+
+お疲れ様です。今週のプロジェクト進捗についてご報告いたします。
+
+【完了したタスク】
+✅ APIエンドポイントのパフォーマンス最適化（レスポンスタイム: 340ms → 95ms）
+✅ データベースマイグレーションスクリプトのレビューと承認
+✅ セキュリティ監査の指摘事項への対応（全5件完了）
+
+【進行中のタスク】
+🔄 フロントエンドのi18n対応 — 日本語、中国語（簡体字・繁体字）、韓国語
+🔄 負荷テストの実施（目標: 10,000同時接続ユーザー）
+
+【来週の予定】
+📋 CloudFlare CDN統合テスト
+📋 ドキュメント更新（API仕様書 v3.1）
+
+---
+
+Chers collègues,
+
+Veuillez trouver ci-joint le rapport d'avancement pour la semaine du 7 au 11 juillet 2025. Les points clés sont les suivants :
+
+• Amélioration des performances de l'API : temps de réponse réduit de 72%
+• Migration de la base de données : validée et approuvée par l'équipe DBA
+• Audit de sécurité : toutes les recommandations ont été implémentées
+
+Questions? Contactez-moi à l'adresse support@contoso.example.com
+
+---
+
+亲爱的团队成员们，
+
+本周工作总结：
+1. 完成了API优化工作，响应时间从340毫秒降至95毫秒 ✅
+2. 数据库迁移脚本已通过代码审查 ✅
+3. 安全审计的所有5项建议已全部完成 ✅
+
+下周计划：
+• CDN集成测试
+• 更新API文档（版本3.1）
+
+如有任何问题，请随时联系。
+
+---
+
+مرحباً بالجميع،
+
+هذا تقرير التقدم الأسبوعي. تم إنجاز جميع المهام المطلوبة بنجاح.
+
+التحسينات المكتملة:
+١. تحسين أداء واجهة البرمجة
+٢. مراجعة واعتماد نصوص ترحيل قاعدة البيانات
+٣. معالجة جميع ملاحظات التدقيق الأمني
+
+شكراً لتعاونكم 🙏
+
+---
+
+Emojis in subject lines are common in modern email:
+🚀 Launch complete! 🎉🎊
+📊 Numbers are looking great 📈
+⚠️ Action required: Review & approve by EOD ⏰
+🔥 Critical: Production incident P1 — all hands needed
+💡 Idea: What if we combined the APIs? 🤔
+❤️ Thank you for an amazing sprint! 👏👏👏
+
+Special characters: Ñ ñ ü ö ä ß à è ì ò ù ê â î ô û ë ï ÿ ã õ ç ø å æ
+Currency symbols: $ € £ ¥ ₹ ₩ ₽ ₪ ₫ ₱ ₡ ₦
+Math: ∑ ∏ √ ∞ ≈ ≠ ≤ ≥ ∈ ∉ ∩ ∪ ⊂ ⊃

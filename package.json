@@ -1,0 +1,53 @@
+{
+  "name": "outlook-cli",
+  "version": "1.0.0",
+  "description": "Cross-platform CLI for Microsoft Outlook via Graph API. Multi-account, headless-friendly, no Mail.Send.",
+  "type": "module",
+  "bin": {
+    "outlook-cli": "./bin/outlook-cli.js"
+  },
+  "scripts": {
+    "test": "vitest run --exclude 'test/integration/**'",
+    "test:unit": "vitest run --exclude 'test/integration/**'",
+    "test:integration": "vitest run --pool=forks --poolOptions.forks.singleFork test/integration/",
+    "test:all": "vitest run --pool=forks --poolOptions.forks.singleFork",
+    "test:watch": "vitest --exclude 'test/integration/**'",
+    "test:verbose": "vitest run --reporter=verbose --exclude 'test/integration/**'",
+    "test:coverage": "vitest run --coverage --exclude 'test/integration/**'",
+    "test:report": "vitest run --pool=forks --poolOptions.forks.singleFork && node scripts/test-report.js",
+    "test:report:json": "vitest run --pool=forks --poolOptions.forks.singleFork && node scripts/test-report.js --json",
+    "test:report:markdown": "vitest run --pool=forks --poolOptions.forks.singleFork && node scripts/test-report.js --markdown",
+    "test:ci": "vitest run --pool=forks --poolOptions.forks.singleFork --reporter=json --outputFile=test-results/vitest-report.json && node scripts/test-report.js --json > test-results/dashboard.json",
+    "start": "node bin/outlook-cli.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jeffstall/outlook-cli.git"
+  },
+  "keywords": [
+    "outlook",
+    "microsoft-graph",
+    "cli",
+    "email",
+    "calendar",
+    "openclaw",
+    "nanoclaw"
+  ],
+  "author": "Jeffrey Stall",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/jeffstall/outlook-cli/issues"
+  },
+  "homepage": "https://github.com/jeffstall/outlook-cli#readme",
+  "dependencies": {
+    "@azure/msal-node": "^5.1.2",
+    "better-sqlite3": "^12.9.0",
+    "commander": "^14.0.3"
+  },
+  "devDependencies": {
+    "vitest": "^4.1.4"
+  }
+}
