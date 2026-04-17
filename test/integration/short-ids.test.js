@@ -45,7 +45,7 @@
  * @see docs/usage/mail.md — user-facing documentation of short IDs
  */
 
-import { expect, it } from 'vitest';
+import { expect, it, beforeAll } from 'vitest';
 import {
   describeE2E,
   runCliJson,
@@ -53,9 +53,12 @@ import {
   throttle,
   E2E_TEST_TIMEOUT,
   E2E_SUITE_TIMEOUT,
+  assertAuthReady,
 } from './helpers.js';
 
 describeE2E('short ID resolution (E2E)', () => {
+  beforeAll(() => assertAuthReady(), E2E_TEST_TIMEOUT);
+
   let inboxMessages;
   let firstFullId;
 

@@ -31,7 +31,7 @@
  * @see https://learn.microsoft.com/en-us/graph/api/user-list-calendarview
  */
 
-import { expect, it, afterAll } from 'vitest';
+import { expect, it, afterAll, beforeAll } from 'vitest';
 import {
   describeE2E,
   runCli,
@@ -41,9 +41,12 @@ import {
   uniqueSubject,
   E2E_TEST_TIMEOUT,
   E2E_SUITE_TIMEOUT,
+  assertAuthReady,
 } from './helpers.js';
 
 describeE2E('calendar combinations (E2E)', () => {
+  beforeAll(() => assertAuthReady(), E2E_TEST_TIMEOUT);
+
   const cleanupIds = [];
 
   afterAll(async () => {

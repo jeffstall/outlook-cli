@@ -39,7 +39,7 @@
  * @see https://learn.microsoft.com/en-us/graph/api/message-delete — delete message
  */
 
-import { expect, it, afterAll } from 'vitest';
+import { expect, it, afterAll, beforeAll } from 'vitest';
 import {
   describeE2E,
   runCliJson,
@@ -49,6 +49,7 @@ import {
   uniqueSubject,
   E2E_TEST_TIMEOUT,
   E2E_SUITE_TIMEOUT,
+  assertAuthReady,
 } from './helpers.js';
 
 /**
@@ -78,6 +79,8 @@ async function createAndSendTestMessage(label) {
 }
 
 describeE2E('mail move and delete (E2E)', () => {
+  beforeAll(() => assertAuthReady(), E2E_TEST_TIMEOUT);
+
   const cleanupIds = [];
 
   afterAll(async () => {

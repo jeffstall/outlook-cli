@@ -41,7 +41,7 @@
  * @see https://learn.microsoft.com/en-us/graph/api/message-get — verify fields
  */
 
-import { expect, it, afterAll } from 'vitest';
+import { expect, it, afterAll, beforeAll } from 'vitest';
 import { writeFileSync, unlinkSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -53,9 +53,12 @@ import {
   uniqueSubject,
   E2E_TEST_TIMEOUT,
   E2E_SUITE_TIMEOUT,
+  assertAuthReady,
 } from './helpers.js';
 
 describeE2E('mail draft options (E2E)', () => {
+  beforeAll(() => assertAuthReady(), E2E_TEST_TIMEOUT);
+
   const createdDraftIds = [];
   const testAccount = process.env.OUTLOOK_CLI_TEST_ACCOUNT;
   let tempDir;

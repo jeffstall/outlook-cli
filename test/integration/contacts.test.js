@@ -28,7 +28,7 @@
  * @see src/node/contacts/aliases.js — alias storage implementation
  */
 
-import { expect, it, afterAll } from 'vitest';
+import { expect, it, afterAll, beforeAll } from 'vitest';
 import {
   describeE2E,
   runCliJson,
@@ -36,10 +36,13 @@ import {
   throttle,
   E2E_TEST_TIMEOUT,
   E2E_SUITE_TIMEOUT,
+  assertAuthReady,
 } from './helpers.js';
 
 describeE2E('contacts and aliases (E2E)', () => {
-  // Use timestamp in alias name to avoid collision with concurrent test runs.
+  beforeAll(() => assertAuthReady(), E2E_TEST_TIMEOUT);
+
+  // Use timestamp in alias nameto avoid collision with concurrent test runs.
   const testAliasName = `e2e-test-alias-${Date.now()}`;
   const testAliasEmail = 'e2e-test@example.com';
 

@@ -38,17 +38,20 @@
  * @see https://learn.microsoft.com/en-us/graph/errors — Graph error responses
  */
 
-import { expect, it } from 'vitest';
+import { expect, it, beforeAll } from 'vitest';
 import {
   describeE2E,
   runCli,
   throttle,
   E2E_TEST_TIMEOUT,
   E2E_SUITE_TIMEOUT,
+  assertAuthReady,
 } from './helpers.js';
 
 describeE2E('mail error handling (E2E)', () => {
-  // A well-formed Graph message ID that doesn't exist in the test account.
+  beforeAll(() => assertAuthReady(), E2E_TEST_TIMEOUT);
+
+  // A well-formed Graph message IDthat doesn't exist in the test account.
   // Graph will return HTTP 404 ResourceNotFound for this ID.
   const fakeId = 'AAMkAGZmNTAwMDAwLTAwMDAtMDAwMC0wMDAwLTAwMDAwMDAwMDAwMAAAAA==';
 
