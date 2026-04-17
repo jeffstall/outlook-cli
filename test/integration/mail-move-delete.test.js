@@ -95,6 +95,25 @@ async function createAndSendTestMessage(label, attempt = 0) {
   return { id, subject };
 }
 
+/**
+ * Helper: perform a mail operation on a freshly created message.
+ * If the message disappears (404), creates a new one and retries once.
+ */
+async function withFreshMessage(label, operationFn) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { id, subject } = await createAndSendTestMessage(label, attempt);
+    try {
+      return await operationFn(id, subject);
+    } catch (err) {
+      if (attempt === 0 && /404|not found|ErrorItemNotFound/i.test(err.message)) {
+        await throttle();
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
 describeE2E('mail move and delete (E2E)', () => {
   beforeAll(() => assertAuthReady(), E2E_TEST_TIMEOUT);
 
@@ -112,43 +131,36 @@ describeE2E('mail move and delete (E2E)', () => {
   // ── mail move ─────────────────────────────────────────────────────────
 
   it('should move a message to DeletedItems', async () => {
-    const { id } = await createAndSendTestMessage('move-deleted');
-    await throttle();
-
-    const result = await runCliJson(['mail', 'move', id, '--folder', 'DeletedItems']);
-    // Node.js returns {success: true, ...}, C# returns the raw moved message object
-    expect(result.success === true || result.id).toBeTruthy();
-    cleanupIds.push(result.newId ?? result.id ?? id);
+    await withFreshMessage('move-deleted', async (id) => {
+      const result = await runCliJson(['mail', 'move', id, '--folder', 'DeletedItems']);
+      expect(result.success === true || result.id).toBeTruthy();
+      cleanupIds.push(result.newId ?? result.id ?? id);
+    });
   }, E2E_SUITE_TIMEOUT);
 
   it('should move a message to Archive', async () => {
-    const { id } = await createAndSendTestMessage('move-archive');
-    await throttle();
-
-    const result = await runCliJson(['mail', 'move', id, '--folder', 'Archive']);
-    expect(result.success === true || result.id).toBeTruthy();
-    cleanupIds.push(result.newId ?? result.id ?? id);
+    await withFreshMessage('move-archive', async (id) => {
+      const result = await runCliJson(['mail', 'move', id, '--folder', 'Archive']);
+      expect(result.success === true || result.id).toBeTruthy();
+      cleanupIds.push(result.newId ?? result.id ?? id);
+    });
   }, E2E_SUITE_TIMEOUT);
 
   it('should return structured output from move', async () => {
-    const { id } = await createAndSendTestMessage('move-output');
-    await throttle();
-
-    const result = await runCliJson(['mail', 'move', id, '--folder', 'DeletedItems']);
-    // Both runtimes should return a valid JSON result with an ID
-    expect(result.id || result.newId || result.messageId).toBeTruthy();
-    cleanupIds.push(result.newId ?? result.id ?? id);
+    await withFreshMessage('move-output', async (id) => {
+      const result = await runCliJson(['mail', 'move', id, '--folder', 'DeletedItems']);
+      expect(result.id || result.newId || result.messageId).toBeTruthy();
+      cleanupIds.push(result.newId ?? result.id ?? id);
+    });
   }, E2E_SUITE_TIMEOUT);
 
   // ── mail delete ───────────────────────────────────────────────────────
 
   it('should delete a message (soft-delete)', async () => {
-    const { id } = await createAndSendTestMessage('delete-soft');
-    await throttle();
-
-    const result = await runCliJson(['mail', 'delete', id]);
-    // Node.js returns {success: true, deleted: true}, C# returns {success: true, ...} or similar
-    expect(result.success === true || result.deleted === true).toBeTruthy();
+    await withFreshMessage('delete-soft', async (id) => {
+      const result = await runCliJson(['mail', 'delete', id]);
+      expect(result.success === true || result.deleted === true).toBeTruthy();
+    });
   }, E2E_SUITE_TIMEOUT);
 
   it('should return error when deleting a non-existent ID', async () => {
