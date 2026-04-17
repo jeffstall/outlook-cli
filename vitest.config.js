@@ -2,12 +2,17 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
+    // Run test files sequentially to prevent concurrent interference.
     // Integration tests share state files (last-results.json, page-state.json,
-    // accounts.json) and a single Graph API account with rate limits. Running
-    // test files in parallel causes intermittent failures from concurrent writes
-    // and API throttling. Sequential execution is more reliable and avoids
-    // rate-limit delays, so total wall-clock time is similar.
-    fileParallelism: false,
+    // accounts.json) and a single Graph API account with rate limits.
+    // NOTE: poolOptions is deprecated in vitest 4 but the v4 replacements
+    // (maxWorkers, fileParallelism) hang on Windows. This works reliably.
+    pool: 'forks',
+    poolOptions: {
+      forks: {
+        singleFork: true,
+      },
+    },
     reporters: ['default', 'json'],
     outputFile: {
       json: 'test-results/vitest-report.json',
