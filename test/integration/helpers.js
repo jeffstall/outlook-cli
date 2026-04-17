@@ -202,6 +202,7 @@ export function runCli(args = [], { timeout = 60_000 } = {}) {
 export async function runCliJson(args, opts) {
   const argsWithJson = [...args, '--json'];
   const maxRetries = opts?.retries ?? 2;
+  const retry404 = opts?.retry404 ?? false;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     const result = await runCli(argsWithJson, opts);
@@ -234,6 +235,12 @@ export async function runCliJson(args, opts) {
       }
       // Transient file system errors (ENOENT on cache rename, file locking)
       if (attempt < maxRetries && /ENOENT.*cache|cache.*ENOENT|EPERM.*cache|EACCES.*cache/i.test(result.stderr)) {
+        await sleep(2000);
+        continue;
+      }
+      // Opt-in 404 retry (for operations on recently-created messages that
+      // may be auto-processed by Exchange between search and operation)
+      if (retry404 && attempt < maxRetries && /404|ErrorItemNotFound/i.test(result.stderr)) {
         await sleep(2000);
         continue;
       }

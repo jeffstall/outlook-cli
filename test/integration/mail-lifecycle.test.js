@@ -171,7 +171,7 @@ describeE2E('mail lifecycle (E2E)', () => {
   it('reads the received message and verifies the body', async () => {
     await throttle();
 
-    const detail = await runCliJson(['mail', 'read', receivedId]);
+    const detail = await runCliJson(['mail', 'read', receivedId], { retry404: true });
     expect(detail.subject).toBe(subject);
     expect(detail.body?.content ?? detail.body ?? '').toContain('E2E lifecycle test body');
   }, E2E_TEST_TIMEOUT);

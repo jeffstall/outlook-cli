@@ -92,19 +92,36 @@ describeE2E('workflow chains (E2E)', () => {
     const msgId = msg.id ?? msg.messageId;
     cleanupIds.push(msgId);
 
-    // Step 3: Flag the message
+    // Step 3: Flag the message (retry if message was auto-processed)
     await throttle();
-    const flagResult = await runCli(['mail', 'flag', msgId, '--json'], { timeout: 30_000 });
+    let flagResult = await runCli(['mail', 'flag', msgId, '--json'], { timeout: 30_000 });
+    if (flagResult.code !== 0 && /404|ErrorItemNotFound/i.test(flagResult.stderr)) {
+      // Re-search for the message (it may have gotten a new ID)
+      await throttle();
+      const freshMsg = await pollUntil(async () => {
+        const results = await runCliJson(['mail', 'search', subject]);
+        const list = Array.isArray(results) ? results : results.value ?? [];
+        return list.find(m => m.subject === subject);
+      }, { initialDelay: 2000, maxTotal: 30_000 });
+      if (freshMsg) {
+        const freshId = freshMsg.id ?? freshMsg.messageId;
+        cleanupIds.push(freshId);
+        flagResult = await runCli(['mail', 'flag', freshId, '--json'], { timeout: 30_000 });
+        // Update msgId for subsequent steps
+        Object.defineProperty(msg, '_freshId', { value: freshId });
+      }
+    }
     expect(flagResult.code).toBe(0);
+    const activeId = msg._freshId ?? msgId;
 
     // Step 4: Mark as read
     await throttle();
-    const readResult = await runCli(['mail', 'mark-read', msgId, '--json'], { timeout: 30_000 });
+    const readResult = await runCli(['mail', 'mark-read', activeId, '--json'], { timeout: 30_000 });
     expect(readResult.code).toBe(0);
 
     // Step 5: Read the message and verify both state changes persisted
     await throttle();
-    const detail = await runCliJson(['mail', 'read', msgId]);
+    const detail = await runCliJson(['mail', 'read', activeId], { retry404: true });
     expect(detail.isRead).toBe(true);
     // Flag status: Graph returns {flagStatus: "flagged"} for flagged messages
     if (detail.flag) {
