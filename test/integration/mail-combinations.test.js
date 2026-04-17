@@ -38,7 +38,7 @@ describeE2E('mail combinations: multi-flag and multi-step', () => {
   afterAll(async () => {
     for (const id of cleanup) {
       try {
-        await runCli(['mail', 'delete', id]);
+        await runCli(['mail', 'delete', id, '--json', '--yes']);
         await throttle(500);
       } catch { /* best-effort cleanup */ }
     }
