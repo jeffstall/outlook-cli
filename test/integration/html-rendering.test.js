@@ -30,13 +30,16 @@
  * @see src/node/output/formatter.js — integration point (mailDetail)
  */
 
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, beforeAll } from 'vitest';
 import {
   describeE2E, runCli, runCliJson, throttle,
   uniqueSubject, E2E_TEST_TIMEOUT, E2E_SUITE_TIMEOUT,
+  assertAuthReady,
 } from './helpers.js';
 
 describeE2E('HTML rendering: text format conversion', () => {
+  beforeAll(() => assertAuthReady(), E2E_TEST_TIMEOUT);
+
   const cleanup = [];
 
   afterAll(async () => {

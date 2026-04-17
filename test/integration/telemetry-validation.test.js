@@ -28,9 +28,10 @@
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
-import { describeE2E, runCli, runCliJson, throttle, E2E_TEST_TIMEOUT, E2E_SUITE_TIMEOUT } from './helpers.js';
+import { describeE2E, runCli, runCliJson, throttle, E2E_TEST_TIMEOUT, E2E_SUITE_TIMEOUT, assertAuthReady } from './helpers.js';
 
 describeE2E('telemetry: event capture and persistence', () => {
+  beforeAll(() => assertAuthReady(), E2E_TEST_TIMEOUT);
 
   // Clear telemetry before the suite to get a clean slate
   beforeAll(async () => {

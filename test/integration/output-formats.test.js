@@ -36,7 +36,7 @@
  * @see src/node/output/html.js — HTML format
  */
 
-import { expect, it, afterAll } from 'vitest';
+import { expect, it, afterAll, beforeAll } from 'vitest';
 import { existsSync, readFileSync, unlinkSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -47,9 +47,12 @@ import {
   throttle,
   E2E_TEST_TIMEOUT,
   E2E_SUITE_TIMEOUT,
+  assertAuthReady,
 } from './helpers.js';
 
 describeE2E('output formats (E2E)', () => {
+  beforeAll(() => assertAuthReady(), E2E_TEST_TIMEOUT);
+
   let tempDir;
 
   afterAll(() => {

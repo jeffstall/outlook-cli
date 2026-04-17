@@ -36,7 +36,7 @@
  * @see https://learn.microsoft.com/en-us/graph/api/event-get — get single event
  */
 
-import { expect, it } from 'vitest';
+import { expect, it, beforeAll } from 'vitest';
 import {
   describeE2E,
   runCliJson,
@@ -44,10 +44,13 @@ import {
   throttle,
   E2E_TEST_TIMEOUT,
   E2E_SUITE_TIMEOUT,
+  assertAuthReady,
 } from './helpers.js';
 
 describeE2E('calendar read operations (E2E)', () => {
-  // ── calendar today ────────────────────────────────────────────────────
+  beforeAll(() => assertAuthReady(), E2E_TEST_TIMEOUT);
+
+  // ── calendar today────────────────────────────────────────────────────
 
   // WHAT: Fetch today's events and verify the result is a JSON array.
   // WHY: calendarView queries use startDateTime/endDateTime parameters computed
