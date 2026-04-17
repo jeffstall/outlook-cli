@@ -55,9 +55,13 @@ import {
 /**
  * Helper: create a draft, send it, and wait for delivery.
  * Returns the delivered message ID.
+ *
+ * Retries up to 2 times if the delivered message disappears (404 from Graph).
+ * Exchange can auto-process self-sent messages (spam filter, rules, dedup),
+ * causing the message ID to become invalid between search and use.
  */
-async function createAndSendTestMessage(label) {
-  const subject = uniqueSubject(label);
+async function createAndSendTestMessage(label, attempt = 0) {
+  const subject = uniqueSubject(`${label}-${attempt}`);
   const draft = await runCliJson([
     'mail', 'draft', '--to', 'me',
     '--subject', subject,
@@ -75,7 +79,20 @@ async function createAndSendTestMessage(label) {
     return list.find((m) => m.subject === subject);
   }, { initialDelay: 3000, maxTotal: 120_000 });
 
-  return { id: msg.id ?? msg.messageId, subject };
+  const id = msg.id ?? msg.messageId;
+
+  // Verify the message is still accessible (Exchange may have auto-processed it)
+  try {
+    await runCliJson(['mail', 'read', id]);
+  } catch (err) {
+    if (attempt < 2 && /404|not found|ErrorItemNotFound/i.test(err.message)) {
+      await throttle();
+      return createAndSendTestMessage(label, attempt + 1);
+    }
+    throw err;
+  }
+
+  return { id, subject };
 }
 
 describeE2E('mail move and delete (E2E)', () => {
