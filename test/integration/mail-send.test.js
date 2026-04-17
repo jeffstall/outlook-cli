@@ -36,7 +36,7 @@
  * @see https://learn.microsoft.com/en-us/graph/api/message-send — send draft
  */
 
-import { expect, it, describe, afterAll } from 'vitest';
+import { expect, it, describe, afterAll, beforeAll } from 'vitest';
 import {
   describeE2E,
   runCliJson,
@@ -44,11 +44,14 @@ import {
   throttle,
   pollUntil,
   uniqueSubject,
+  assertAuthReady,
   E2E_TEST_TIMEOUT,
   E2E_SUITE_TIMEOUT,
 } from './helpers.js';
 
 describeE2E('mail send (E2E)', () => {
+  beforeAll(() => assertAuthReady(), E2E_TEST_TIMEOUT);
+
   // ── Draft creation ────────────────────────────────────────────────────
 
   describe('mail draft', () => {

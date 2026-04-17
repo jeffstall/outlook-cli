@@ -83,9 +83,17 @@ describeE2E('mail combinations: multi-flag and multi-step', () => {
   it('should return body preview with --body-preview', { timeout: E2E_TEST_TIMEOUT }, async () => {
     // WHY: --body-preview is for quick scanning of large emails.
     // It should return the ~255 char bodyPreview instead of full body.
-    const result = await runCliJson(['mail', 'inbox', '--top', '1']);
-    expect(result.length).toBeGreaterThan(0);
-    const msgId = result[0].id;
+    // Create our own draft so we don't depend on inbox having messages.
+    const subject = uniqueSubject('combo-preview');
+    const draft = await runCliJson([
+      'mail', 'draft',
+      '--to', 'me',
+      '--subject', subject,
+      '--body', 'This is a test body for preview verification.',
+    ]);
+    const msgId = draft.messageId ?? draft.id ?? draft.draftId;
+    expect(msgId).toBeTruthy();
+    cleanup.push(msgId);
 
     await throttle();
 
@@ -100,8 +108,18 @@ describeE2E('mail combinations: multi-flag and multi-step', () => {
   it('should truncate body with --truncate N', { timeout: E2E_TEST_TIMEOUT }, async () => {
     // WHY: --truncate limits body output for large emails. The truncated
     // output should indicate content was cut off.
-    const result = await runCliJson(['mail', 'inbox', '--top', '1']);
-    const msgId = result[0].id;
+    // Create our own draft so we don't depend on inbox having messages.
+    const subject = uniqueSubject('combo-truncate');
+    const longBody = 'A'.repeat(200) + ' This is the end of a long body for truncation testing.';
+    const draft = await runCliJson([
+      'mail', 'draft',
+      '--to', 'me',
+      '--subject', subject,
+      '--body', longBody,
+    ]);
+    const msgId = draft.messageId ?? draft.id ?? draft.draftId;
+    expect(msgId).toBeTruthy();
+    cleanup.push(msgId);
 
     await throttle();
 

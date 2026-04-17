@@ -59,6 +59,7 @@ function classifyCliError(stderr) {
     if (parsed?.code) {
       if (parsed.code.startsWith('AUTH_') || parsed.code === 'GRAPH_AUTH_FAILED') return 'auth';
       if (parsed.code.startsWith('CONFIG_')) return 'config';
+      if (parsed.code === 'GRAPH_THROTTLED' || parsed.code === 'GRAPH_RATE_LIMITED') return 'throttle';
     }
   } catch {
     // Not JSON — fall through to text matching
@@ -77,12 +78,18 @@ function classifyCliError(stderr) {
     'not found. Run `outlook-cli account',
     'No account configured',
   ];
+  const THROTTLE_PATTERNS = [
+    'Too Many Requests', '429', 'throttl', 'rate limit', 'Retry-After',
+  ];
 
   for (const p of AUTH_PATTERNS) {
     if (text.includes(p)) return 'auth';
   }
   for (const p of CONFIG_PATTERNS) {
     if (text.includes(p)) return 'config';
+  }
+  for (const p of THROTTLE_PATTERNS) {
+    if (text.toLowerCase().includes(p.toLowerCase())) return 'throttle';
   }
   return null;
 }
@@ -191,32 +198,41 @@ export function runCli(args = [], { timeout = 60_000 } = {}) {
  */
 export async function runCliJson(args, opts) {
   const argsWithJson = [...args, '--json'];
-  const result = await runCli(argsWithJson, opts);
-  if (result.code !== 0) {
-    const errorType = classifyCliError(result.stderr);
-    if (errorType === 'auth') {
+  const maxRetries = opts?.retries ?? 2;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const result = await runCli(argsWithJson, opts);
+    if (result.code !== 0) {
+      const errorType = classifyCliError(result.stderr);
+      if (errorType === 'auth') {
+        throw new Error(
+          `[AUTH] Tests cannot continue — authentication is required.\n` +
+          `${result.stderr.trim()}\n` +
+          `Fix: Run the suggested auth command, then re-run tests.`,
+        );
+      }
+      if (errorType === 'config') {
+        throw new Error(
+          `[CONFIG] Account configuration issue.\n` +
+          `${result.stderr.trim()}\n` +
+          `Fix: Verify your account with \`outlook-cli account list\`. ` +
+          `If other tests modify accounts.json concurrently, run with --sequence.`,
+        );
+      }
+      if (errorType === 'throttle' && attempt < maxRetries) {
+        // Wait longer on each retry (5s, 10s) to let rate limits clear
+        await sleep((attempt + 1) * 5000);
+        continue;
+      }
       throw new Error(
-        `[AUTH] Tests cannot continue — authentication is required.\n` +
-        `${result.stderr.trim()}\n` +
-        `Fix: Run the suggested auth command, then re-run tests.`,
+        `CLI exited with code ${result.code}\nstdout: ${result.stdout}\nstderr: ${result.stderr}`,
       );
     }
-    if (errorType === 'config') {
-      throw new Error(
-        `[CONFIG] Account configuration issue.\n` +
-        `${result.stderr.trim()}\n` +
-        `Fix: Verify your account with \`outlook-cli account list\`. ` +
-        `If other tests modify accounts.json concurrently, run with --sequence.`,
-      );
+    try {
+      return JSON.parse(result.stdout);
+    } catch {
+      throw new Error(`Failed to parse CLI JSON output:\n${result.stdout}`);
     }
-    throw new Error(
-      `CLI exited with code ${result.code}\nstdout: ${result.stdout}\nstderr: ${result.stderr}`,
-    );
-  }
-  try {
-    return JSON.parse(result.stdout);
-  } catch {
-    throw new Error(`Failed to parse CLI JSON output:\n${result.stdout}`);
   }
 }
 
