@@ -37,6 +37,7 @@ import {
   runCli,
   runCliJson,
   throttle,
+  pollUntil,
   uniqueSubject,
   E2E_TEST_TIMEOUT,
   E2E_SUITE_TIMEOUT,
@@ -113,9 +114,11 @@ describeE2E('calendar combinations (E2E)', () => {
   // ── Multiple events same day ────────────────────────────────────────
 
   it('should show multiple events in chronological order in today view', async () => {
-    // WHAT: Create two events today, verify both appear in today view.
+    // WHAT: Create two events, verify both appear in the calendar view.
     // WHY: Agents need to see all events for scheduling decisions. Missing
     //   events or wrong ordering leads to double-booking.
+    // NOTE: Events are 2-5h from now. Late at night they cross midnight and
+    //   won't appear in "today" view, so we use "week" which covers 7 days.
     const { soonStart, soonEnd, laterStart, laterEnd } = getDateStrings();
     const subject1 = uniqueSubject('cal-multi-1');
     const subject2 = uniqueSubject('cal-multi-2');
@@ -137,12 +140,15 @@ describeE2E('calendar combinations (E2E)', () => {
     ]);
     cleanupIds.push(event2.id ?? event2.eventId);
 
-    // List today's events and verify both are present
-    await throttle();
-    const today = await runCliJson(['calendar', 'today']);
-    const subjects = today.map(e => e.subject);
-    expect(subjects).toContain(subject1);
-    expect(subjects).toContain(subject2);
+    // List this week's events and verify both are present.
+    // Graph may take time to propagate new events to the calendarView.
+    await pollUntil(async () => {
+      await throttle();
+      const events = await runCliJson(['calendar', 'week']);
+      const subjects = events.map(e => e.subject);
+      if (subjects.includes(subject1) && subjects.includes(subject2)) return true;
+      return null;
+    }, { initialDelay: 3000, maxTotal: 60_000 });
   }, E2E_TEST_TIMEOUT);
 
   // ── Event with long subject ─────────────────────────────────────────
