@@ -2,6 +2,12 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
+    // Exclude long-running soak tests from the default run.
+    // Run soak tests explicitly: npx vitest run test/integration/soak/
+    exclude: [
+      '**/node_modules/**',
+      '**/test/integration/soak/**',
+    ],
     // Run test files sequentially to prevent concurrent interference.
     // Integration tests share state files (last-results.json, page-state.json,
     // accounts.json) and a single Graph API account with rate limits.

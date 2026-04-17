@@ -44,7 +44,7 @@ describeE2E('HTML rendering: text format conversion', () => {
 
   afterAll(async () => {
     for (const id of cleanup) {
-      try { await runCli(['mail', 'delete', id]); await throttle(500); } catch { /* */ }
+      try { await runCli(['mail', 'delete', id, '--json', '--yes']); await throttle(500); } catch { /* */ }
     }
   }, E2E_SUITE_TIMEOUT);
 
