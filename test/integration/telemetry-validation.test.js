@@ -28,9 +28,12 @@
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
-import { describeE2E, runCli, runCliJson, throttle, E2E_TEST_TIMEOUT, E2E_SUITE_TIMEOUT, assertAuthReady } from './helpers.js';
+import { describeE2E, runCli, runCliJson, throttle, E2E_TEST_TIMEOUT, E2E_SUITE_TIMEOUT, assertAuthReady, IS_DOTNET } from './helpers.js';
 
-describeE2E('telemetry: event capture and persistence', () => {
+// Telemetry commands (show, summary, clear) are Node.js-only
+const describeImpl = IS_DOTNET ? describe.skip : describeE2E;
+
+describeImpl('telemetry: event capture and persistence', () => {
   beforeAll(() => assertAuthReady(), E2E_TEST_TIMEOUT);
 
   // Clear telemetry before the suite to get a clean slate

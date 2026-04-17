@@ -98,6 +98,9 @@ function classifyCliError(stderr) {
 
 export const E2E_ENABLED = process.env.OUTLOOK_CLI_E2E === '1';
 
+/** True when testing the C# (dotnet) binary instead of Node.js. */
+export const IS_DOTNET = !!process.env.OUTLOOK_CLI_BIN;
+
 if (!E2E_ENABLED) {
   console.log('⊘ Integration tests: requires real Microsoft account — run: $env:OUTLOOK_CLI_E2E=\'1\'');
 }
