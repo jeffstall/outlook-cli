@@ -167,8 +167,29 @@ describeE2E('mail combinations: multi-flag and multi-step', () => {
 
     await throttle();
 
-    // Read the found message
-    const detail = await runCliJson(['mail', 'read', foundId]);
+    // Read the found message (retry on 404 — message may have been auto-processed)
+    let detail;
+    try {
+      detail = await runCliJson(['mail', 'read', foundId], { retry404: true });
+    } catch (err) {
+      if (/404|not found|ErrorItemNotFound/i.test(err.message)) {
+        // Try re-searching for the message (it may have gotten a new ID)
+        await throttle();
+        const retry = await pollUntil(async () => {
+          const r = await runCliJson(['mail', 'search', subject, '--top', '5']);
+          return r.find(m => (m.subject ?? m.Subject ?? '').includes('combo-chain'));
+        }, { initialDelay: 2000, maxTotal: 30_000 });
+        if (retry) {
+          const retryId = retry.id ?? retry.Id;
+          cleanup.push(retryId);
+          detail = await runCliJson(['mail', 'read', retryId]);
+        } else {
+          throw err;
+        }
+      } else {
+        throw err;
+      }
+    }
     const body = detail.body?.content ?? detail.Body?.Content ?? detail.bodyPreview ?? '';
     expect(body).toContain('Chain test body');
 
@@ -212,8 +233,8 @@ describeE2E('mail combinations: multi-flag and multi-step', () => {
     await runCli(['mail', 'mark-read', msgId]);
     await throttle();
 
-    // Verify both states persisted
-    const detail = await runCliJson(['mail', 'read', msgId]);
+    // Verify both states persisted (retry on 404 if message was moved)
+    const detail = await runCliJson(['mail', 'read', msgId], { retry404: true });
     const isRead = detail.isRead ?? detail.IsRead;
     expect(isRead).toBe(true);
 
