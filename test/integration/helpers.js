@@ -205,6 +205,11 @@ export async function runCliJson(args, opts) {
     if (result.code !== 0) {
       const errorType = classifyCliError(result.stderr);
       if (errorType === 'auth') {
+        // Transient cache corruption — retry after delay
+        if (attempt < maxRetries && /decrypt|corrupt|too short/i.test(result.stderr)) {
+          await sleep(2000);
+          continue;
+        }
         throw new Error(
           `[AUTH] Tests cannot continue — authentication is required.\n` +
           `${result.stderr.trim()}\n` +
@@ -222,6 +227,11 @@ export async function runCliJson(args, opts) {
       if (errorType === 'throttle' && attempt < maxRetries) {
         // Wait longer on each retry (5s, 10s) to let rate limits clear
         await sleep((attempt + 1) * 5000);
+        continue;
+      }
+      // Transient file system errors (ENOENT on cache rename, file locking)
+      if (attempt < maxRetries && /ENOENT.*cache|cache.*ENOENT|EPERM.*cache|EACCES.*cache/i.test(result.stderr)) {
+        await sleep(2000);
         continue;
       }
       throw new Error(
@@ -402,14 +412,19 @@ export const E2E_SUITE_TIMEOUT = 15 * 60 * 1000;
  *   });
  */
 export async function assertAuthReady() {
-  // Retry once on CONFIG error — accounts.json may be temporarily locked
-  // by account-readonly.test.js running in parallel (transient file contention).
-  for (let attempt = 0; attempt < 2; attempt++) {
+  // Retry on auth/config errors — cache corruption and file contention
+  // are transient and recover on re-read after the writing process finishes.
+  for (let attempt = 0; attempt < 3; attempt++) {
     const result = await runCli(['mail', 'inbox', '--top', '1', '--json'], { timeout: 30_000 });
 
     if (result.code === 0) return; // success
 
     const errorType = classifyCliError(result.stderr);
+    if (errorType === 'auth' && attempt < 2 && /decrypt|corrupt|too short/i.test(result.stderr)) {
+      // Cache corruption is transient — another process may be writing
+      await sleep(2000);
+      continue;
+    }
     if (errorType === 'auth') {
       throw new Error(
         `[AUTH] Authentication check failed — tests cannot proceed.\n` +
@@ -417,7 +432,7 @@ export async function assertAuthReady() {
         `Fix: Run the suggested auth command, then re-run tests.`,
       );
     }
-    if (errorType === 'config' && attempt === 0) {
+    if (errorType === 'config' && attempt < 2) {
       // Transient config error — retry after a short delay
       await sleep(2000);
       continue;
@@ -428,6 +443,11 @@ export async function assertAuthReady() {
         `${result.stderr.trim()}\n` +
         `Fix: Verify your account with \`outlook-cli account list\`.`,
       );
+    }
+    // Transient file system errors (ENOENT on cache rename, locking)
+    if (attempt < 2 && /ENOENT.*cache|cache.*ENOENT|EPERM|EACCES/i.test(result.stderr)) {
+      await sleep(2000);
+      continue;
     }
     throw new Error(
       `[PREFLIGHT] Auth pre-flight check failed.\n` +
