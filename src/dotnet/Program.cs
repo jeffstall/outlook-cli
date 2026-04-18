@@ -113,6 +113,10 @@ static void AssertWriteAllowed(string? accountAlias, string operation)
 static IMailProvider BuildMailProvider(string? accountAlias, string? asEmail)
 {
     var (account, alias) = AccountManager.ResolveAccount(accountAlias);
+    // Bridge provider talks directly to the bridge HTTP server — no GraphClient needed.
+    // Creating a GraphClient would fail because bridge accounts have no Azure AD client ID.
+    if (account.Provider == "bridge")
+        return ProviderFactory.CreateMailProvider(account);
     var delegateFor = !string.IsNullOrEmpty(asEmail) ? AliasManager.ResolveAlias(asEmail) : null;
     var client = GraphClient.CreateGraphClient(alias, account, delegateFor);
     return ProviderFactory.CreateMailProvider(account, client);
@@ -121,6 +125,8 @@ static IMailProvider BuildMailProvider(string? accountAlias, string? asEmail)
 static ICalendarProvider BuildCalendarProvider(string? accountAlias, string? asEmail)
 {
     var (account, alias) = AccountManager.ResolveAccount(accountAlias);
+    if (account.Provider == "bridge")
+        return ProviderFactory.CreateCalendarProvider(account);
     var delegateFor = !string.IsNullOrEmpty(asEmail) ? AliasManager.ResolveAlias(asEmail) : null;
     var client = GraphClient.CreateGraphClient(alias, account, delegateFor);
     return ProviderFactory.CreateCalendarProvider(account, client);
@@ -129,6 +135,8 @@ static ICalendarProvider BuildCalendarProvider(string? accountAlias, string? asE
 static IContactsProvider BuildContactsProvider(string? accountAlias, string? asEmail)
 {
     var (account, alias) = AccountManager.ResolveAccount(accountAlias);
+    if (account.Provider == "bridge")
+        return ProviderFactory.CreateContactsProvider(account);
     var delegateFor = !string.IsNullOrEmpty(asEmail) ? AliasManager.ResolveAlias(asEmail) : null;
     var client = GraphClient.CreateGraphClient(alias, account, delegateFor);
     return ProviderFactory.CreateContactsProvider(account, client);
@@ -400,11 +408,17 @@ var addClientIdOption = new Option<string?>("--client-id") { Description = "Azur
 var addTenantOption = new Option<string?>("--tenant") { Description = "Azure AD tenant ID (default: \"common\")" };
 var addReadOnlyOption = new Option<bool>("--read-only") { Description = "Restrict to read-only mode (no send, draft, move, delete)" };
 var addScopesOption = new Option<string?>("--scopes") { Description = "Custom MSAL scopes (comma-separated, advanced)" };
+var addProviderOption = new Option<string?>("--provider") { Description = "Backend provider: \"graph\" (default) or \"bridge\"" };
+var addBridgeUrlOption = new Option<string?>("--bridge-url") { Description = "COM Bridge server URL (only for provider: bridge)" };
+var addBridgeSecretOption = new Option<string?>("--bridge-secret") { Description = "Shared secret for bridge authentication" };
 addCommand.Arguments.Add(addAliasArg);
 addCommand.Options.Add(addClientIdOption);
 addCommand.Options.Add(addTenantOption);
 addCommand.Options.Add(addReadOnlyOption);
 addCommand.Options.Add(addScopesOption);
+addCommand.Options.Add(addProviderOption);
+addCommand.Options.Add(addBridgeUrlOption);
+addCommand.Options.Add(addBridgeSecretOption);
 
 addCommand.SetAction((parseResult) =>
 {
@@ -415,6 +429,9 @@ addCommand.SetAction((parseResult) =>
     var tenantVal = parseResult.GetValue(addTenantOption) ?? "common";
     var readOnly = parseResult.GetValue(addReadOnlyOption);
     var scopesVal = parseResult.GetValue(addScopesOption);
+    var providerVal = parseResult.GetValue(addProviderOption);
+    var bridgeUrlVal = parseResult.GetValue(addBridgeUrlOption);
+    var bridgeSecretVal = parseResult.GetValue(addBridgeSecretOption);
 
     if (string.IsNullOrEmpty(alias))
     {
@@ -423,11 +440,44 @@ addCommand.SetAction((parseResult) =>
         return;
     }
 
-    if (string.IsNullOrEmpty(clientIdVal))
+    var isBridge = string.Equals(providerVal, "bridge", StringComparison.OrdinalIgnoreCase);
+
+    // Validate provider value if specified
+    if (!string.IsNullOrEmpty(providerVal) && !isBridge
+        && !string.Equals(providerVal, "graph", StringComparison.OrdinalIgnoreCase))
     {
-        Console.Error.WriteLine("Error: --client-id is required (or set OUTLOOK_CLI_CLIENT_ID env var)");
+        Console.Error.WriteLine($"Error: Unknown provider \"{providerVal}\". Valid providers: \"graph\", \"bridge\".");
         Environment.ExitCode = 1;
         return;
+    }
+
+    // Bridge provider requires a bridge URL but not a client ID.
+    // Graph provider requires a client ID but not a bridge URL.
+    if (isBridge)
+    {
+        if (string.IsNullOrEmpty(bridgeUrlVal))
+        {
+            Console.Error.WriteLine("Error: --bridge-url is required when --provider is \"bridge\".");
+            Environment.ExitCode = 1;
+            return;
+        }
+    }
+    else
+    {
+        // Reject bridge-specific options when using graph provider
+        if (!string.IsNullOrEmpty(bridgeUrlVal) || !string.IsNullOrEmpty(bridgeSecretVal))
+        {
+            Console.Error.WriteLine("Error: --bridge-url and --bridge-secret are only valid with --provider bridge.");
+            Environment.ExitCode = 1;
+            return;
+        }
+
+        if (string.IsNullOrEmpty(clientIdVal))
+        {
+            Console.Error.WriteLine("Error: --client-id is required (or set OUTLOOK_CLI_CLIENT_ID env var)");
+            Environment.ExitCode = 1;
+            return;
+        }
     }
 
     var manager = AccountManager.Instance;
@@ -438,8 +488,9 @@ addCommand.SetAction((parseResult) =>
         customScopes = scopesVal.Split(',').Select(s => s.Trim()).Where(s => s.Length > 0).ToList();
     }
 
-    manager.AddAccount(alias, clientIdVal, tenantVal, email: "(not yet authenticated)",
-        mode: mode, scopes: customScopes);
+    manager.AddAccount(alias, clientIdVal ?? "", tenantVal, email: "(not yet authenticated)",
+        mode: mode, scopes: customScopes,
+        provider: providerVal, bridgeUrl: bridgeUrlVal, bridgeSecret: bridgeSecretVal);
 
     var modeLabel = readOnly ? " (read-only)" : "";
     if (isJson)
@@ -448,15 +499,24 @@ addCommand.SetAction((parseResult) =>
         {
             ["success"] = true,
             ["alias"] = alias,
-            ["clientId"] = clientIdVal,
+            ["clientId"] = clientIdVal ?? "",
             ["tenantId"] = tenantVal,
-            ["mode"] = mode
+            ["mode"] = mode,
+            ["provider"] = providerVal ?? "graph"
         };
         Console.WriteLine(result.ToJsonString(OutlookCliJsonContext.Default.Options));
     }
     else
     {
-        Console.WriteLine($"✓ Account \"{alias}\" added{modeLabel}. Run `outlook-cli auth login --account {alias}` to authenticate.");
+        if (isBridge)
+        {
+            // Bridge accounts authenticate through the bridge server, not Azure AD
+            Console.WriteLine($"✓ Account \"{alias}\" added{modeLabel} (provider: bridge → {bridgeUrlVal}).");
+        }
+        else
+        {
+            Console.WriteLine($"✓ Account \"{alias}\" added{modeLabel}. Run `outlook-cli auth login --account {alias}` to authenticate.");
+        }
     }
 });
 accountCommand.Subcommands.Add(addCommand);
@@ -589,12 +649,18 @@ var setModeOption = new Option<string?>("--mode") { Description = "Account mode:
 var setScopesOption = new Option<string?>("--scopes") { Description = "Custom MSAL scopes (comma-separated)" };
 var setClientIdOption = new Option<string?>("--client-id") { Description = "Change Azure app client ID" };
 var setTenantOption = new Option<string?>("--tenant") { Description = "Change Azure AD tenant ID" };
+var setProviderOption = new Option<string?>("--provider") { Description = "Backend provider: \"graph\" or \"bridge\"" };
+var setBridgeUrlOption = new Option<string?>("--bridge-url") { Description = "COM Bridge server URL" };
+var setBridgeSecretOption = new Option<string?>("--bridge-secret") { Description = "Shared secret for bridge authentication" };
 setCommand.Arguments.Add(setAliasArg);
 setCommand.Options.Add(setReadOnlyOption);
 setCommand.Options.Add(setModeOption);
 setCommand.Options.Add(setScopesOption);
 setCommand.Options.Add(setClientIdOption);
 setCommand.Options.Add(setTenantOption);
+setCommand.Options.Add(setProviderOption);
+setCommand.Options.Add(setBridgeUrlOption);
+setCommand.Options.Add(setBridgeSecretOption);
 
 setCommand.SetAction((parseResult) =>
 {
@@ -624,6 +690,19 @@ setCommand.SetAction((parseResult) =>
     var scopesVal = parseResult.GetValue(setScopesOption);
     var clientIdVal = parseResult.GetValue(setClientIdOption);
     var tenantVal = parseResult.GetValue(setTenantOption);
+    var providerVal = parseResult.GetValue(setProviderOption);
+    var bridgeUrlVal = parseResult.GetValue(setBridgeUrlOption);
+    var bridgeSecretVal = parseResult.GetValue(setBridgeSecretOption);
+
+    // Validate provider value if specified
+    if (!string.IsNullOrEmpty(providerVal)
+        && !string.Equals(providerVal, "graph", StringComparison.OrdinalIgnoreCase)
+        && !string.Equals(providerVal, "bridge", StringComparison.OrdinalIgnoreCase))
+    {
+        Console.Error.WriteLine($"Error: Unknown provider \"{providerVal}\". Valid providers: \"graph\", \"bridge\".");
+        Environment.ExitCode = 1;
+        return;
+    }
 
     if (readOnly)
     {
@@ -660,10 +739,27 @@ setCommand.SetAction((parseResult) =>
         needsRelogin = true;
     }
 
-    if (!readOnly && string.IsNullOrEmpty(modeVal) && string.IsNullOrEmpty(scopesVal)
-        && string.IsNullOrEmpty(clientIdVal) && string.IsNullOrEmpty(tenantVal))
+    if (!string.IsNullOrEmpty(providerVal))
     {
-        Console.Error.WriteLine("Error: No settings to update. Use --read-only, --mode, --scopes, --client-id, or --tenant.");
+        account.Provider = providerVal;
+    }
+
+    if (!string.IsNullOrEmpty(bridgeUrlVal))
+    {
+        account.BridgeUrl = bridgeUrlVal;
+    }
+
+    if (!string.IsNullOrEmpty(bridgeSecretVal))
+    {
+        account.BridgeSecret = bridgeSecretVal;
+    }
+
+    if (!readOnly && string.IsNullOrEmpty(modeVal) && string.IsNullOrEmpty(scopesVal)
+        && string.IsNullOrEmpty(clientIdVal) && string.IsNullOrEmpty(tenantVal)
+        && string.IsNullOrEmpty(providerVal) && string.IsNullOrEmpty(bridgeUrlVal)
+        && string.IsNullOrEmpty(bridgeSecretVal))
+    {
+        Console.Error.WriteLine("Error: No settings to update. Use --read-only, --mode, --scopes, --client-id, --tenant, --provider, --bridge-url, or --bridge-secret.");
         Environment.ExitCode = 1;
         return;
     }
