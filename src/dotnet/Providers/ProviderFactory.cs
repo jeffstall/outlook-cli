@@ -67,8 +67,7 @@ public static class ProviderFactory
         {
             "graph" or "" or null => new GraphCalendarProvider(
                 graphClient ?? throw new ArgumentNullException(nameof(graphClient))),
-            "bridge" => throw new NotImplementedException(
-                "Bridge calendar provider not yet implemented."),
+            "bridge" => CreateBridgeCalendarProvider(account),
             _ => throw new ArgumentException(
                 $"Unknown provider \"{account.Provider}\" for account \"{account.Alias}\".")
         };
@@ -81,8 +80,7 @@ public static class ProviderFactory
         {
             "graph" or "" or null => new GraphContactsProvider(
                 graphClient ?? throw new ArgumentNullException(nameof(graphClient))),
-            "bridge" => throw new NotImplementedException(
-                "Bridge contacts provider not yet implemented."),
+            "bridge" => CreateBridgeContactsProvider(account),
             _ => throw new ArgumentException(
                 $"Unknown provider \"{account.Provider}\" for account \"{account.Alias}\".")
         };
@@ -103,5 +101,25 @@ public static class ProviderFactory
                 "Add bridgeUrl (e.g., \"http://machine-a:8465\") to the account in accounts.json.");
 
         return new BridgeMailProvider(account.BridgeUrl, account.BridgeSecret ?? "");
+    }
+
+    private static BridgeCalendarProvider CreateBridgeCalendarProvider(AccountConfig account)
+    {
+        if (string.IsNullOrEmpty(account.BridgeUrl))
+            throw new ArgumentException(
+                $"Account \"{account.Alias}\" uses provider: \"bridge\" but bridgeUrl is not set. " +
+                "Add bridgeUrl (e.g., \"http://machine-a:8465\") to the account in accounts.json.");
+
+        return new BridgeCalendarProvider(account.BridgeUrl, account.BridgeSecret ?? "");
+    }
+
+    private static BridgeContactsProvider CreateBridgeContactsProvider(AccountConfig account)
+    {
+        if (string.IsNullOrEmpty(account.BridgeUrl))
+            throw new ArgumentException(
+                $"Account \"{account.Alias}\" uses provider: \"bridge\" but bridgeUrl is not set. " +
+                "Add bridgeUrl (e.g., \"http://machine-a:8465\") to the account in accounts.json.");
+
+        return new BridgeContactsProvider(account.BridgeUrl, account.BridgeSecret ?? "");
     }
 }

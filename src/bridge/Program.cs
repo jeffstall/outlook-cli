@@ -411,6 +411,97 @@ app.MapPost("/api/mail/{id}/attachments", async (string id, HttpContext ctx) =>
     }
 });
 
+// ── Calendar endpoints ──────────────────────────────────────────────
+
+/// <summary>Get events in a date range.</summary>
+app.MapGet("/api/calendar/events", async (string? start, string? end, int? top) =>
+{
+    try
+    {
+        var startDate = string.IsNullOrEmpty(start)
+            ? DateTime.Today
+            : DateTime.Parse(start);
+        var endDate = string.IsNullOrEmpty(end)
+            ? startDate.AddDays(1)
+            : DateTime.Parse(end);
+
+        var events = await outlook.GetEventsInRangeAsync(startDate, endDate, top ?? 50);
+        return Results.Ok(events);
+    }
+    catch (Exception ex)
+    {
+        return Results.Problem(ex.Message, statusCode: 500);
+    }
+});
+
+/// <summary>Get a single event by EntryID.</summary>
+app.MapGet("/api/calendar/{id}", async (string id) =>
+{
+    try
+    {
+        var ev = await outlook.GetEventAsync(id);
+        return Results.Ok(ev);
+    }
+    catch (Exception ex)
+    {
+        return Results.Problem(ex.Message, statusCode: 500);
+    }
+});
+
+/// <summary>Create a calendar event.</summary>
+app.MapPost("/api/calendar/events", async (HttpContext ctx) =>
+{
+    try
+    {
+        var body = await JsonSerializer.DeserializeAsync<JsonElement>(ctx.Request.Body);
+        var subject = body.GetProperty("subject").GetString() ?? "";
+        var startStr = body.GetProperty("start").GetString() ?? "";
+        var endStr = body.GetProperty("end").GetString() ?? "";
+        var location = body.TryGetProperty("location", out var loc) ? loc.GetString() : null;
+        var bodyText = body.TryGetProperty("body", out var b) ? b.GetString() : null;
+        var isAllDay = body.TryGetProperty("isAllDay", out var ad) && ad.GetBoolean();
+
+        var ev = await outlook.CreateEventAsync(
+            subject, DateTime.Parse(startStr), DateTime.Parse(endStr),
+            location, bodyText, isAllDay);
+        return Results.Ok(ev);
+    }
+    catch (Exception ex)
+    {
+        return Results.Problem(ex.Message, statusCode: 500);
+    }
+});
+
+/// <summary>Delete a calendar event.</summary>
+app.MapDelete("/api/calendar/{id}", async (string id) =>
+{
+    try
+    {
+        await outlook.DeleteEventAsync(id);
+        return Results.Ok(new { success = true, id });
+    }
+    catch (Exception ex)
+    {
+        return Results.Problem(ex.Message, statusCode: 500);
+    }
+});
+
+// ── Contacts endpoints ──────────────────────────────────────────────
+
+/// <summary>Search contacts.</summary>
+app.MapGet("/api/contacts/search", async (string query, int? top) =>
+{
+    try
+    {
+        var contacts = await outlook.SearchContactsAsync(query, top ?? 25);
+        return Results.Ok(contacts);
+    }
+    catch (Exception ex)
+    {
+        return Results.Problem(ex.Message, statusCode: 500);
+    }
+});
+
 // ── Nonce cleanup timer ─────────────────────────────────────────────
 // WHY periodic cleanup: the nonce set grows with every authenticated request.
 // Clearing it every 5 minutes prevents unbounded memory growth.
