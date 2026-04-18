@@ -125,11 +125,19 @@ public class AccountManager
 
         try
         {
-            var json = File.ReadAllText(_accountsFile);
+            // WHY AtomicFileHelper.ReadAllTextSafe instead of File.ReadAllText:
+            //   File.ReadAllText opens with FileShare.Read only, which blocks concurrent
+            //   atomic writers (File.Replace needs delete access). During integration tests,
+            //   back-to-back CLI processes may overlap on this file. ReadAllTextSafe uses
+            //   FileShare.ReadWrite|Delete to avoid blocking. See AtomicFileHelper.cs for details.
+            var json = AtomicFileHelper.ReadAllTextSafe(_accountsFile);
             return JsonSerializer.Deserialize(json, OutlookCliJsonContext.Default.AccountsData) ?? new AccountsData();
         }
         catch
         {
+            // WHY swallow all exceptions: If accounts.json is corrupted (partial write,
+            // manual edit error), starting fresh is better than crashing. The user can
+            // re-add accounts with `outlook-cli account add`.
             return new AccountsData();
         }
     }
@@ -138,7 +146,13 @@ public class AccountManager
     {
         EnsureConfigDir();
         var json = JsonSerializer.Serialize(_data, OutlookCliJsonContext.Default.AccountsData);
-        File.WriteAllText(_accountsFile, json);
+        // WHY AtomicFileHelper.WriteAllTextAtomic instead of File.WriteAllText:
+        //   accounts.json is read by every CLI invocation (to resolve --account).
+        //   File.WriteAllText holds an exclusive lock during the write, which blocks
+        //   concurrent readers. WriteAllTextAtomic writes to a temp file first, then
+        //   atomically replaces, so readers always see a complete file. This prevents
+        //   "file in use" errors during integration tests with overlapping processes.
+        AtomicFileHelper.WriteAllTextAtomic(_accountsFile, json);
     }
 
     /// <summary>Re-read accounts.json from disk (useful if edited externally).</summary>

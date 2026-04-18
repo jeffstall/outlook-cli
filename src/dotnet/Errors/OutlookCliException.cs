@@ -3,8 +3,23 @@ using System.Text.Json;
 namespace OutlookCli.Errors;
 
 /// <summary>
-/// Base class for all outlook-cli errors. Each error type provides:
-/// userMessage (plain English), suggestedAction (what to do), technicalDetail (for --verbose).
+/// Base class for all outlook-cli errors.
+///
+/// WHY CUSTOM EXCEPTION TYPES (not just Exception or InvalidOperationException):
+///   1. Each error type provides structured fields: userMessage, suggestedAction, technicalDetail.
+///      This lets the CLI show user-friendly messages by default and detailed info with --verbose.
+///   2. Error codes (AUTH_NO_TOKEN, GRAPH_THROTTLED, etc.) enable programmatic error handling
+///      in scripts and integration tests — callers can check result.code without parsing messages.
+///   3. SuggestedAction gives users actionable remediation without reading docs. Most CLI errors
+///      can be fixed by the user (re-login, check config, wait and retry), so we tell them how.
+///   4. Typed exceptions let catch blocks handle categories differently — e.g., AuthException
+///      triggers token cache clearing, GraphApiException checks status codes for retry logic.
+///
+/// WHY ErrorFormatter SEPARATES code/message/detail:
+///   Text mode shows just message + suggestedAction (minimal, clean terminal output).
+///   JSON mode includes the code field so scripts can switch on it.
+///   --verbose mode adds technicalDetail and graphRequestId for debugging.
+///   This three-tier approach avoids overwhelming users while still providing full info when needed.
 /// </summary>
 public class OutlookCliException : Exception
 {

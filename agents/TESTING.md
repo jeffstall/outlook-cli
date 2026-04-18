@@ -969,6 +969,63 @@ Before committing any change:
 - [ ] If C# changed: `dotnet build src\dotnet` succeeds
 - [ ] If C# changed: republish NativeAOT and `npm test` again
 - [ ] New behavior has corresponding tests
+
+---
+
+## Shared State Files & Test Isolation
+
+### The Problem
+
+Integration tests run CLI commands back-to-back. Each command is a separate process that reads and writes shared state files in `~/.outlook-cli/`. On Windows, file handles are not released instantly when a process exits, causing:
+
+1. **"File in use" errors** — the next CLI process can't read a file the previous one just wrote
+2. **Partial reads** — a reader sees incomplete JSON because the writer hasn't finished
+3. **Token cache corruption cascade** — one corrupted write to `cache-{alias}.enc` causes ALL subsequent tests to fail with `AUTH_NO_TOKEN`
+
+### The Fix: AtomicFileHelper (C#)
+
+All .NET shared state file I/O goes through `AtomicFileHelper.cs`:
+
+- **Writes**: Write to temp file (`{target}.{PID}.{random}.tmp`), then atomically replace with `File.Replace` (existing target) or `File.Move` (new file).
+- **Reads**: Open with `FileShare.ReadWrite | FileShare.Delete` so concurrent atomic writers are not blocked.
+- **Retry**: Both reads and writes retry on `IOException` with exponential backoff (50ms, 100ms, 200ms).
+
+The Node.js implementation already uses this pattern in `token-cache.js` (write-to-temp + rename).
+
+### Files That Use AtomicFileHelper
+
+| File | Why Critical |
+|------|-------------|
+| `cache-{alias}.enc` | Token cache — corruption causes ALL subsequent tests to fail |
+| `last-results.json` | Short ID mapping — written after every mail list command |
+| `accounts.json` | Account registry — read by every CLI invocation |
+| `aliases.json` | Contact aliases — read during recipient resolution |
+| `page-state.json` | Pagination cursor — read-modify-write on paginated commands |
+| `delta-{alias}.json` | Watch delta tokens — written after every poll cycle |
+| `.last-version.json` | Version stamp — written on every CLI invocation |
+
+**Rule**: Never use `File.WriteAllText`, `File.WriteAllBytesAsync`, or `File.ReadAllText` for shared state files. Always use `AtomicFileHelper`.
+
+---
+
+## Vitest 4 Configuration
+
+The project uses Vitest 4.x. Key configuration in `vitest.config.js`:
+
+```javascript
+export default defineConfig({
+  test: {
+    fileParallelism: false,  // Sequential execution — shared state files
+    pool: 'forks',           // Process isolation between test files
+  }
+});
+```
+
+**Why `fileParallelism: false`**: Both Node.js and .NET tests share state files (`last-results.json`, `page-state.json`, `accounts.json`). Parallel file execution causes race conditions on these files, producing intermittent failures that are extremely hard to debug.
+
+**Why `pool: 'forks'`**: Each test file runs in its own child process. This provides isolation (one test file's `vi.mock()` calls don't affect another) and matches the real CLI execution model (each command is a separate process).
+
+**Migration note**: Vitest 4 removed `poolOptions.forks.singleFork`. The replacement is `fileParallelism: false` as a top-level option. See COMMON-PITFALLS.md #31 for details.
 - [ ] Tests cover the happy path AND at least one error/edge case
 - [ ] No tests depend on network access
 - [ ] Temp directories cleaned up in afterEach

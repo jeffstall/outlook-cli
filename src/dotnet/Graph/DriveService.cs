@@ -10,6 +10,18 @@ namespace OutlookCli.Graph;
 ///
 /// Uses the same GraphClient and authentication as mail/calendar/contacts.
 /// Permissions: Files.Read (list/download), Files.ReadWrite (upload/create/share).
+/// These scopes are OPT-IN — see MsalClientFactory.DriveScopes for WHY.
+///
+/// WHY INLINE UPLOAD LIMIT IS 4MB:
+///   Microsoft Graph has a hard 4MB limit for PUT-based inline uploads. Files larger than
+///   4MB require upload sessions (POST createUploadSession + chunked PUT). This CLI only
+///   supports inline uploads because upload sessions add significant complexity (resumable
+///   chunks, conflict handling) for a feature that's secondary to mail/calendar.
+///
+/// WHY PATH NORMALIZATION (Trim('/')):
+///   OneDrive Graph API uses a colon syntax for paths: /root:/{path}:/children.
+///   Leading/trailing slashes in user input would create malformed URLs like
+///   /root://Documents/:/children. Trimming ensures consistent URL construction.
 ///
 /// Graph API endpoints:
 ///   List files:    GET /me/drive/root/children  (or /root:/{path}:/children)
@@ -90,6 +102,9 @@ public static class DriveService
         {
             ["name"] = name,
             ["folder"] = new System.Text.Json.Nodes.JsonObject(),
+            // WHY "rename" instead of "fail" or "replace": Creating a folder that already exists
+            // should not fail (frustrating UX) or silently overwrite content (data loss risk).
+            // "rename" appends a number suffix (e.g., "Reports 1") — safe and predictable.
             ["@microsoft.graph.conflictBehavior"] = "rename"
         };
 
