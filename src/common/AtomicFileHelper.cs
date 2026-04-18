@@ -44,7 +44,7 @@
 ///   Do NOT use for one-time reads of user-provided files (e.g. --body-file, --input).
 /// </summary>
 
-namespace OutlookCli;
+namespace Microsoft.M365Tool.Common;
 
 public static class AtomicFileHelper
 {

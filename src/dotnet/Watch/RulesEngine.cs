@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace OutlookCli.Watch;
+namespace Microsoft.M365Tool.Cli.Watch;
 
 /// <summary>
 /// Evaluates watch rules against incoming mail or calendar events.

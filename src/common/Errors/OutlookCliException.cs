@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace OutlookCli.Errors;
+namespace Microsoft.M365Tool.Common.Errors;
 
 /// <summary>
 /// Base class for all outlook-cli errors.

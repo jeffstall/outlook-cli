@@ -24,12 +24,13 @@
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using OutlookCli.Accounts;
-using OutlookCli.Database;
-using OutlookCli.Security;
-using OutlookCli.Watch;
+using Microsoft.M365Tool.Cli.Accounts;
+using Microsoft.M365Tool.Cli.Database;
+using Microsoft.M365Tool.Common.Security;
+using Microsoft.M365Tool.Cli.Security;
+using Microsoft.M365Tool.Cli.Watch;
 
-namespace OutlookCli;
+namespace Microsoft.M365Tool.Cli;
 
 // Account management types (accounts.json)
 [JsonSerializable(typeof(AccountConfig))]

@@ -18,7 +18,7 @@
 
 using System.Text.Json;
 
-namespace OutlookCli.Graph;
+namespace Microsoft.M365Tool.Cli.Graph;
 
 public static class CalendarService
 {

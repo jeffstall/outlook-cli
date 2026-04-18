@@ -18,13 +18,14 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
-using OutlookCli;
+using Microsoft.M365Tool.Cli;
 using Microsoft.Identity.Client;
-using OutlookCli.Auth;
-using OutlookCli.Errors;
-using OutlookCli.Security;
+using Microsoft.M365Tool.Cli.Auth;
+using Microsoft.M365Tool.Common.Errors;
+using Microsoft.M365Tool.Common.Security;
+using Microsoft.M365Tool.Cli.Security;
 
-namespace OutlookCli.Graph;
+namespace Microsoft.M365Tool.Cli.Graph;
 
 public class GraphClient
 {

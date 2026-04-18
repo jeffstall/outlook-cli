@@ -1,7 +1,9 @@
 using System.Reflection;
 using System.Text.Json;
 
-namespace OutlookCli;
+using Microsoft.M365Tool.Common;
+
+namespace Microsoft.M365Tool.Cli;
 
 /// <summary>
 /// Version tracking and staleness detection.

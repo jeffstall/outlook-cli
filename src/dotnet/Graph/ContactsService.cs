@@ -20,9 +20,9 @@
 /// </summary>
 
 using System.Text.Json;
-using OutlookCli;
+using Microsoft.M365Tool.Cli;
 
-namespace OutlookCli.Graph;
+namespace Microsoft.M365Tool.Cli.Graph;
 
 public static class ContactsService
 {

@@ -1,7 +1,9 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace OutlookCli.Output;
+using Microsoft.M365Tool.Common;
+
+namespace Microsoft.M365Tool.Cli.Output;
 
 /// <summary>
 /// Maps short numeric IDs (#1, #2, ...) to full Graph API message IDs.
