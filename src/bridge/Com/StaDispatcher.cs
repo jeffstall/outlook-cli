@@ -228,15 +228,18 @@ public sealed partial class StaDispatcher : IDisposable
         public int y;
     }
 
-    [LibraryImport("user32.dll")]
+    // WHY EntryPoint = "PeekMessageW": LibraryImport (unlike DllImport) does NOT
+    // automatically append "W" for Unicode. The actual Win32 export is PeekMessageW,
+    // not PeekMessage. Without this, you get EntryPointNotFoundException at runtime.
+    [LibraryImport("user32.dll", EntryPoint = "PeekMessageW")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool PeekMessage(out MSG lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax, uint wRemoveMsg);
 
-    [LibraryImport("user32.dll")]
+    [LibraryImport("user32.dll", EntryPoint = "TranslateMessage")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool TranslateMessage(ref MSG lpMsg);
 
-    [LibraryImport("user32.dll")]
+    [LibraryImport("user32.dll", EntryPoint = "DispatchMessageW")]
     private static partial IntPtr DispatchMessage(ref MSG lpMsg);
 
     /// <summary>Wrapper for a queued work item with its delegate.</summary>
