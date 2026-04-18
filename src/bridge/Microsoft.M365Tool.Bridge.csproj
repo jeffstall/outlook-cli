@@ -1,0 +1,53 @@
+<!-- WHY a separate project for the COM Bridge:
+     The CLI (outlook-cli.exe) uses Graph API to access Outlook. But in enterprise
+     environments where Graph API is blocked (no Azure AD app registration allowed),
+     we need an alternative path. The COM Bridge runs as a desktop agent on a machine
+     with Outlook Desktop installed, exposing Outlook operations over HTTP.
+
+     WHY NOT NativeAOT:
+     COM Interop requires runtime reflection (dynamic dispatch, Type.GetTypeFromProgID,
+     Activator.CreateInstance). NativeAOT strips reflection by default. Standard .NET
+     publish works fine and the bridge is only ~1 machine, not distributed widely.
+
+     WHY Windows-only:
+     COM (Component Object Model) is a Windows-only technology. Outlook's COM API
+     (Outlook.Application) only works on Windows with Outlook Desktop installed.
+     The CLI itself remains cross-platform — it talks to the bridge over HTTP.
+
+     WHY ASP.NET Core (not HttpListener):
+     Kestrel provides better request limits, middleware pipeline, cancellation tokens,
+     built-in diagnostics, and proper async support. HttpListener is legacy and lacks
+     these features. -->
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Microsoft.M365Tool.Bridge</RootNamespace>
+    <AssemblyName>outlook-bridge</AssemblyName>
+    <OutputType>Exe</OutputType>
+
+    <!-- WHY AllowUnsafeBlocks: the STA dispatcher uses LibraryImport (P/Invoke source
+         generators) for Win32 message pump calls (PeekMessage, TranslateMessage, DispatchMessage).
+         LibraryImport requires unsafe code for its generated marshalling code. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+
+    <!-- WHY not NativeAOT: COM interop needs reflection (dynamic, Type.GetTypeFromProgID) -->
+    <!-- <PublishAot>true</PublishAot> -->
+
+    <!-- WHY Windows-only: COM is Windows-only, Outlook Desktop is Windows-only -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+
+    <!-- WHY SupportedOSPlatformVersion: suppress CA1416 warnings. The bridge is inherently
+         Windows-only (COM requires Windows + Outlook Desktop). Annotating the entire project
+         as Windows-targeted is cleaner than per-call SupportedOSPlatform attributes. -->
+    <TargetPlatformIdentifier>windows</TargetPlatformIdentifier>
+    <SupportedOSPlatformVersion>7.0</SupportedOSPlatformVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\common\Microsoft.M365Tool.Common.csproj" />
+  </ItemGroup>
+
+</Project>
