@@ -966,27 +966,56 @@ public sealed class OutlookWrapper : IDisposable
                 items.IncludeRecurrences = true;
                 items.Sort("[Start]");
 
+                // WHY this filter shape: with IncludeRecurrences=true, Restrict expands
+                // recurring events and the filter dates bound which occurrences appear.
+                // [Start] <= end finds events starting before the range ends.
+                // [End] >= start finds events ending after the range starts.
+                // Together they find all events overlapping the requested range.
                 string startStr = start.ToString("g");
                 string endStr = end.ToString("g");
-                string filter = $"[Start] >= '{startStr}' AND [End] <= '{endStr}'";
+                string filter = $"[Start] <= '{endStr}' AND [End] >= '{startStr}'";
                 filtered = items.Restrict(filter);
 
                 var events = new JsonArray();
-                int count = Math.Min(filtered.Count, top);
 
-                for (int i = 1; i <= count; i++)
+                // WHY GetFirst/GetNext instead of indexed access with Count:
+                //   When IncludeRecurrences = true, the filtered collection is conceptually
+                //   infinite (recurring events expand). Accessing .Count throws
+                //   "The operation failed." Iterating with GetFirst/GetNext is the only
+                //   safe approach for recurrence-expanded collections.
+                dynamic? item = null;
+                try
                 {
-                    dynamic? item = null;
+                    item = filtered.GetFirst();
+                }
+                catch
+                {
+                    item = null; // Empty result set
+                }
+
+                while (item != null && events.Count < top)
+                {
                     try
                     {
-                        item = filtered[i];
                         events.Add(AppointmentToJson(item));
                     }
                     finally
                     {
                         SafeRelease(item);
                     }
+
+                    try
+                    {
+                        item = filtered.GetNext();
+                    }
+                    catch
+                    {
+                        item = null;
+                    }
                 }
+
+                // Release the last item if we hit the top limit before exhausting the collection
+                if (item != null) SafeRelease(item);
 
                 var result = new JsonObject { ["value"] = events };
                 return JsonDocument.Parse(result.ToJsonString()).RootElement.Clone();
@@ -1084,24 +1113,46 @@ public sealed class OutlookWrapper : IDisposable
     /// </summary>
     private static JsonElement AppointmentToJson(dynamic item, bool includeBody = false)
     {
+        // WHY individual try/catch per property: recurrence-expanded COM items may
+        // throw on certain property accesses (EntryID is sometimes unavailable for
+        // expanded occurrences). Wrapping each property prevents a single bad field
+        // from crashing the entire calendar listing.
+        string id = "";
+        try { id = (string)item.EntryID; } catch { /* Expanded occurrences may lack EntryID */ }
+
+        string subject = "";
+        try { subject = (string)(item.Subject ?? ""); } catch { }
+
+        DateTime startDt = DateTime.MinValue;
+        try { startDt = (DateTime)item.Start; } catch { }
+
+        DateTime endDt = DateTime.MinValue;
+        try { endDt = (DateTime)item.End; } catch { }
+
+        bool isAllDay = false;
+        try { isAllDay = (bool)item.AllDayEvent; } catch { }
+
+        string location = "";
+        try { location = (string)(item.Location ?? ""); } catch { }
+
         var obj = new JsonObject
         {
-            ["id"] = (string)item.EntryID,
-            ["subject"] = (string)(item.Subject ?? ""),
+            ["id"] = id,
+            ["subject"] = subject,
             ["start"] = new JsonObject
             {
-                ["dateTime"] = ((DateTime)item.Start).ToString("o"),
+                ["dateTime"] = startDt.ToString("o"),
                 ["timeZone"] = TimeZoneInfo.Local.Id
             },
             ["end"] = new JsonObject
             {
-                ["dateTime"] = ((DateTime)item.End).ToString("o"),
+                ["dateTime"] = endDt.ToString("o"),
                 ["timeZone"] = TimeZoneInfo.Local.Id
             },
-            ["isAllDay"] = (bool)item.AllDayEvent,
+            ["isAllDay"] = isAllDay,
             ["location"] = new JsonObject
             {
-                ["displayName"] = (string)(item.Location ?? "")
+                ["displayName"] = location
             }
         };
 

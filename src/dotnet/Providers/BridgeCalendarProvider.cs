@@ -33,21 +33,33 @@ public class BridgeCalendarProvider : ICalendarProvider
     {
         var start = DateTime.Today.ToString("o");
         var end = DateTime.Today.AddDays(1).ToString("o");
-        return await GetAsync($"/api/calendar/events?start={start}&end={end}");
+        return ExtractValue(await GetAsync($"/api/calendar/events?start={start}&end={end}"));
     }
 
     public async Task<JsonElement?> GetWeekEventsAsync(string? timezone = null)
     {
         var start = DateTime.Today.ToString("o");
         var end = DateTime.Today.AddDays(7).ToString("o");
-        return await GetAsync($"/api/calendar/events?start={start}&end={end}");
+        return ExtractValue(await GetAsync($"/api/calendar/events?start={start}&end={end}"));
     }
 
     public async Task<JsonElement?> GetEventsInRangeAsync(
         string start, string end, string? timezone = null, int top = 50)
     {
         var url = $"/api/calendar/events?start={Uri.EscapeDataString(start)}&end={Uri.EscapeDataString(end)}&top={top}";
-        return await GetAsync(url);
+        return ExtractValue(await GetAsync(url));
+    }
+
+    /// <summary>
+    /// Extract "value" array from bridge response wrapper.
+    /// WHY: same as BridgeMailProvider — bridge returns { "value": [...] } but
+    /// the output formatter expects a raw JSON array.
+    /// </summary>
+    private static JsonElement? ExtractValue(JsonElement response)
+    {
+        if (response.ValueKind == JsonValueKind.Object && response.TryGetProperty("value", out var val))
+            return val;
+        return response;
     }
 
     public async Task<JsonElement?> GetEventAsync(string eventId)
