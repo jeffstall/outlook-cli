@@ -931,6 +931,324 @@ public sealed class OutlookWrapper : IDisposable
     /// </summary>
     private static string EscapeDasl(string value) => value.Replace("'", "''");
 
+    // ── Calendar Operations ─────────────────────────────────────────────
+
+    /// <summary>
+    /// List calendar events in a date range.
+    ///
+    /// WHY Items.Restrict with date filter (not Items.Find):
+    ///   Same reasoning as SearchMessagesAsync — Restrict returns a filterable
+    ///   collection. For calendar, we filter by Start and End date properties.
+    ///
+    /// WHY IncludeRecurrences = true:
+    ///   Without this, recurring events only show the master appointment.
+    ///   With IncludeRecurrences, Outlook expands recurring events into individual
+    ///   occurrences within the date range, matching Graph API calendarView behavior.
+    /// </summary>
+    public async Task<JsonElement> GetEventsInRangeAsync(DateTime start, DateTime end, int top = 50)
+    {
+        return await _dispatcher.RunAsync(() =>
+        {
+            EnsureConnected();
+            dynamic? folder = null;
+            dynamic? items = null;
+            dynamic? filtered = null;
+
+            try
+            {
+                // WHY OlFolderCalendar (9): the default calendar folder constant.
+                folder = _namespace!.GetDefaultFolder(9); // olFolderCalendar
+                items = folder.Items;
+
+                // WHY IncludeRecurrences before Sort: Outlook requires this order —
+                // set IncludeRecurrences, then Sort by Start. Reversing the order
+                // silently disables recurrence expansion.
+                items.IncludeRecurrences = true;
+                items.Sort("[Start]");
+
+                string startStr = start.ToString("g");
+                string endStr = end.ToString("g");
+                string filter = $"[Start] >= '{startStr}' AND [End] <= '{endStr}'";
+                filtered = items.Restrict(filter);
+
+                var events = new JsonArray();
+                int count = Math.Min(filtered.Count, top);
+
+                for (int i = 1; i <= count; i++)
+                {
+                    dynamic? item = null;
+                    try
+                    {
+                        item = filtered[i];
+                        events.Add(AppointmentToJson(item));
+                    }
+                    finally
+                    {
+                        SafeRelease(item);
+                    }
+                }
+
+                var result = new JsonObject { ["value"] = events };
+                return JsonDocument.Parse(result.ToJsonString()).RootElement.Clone();
+            }
+            finally
+            {
+                SafeRelease(filtered);
+                SafeRelease(items);
+                SafeRelease(folder);
+            }
+        });
+    }
+
+    /// <summary>Get a single calendar event by EntryID.</summary>
+    public async Task<JsonElement> GetEventAsync(string entryId)
+    {
+        return await _dispatcher.RunAsync(() =>
+        {
+            EnsureConnected();
+            dynamic? item = null;
+
+            try
+            {
+                item = _namespace!.GetItemFromID(entryId);
+                return AppointmentToJson(item, includeBody: true);
+            }
+            finally
+            {
+                SafeRelease(item);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Create a new calendar event.
+    ///
+    /// WHY CreateItem(1): 1 = olAppointmentItem in OlItemType enum.
+    /// </summary>
+    public async Task<JsonElement> CreateEventAsync(
+        string subject, DateTime start, DateTime end,
+        string? location = null, string? body = null, bool isAllDay = false)
+    {
+        return await _dispatcher.RunAsync(() =>
+        {
+            EnsureConnected();
+            dynamic? item = null;
+
+            try
+            {
+                item = _app!.CreateItem(1); // olAppointmentItem
+                item.Subject = subject;
+                item.Start = start;
+                item.End = end;
+
+                if (!string.IsNullOrEmpty(location)) item.Location = location;
+                if (!string.IsNullOrEmpty(body)) item.Body = body;
+                if (isAllDay) item.AllDayEvent = true;
+
+                item.Save();
+                return AppointmentToJson(item);
+            }
+            finally
+            {
+                SafeRelease(item);
+            }
+        });
+    }
+
+    /// <summary>Delete a calendar event by EntryID.</summary>
+    public async Task DeleteEventAsync(string entryId)
+    {
+        await _dispatcher.RunAsync(() =>
+        {
+            EnsureConnected();
+            dynamic? item = null;
+
+            try
+            {
+                item = _namespace!.GetItemFromID(entryId);
+                item.Delete();
+                item = null; // Released by Delete
+            }
+            finally
+            {
+                SafeRelease(item);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Convert an AppointmentItem to JSON matching Graph API event shape.
+    ///
+    /// WHY MATCH GRAPH API SHAPE: same as MailItemToJson — the CLI's OutputFormatter
+    /// expects specific property names. Matching the shape means no output layer changes.
+    /// </summary>
+    private static JsonElement AppointmentToJson(dynamic item, bool includeBody = false)
+    {
+        var obj = new JsonObject
+        {
+            ["id"] = (string)item.EntryID,
+            ["subject"] = (string)(item.Subject ?? ""),
+            ["start"] = new JsonObject
+            {
+                ["dateTime"] = ((DateTime)item.Start).ToString("o"),
+                ["timeZone"] = TimeZoneInfo.Local.Id
+            },
+            ["end"] = new JsonObject
+            {
+                ["dateTime"] = ((DateTime)item.End).ToString("o"),
+                ["timeZone"] = TimeZoneInfo.Local.Id
+            },
+            ["isAllDay"] = (bool)item.AllDayEvent,
+            ["location"] = new JsonObject
+            {
+                ["displayName"] = (string)(item.Location ?? "")
+            }
+        };
+
+        // WHY organizer from the item: Outlook COM exposes Organizer as a string name.
+        // Graph API uses organizer.emailAddress.name. We match the shape.
+        try
+        {
+            obj["organizer"] = new JsonObject
+            {
+                ["emailAddress"] = new JsonObject
+                {
+                    ["name"] = (string)(item.Organizer ?? "")
+                }
+            };
+        }
+        catch { /* Organizer may not be available for all event types */ }
+
+        if (includeBody)
+        {
+            obj["body"] = new JsonObject
+            {
+                ["contentType"] = "text",
+                ["content"] = (string)(item.Body ?? "")
+            };
+        }
+
+        return JsonDocument.Parse(obj.ToJsonString()).RootElement.Clone();
+    }
+
+    // ── Contacts Operations ─────────────────────────────────────────────
+
+    /// <summary>
+    /// Search contacts by name or email.
+    ///
+    /// WHY CONTACTS FOLDER (not GAL):
+    ///   Outlook COM can access both personal contacts (Contacts folder) and the
+    ///   Global Address List (GAL) via AddressLists. We search personal contacts first
+    ///   (faster, offline-capable), then optionally the GAL.
+    ///
+    /// WHY NOT GAL IN THIS VERSION:
+    ///   GAL access via COM requires iterating AddressEntries which is slow for large
+    ///   organizations (100k+ entries). Graph API's /people endpoint uses server-side
+    ///   search. For the bridge, we start with personal contacts and can add GAL later.
+    /// </summary>
+    public async Task<JsonElement> SearchContactsAsync(string query, int top = 25)
+    {
+        return await _dispatcher.RunAsync(() =>
+        {
+            EnsureConnected();
+            dynamic? folder = null;
+            dynamic? items = null;
+            dynamic? filtered = null;
+
+            try
+            {
+                // WHY OlFolderContacts (10): the default contacts folder constant.
+                folder = _namespace!.GetDefaultFolder(10); // olFolderContacts
+                items = folder.Items;
+
+                // Search by display name (FullName) or email
+                string filter = $"@SQL=\"urn:schemas:contacts:cn\" ci_startswith '{EscapeDasl(query)}' " +
+                                $"OR \"urn:schemas:contacts:email1\" ci_startswith '{EscapeDasl(query)}'";
+                filtered = items.Restrict(filter);
+
+                var contacts = new JsonArray();
+                int count = Math.Min(filtered.Count, top);
+
+                for (int i = 1; i <= count; i++)
+                {
+                    dynamic? contact = null;
+                    try
+                    {
+                        contact = filtered[i];
+                        contacts.Add(ContactToJson(contact));
+                    }
+                    finally
+                    {
+                        SafeRelease(contact);
+                    }
+                }
+
+                return JsonDocument.Parse(contacts.ToJsonString()).RootElement.Clone();
+            }
+            finally
+            {
+                SafeRelease(filtered);
+                SafeRelease(items);
+                SafeRelease(folder);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Convert a ContactItem to JSON matching Graph API people/contact shape.
+    /// </summary>
+    private static JsonElement ContactToJson(dynamic item)
+    {
+        var obj = new JsonObject
+        {
+            ["id"] = (string)item.EntryID,
+            ["displayName"] = (string)(item.FullName ?? ""),
+            ["givenName"] = (string)(item.FirstName ?? ""),
+            ["surname"] = (string)(item.LastName ?? ""),
+            ["jobTitle"] = (string)(item.JobTitle ?? ""),
+            ["companyName"] = (string)(item.CompanyName ?? ""),
+        };
+
+        // WHY emailAddresses as array: Graph API returns an array of email addresses.
+        // Outlook COM has Email1Address, Email2Address, Email3Address as separate properties.
+        var emails = new JsonArray();
+        try
+        {
+            string? email1 = (string?)item.Email1Address;
+            if (!string.IsNullOrEmpty(email1))
+                emails.Add(new JsonObject { ["address"] = email1, ["name"] = (string)(item.Email1DisplayName ?? "") });
+        }
+        catch { }
+        try
+        {
+            string? email2 = (string?)item.Email2Address;
+            if (!string.IsNullOrEmpty(email2))
+                emails.Add(new JsonObject { ["address"] = email2, ["name"] = (string)(item.Email2DisplayName ?? "") });
+        }
+        catch { }
+        obj["emailAddresses"] = emails;
+
+        // Phone numbers
+        var phones = new JsonArray();
+        try
+        {
+            string? biz = (string?)item.BusinessTelephoneNumber;
+            if (!string.IsNullOrEmpty(biz))
+                phones.Add(new JsonObject { ["number"] = biz, ["type"] = "business" });
+        }
+        catch { }
+        try
+        {
+            string? mobile = (string?)item.MobileTelephoneNumber;
+            if (!string.IsNullOrEmpty(mobile))
+                phones.Add(new JsonObject { ["number"] = mobile, ["type"] = "mobile" });
+        }
+        catch { }
+        obj["phones"] = phones;
+
+        return JsonDocument.Parse(obj.ToJsonString()).RootElement.Clone();
+    }
+
     public void Dispose()
     {
         // WHY release in reverse order: COM reference counting expects child objects
