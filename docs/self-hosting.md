@@ -1563,7 +1563,72 @@ outlook-cli account add work-bridge \
 }
 ```
 
-### Step 18.6: Test the Connection
+### Step 18.6: Multi-Account Bridge Setup (Optional)
+
+If your Outlook profile has multiple accounts (e.g., work + shared mailbox), you can route different CLI accounts to different Outlook stores through the same bridge server.
+
+**Step 1: Discover available stores**
+
+```bash
+# List all Outlook stores the bridge can access
+curl http://localhost:8465/api/stores -H "X-Bridge-Auth: ..."
+
+# Returns:
+# [
+#   { "storeId": "00000...", "displayName": "user@contoso.com" },
+#   { "storeId": "00000...", "displayName": "shared-mailbox@contoso.com" }
+# ]
+```
+
+**Step 2: Map bridge accounts in bridge.json**
+
+Add an `accounts` block that maps friendly names to Outlook store display names:
+
+```json
+{
+  "bridgeSecret": "your-secret",
+  "port": 8465,
+  "accounts": {
+    "work": { "storeDisplayName": "user@contoso.com" },
+    "shared": { "storeDisplayName": "shared-mailbox@contoso.com" }
+  }
+}
+```
+
+**Step 3: Register CLI accounts**
+
+```bash
+# Primary mailbox (no --bridge-account needed, uses default store)
+outlook-cli account add bridge \
+  --provider bridge --client-id not-used \
+  --bridge-url http://localhost:8465 --bridge-secret "$SECRET"
+
+# Shared mailbox — route to a specific store
+outlook-cli account add shared \
+  --provider bridge --client-id not-used \
+  --bridge-url http://localhost:8465 --bridge-secret "$SECRET" \
+  --bridge-account shared
+```
+
+Or use the config script:
+
+```powershell
+.\bridge-config.ps1 -Alias shared -BridgeAccount shared
+```
+
+**Step 4: Use normally**
+
+```bash
+outlook-cli mail inbox --account bridge    # → default store (your mailbox)
+outlook-cli mail inbox --account shared    # → shared-mailbox@contoso.com
+outlook-cli calendar today --account shared
+```
+
+The `?account=` parameter is appended automatically to all bridge HTTP requests. The bridge resolves the account name to a store ID and routes all operations (inbox, search, send, calendar, contacts) to that store.
+
+> **Note**: If no `--bridge-account` is specified, the bridge uses Outlook's default store (the primary email account).
+
+### Step 18.7: Test the Connection
 
 ```bash
 # List inbox via bridge

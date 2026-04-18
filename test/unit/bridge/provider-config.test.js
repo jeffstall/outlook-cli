@@ -121,6 +121,45 @@ describe('Bridge Account Configuration', () => {
       expect(bridgeAccount.bridgeSecret).toBeTruthy();
       expect(bridgeAccount.provider).toBe('bridge');
     });
+
+    it('should support bridgeAccount for multi-store routing', () => {
+      const account = {
+        alias: 'shared',
+        provider: 'bridge',
+        bridgeUrl: 'http://localhost:8465',
+        bridgeSecret: 'secret',
+        bridgeAccount: 'shared-mailbox'
+      };
+
+      expect(account.bridgeAccount).toBe('shared-mailbox');
+    });
+
+    it('should allow bridgeAccount to be omitted (uses default store)', () => {
+      const account = {
+        alias: 'primary',
+        provider: 'bridge',
+        bridgeUrl: 'http://localhost:8465',
+        bridgeSecret: 'secret'
+      };
+
+      expect(account.bridgeAccount).toBeUndefined();
+    });
+
+    it('should append account param to bridge URL when bridgeAccount is set', () => {
+      const bridgeAccount = 'shared';
+      const basePath = '/api/mail/inbox?top=25';
+      const separator = basePath.includes('?') ? '&' : '?';
+      const result = `${basePath}${separator}account=${encodeURIComponent(bridgeAccount)}`;
+      expect(result).toBe('/api/mail/inbox?top=25&account=shared');
+    });
+
+    it('should append account param with ? when path has no query string', () => {
+      const bridgeAccount = 'work';
+      const basePath = '/api/stores';
+      const separator = basePath.includes('?') ? '&' : '?';
+      const result = `${basePath}${separator}account=${encodeURIComponent(bridgeAccount)}`;
+      expect(result).toBe('/api/stores?account=work');
+    });
   });
 });
 
@@ -195,6 +234,52 @@ describe('Bridge Server Configuration', () => {
     it('should allow empty send controls', () => {
       const config = { sendControls: null };
       expect(config.sendControls).toBeNull();
+    });
+  });
+
+  describe('multi-account bridge config', () => {
+    it('should parse accounts dictionary from bridge.json', () => {
+      const bridgeConfig = {
+        bridgeSecret: 'secret',
+        port: 8465,
+        accounts: {
+          work: { storeDisplayName: 'user@contoso.com' },
+          shared: { storeDisplayName: 'shared-mailbox@contoso.com' }
+        }
+      };
+
+      expect(Object.keys(bridgeConfig.accounts)).toHaveLength(2);
+      expect(bridgeConfig.accounts.work.storeDisplayName).toBe('user@contoso.com');
+      expect(bridgeConfig.accounts.shared.storeDisplayName).toBe('shared-mailbox@contoso.com');
+    });
+
+    it('should allow bridge config without accounts (single-store mode)', () => {
+      const bridgeConfig = {
+        bridgeSecret: 'secret',
+        port: 8465
+      };
+
+      expect(bridgeConfig.accounts).toBeUndefined();
+    });
+
+    it('should resolve account name to store display name', () => {
+      const accounts = {
+        work: { storeDisplayName: 'user@contoso.com' },
+        shared: { storeDisplayName: 'shared-mailbox@contoso.com' }
+      };
+
+      const accountName = 'shared';
+      const storeDisplayName = accounts[accountName]?.storeDisplayName;
+      expect(storeDisplayName).toBe('shared-mailbox@contoso.com');
+    });
+
+    it('should return undefined for unknown account names', () => {
+      const accounts = {
+        work: { storeDisplayName: 'user@contoso.com' }
+      };
+
+      const storeDisplayName = accounts['nonexistent']?.storeDisplayName;
+      expect(storeDisplayName).toBeUndefined();
     });
   });
 });

@@ -274,10 +274,19 @@ Set `provider: "bridge"` in `accounts.json` to route an account through the COM 
       "provider": "bridge",
       "bridgeUrl": "http://bridge-machine:9080",
       "bridgeSecret": "your-shared-hmac-secret"
+    },
+    "shared-mailbox": {
+      "clientId": "not-used-for-bridge",
+      "provider": "bridge",
+      "bridgeUrl": "http://bridge-machine:9080",
+      "bridgeSecret": "your-shared-hmac-secret",
+      "bridgeAccount": "shared"
     }
   }
 }
 ```
+
+The `bridgeAccount` field maps to an account entry in the bridge server's `bridge.json`, routing requests to a specific Outlook store (mailbox). Omit it to use the default store.
 
 ### Bridge Implementation
 
@@ -297,7 +306,8 @@ Set `provider: "bridge"` in `accounts.json` to route an account through the COM 
 | Calendar events/create/delete | ✅ | ✅ | |
 | Calendar list calendars | ✅ | ⚠️ | Bridge returns hardcoded "default" — COM has no equivalent |
 | Contacts search | ✅ | ✅ | Bridge searches GAL via `CreateRecipient`+`Resolve` and `AddressEntries` iteration, plus personal contacts folder. Graph uses People API. |
-| Delegate access (`--as`) | ✅ | ❌ | Not supported via COM |
+| Delegate access (`--as`) | ✅ | ❌ | Not supported via COM — use multi-account instead |
+| Multi-account (store routing) | ✅ | ✅ | Bridge routes via `?account=` param to specific Outlook stores |
 | Watch mode (delta queries) | ✅ | ❌ | Bridge uses poll-based checking |
 | Attachments | ✅ | ✅ | |
 
