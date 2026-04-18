@@ -292,17 +292,19 @@ describe('Bridge Account List Display', () => {
       alias: 'bridge',
       provider: 'bridge',
       bridgeUrl: 'http://localhost:8465',
-      email: '(not yet authenticated)',
+      email: null,
     };
 
     const isBridge = acct.provider === 'bridge';
     expect(isBridge).toBe(true);
 
-    // Bridge accounts show URL, not email
-    const display = isBridge
-      ? `${acct.alias} — ${acct.bridgeUrl} [bridge: healthy]`
-      : `${acct.alias} — ${acct.email}`;
-    expect(display).toContain('http://localhost:8465');
+    // Bridge accounts show host:port in provider column, not the full URL
+    let hostPort = '';
+    if (acct.bridgeUrl) {
+      try { const u = new URL(acct.bridgeUrl); hostPort = u.host; } catch { hostPort = acct.bridgeUrl; }
+    }
+    const display = `${acct.alias}   (bridge)   bridge: ✓ healthy (${hostPort})`;
+    expect(display).toContain('localhost:8465');
     expect(display).not.toContain('not yet authenticated');
   });
 
@@ -315,7 +317,11 @@ describe('Bridge Account List Display', () => {
     };
 
     const accountTag = acct.bridgeAccount ? ` → ${acct.bridgeAccount}` : '';
-    const display = `${acct.alias} — ${acct.bridgeUrl}${accountTag} [bridge: healthy]`;
+    let hostPort = '';
+    if (acct.bridgeUrl) {
+      try { const u = new URL(acct.bridgeUrl); hostPort = u.host; } catch { hostPort = acct.bridgeUrl; }
+    }
+    const display = `bridge: ✓ healthy (${hostPort}${accountTag})`;
     expect(display).toContain('→ shared-mailbox');
   });
 

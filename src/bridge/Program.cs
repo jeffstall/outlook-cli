@@ -133,10 +133,16 @@ app.Use(async (context, next) =>
 // ── Health endpoint ─────────────────────────────────────────────────
 // WHY /health: standard health check endpoint for monitoring.
 // Returns 200 if Outlook is connected, 503 if not.
-app.MapGet("/health", () =>
+app.MapGet("/health", async () =>
 {
     if (outlook.IsConnected)
-        return Results.Ok(new { status = "healthy", outlook = "connected", mode = config.Mode });
+    {
+        // WHY include email in health: the CLI's `account list` command needs the
+        // Outlook user's email to display in the account table. The health endpoint
+        // is unauthenticated and lightweight — perfect for this metadata.
+        var email = await outlook.GetCurrentUserEmailAsync();
+        return Results.Ok(new { status = "healthy", outlook = "connected", mode = config.Mode, email });
+    }
     else
         return Results.StatusCode(503);
 });
