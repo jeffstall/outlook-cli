@@ -36,23 +36,34 @@ public static class MsalClientFactory
     /// </summary>
     public static readonly string[] Scopes =
     {
-        "User.Read",              // Read user profile (needed for auth status display)
-        "Mail.Read",              // Read own mail
-        "Mail.ReadWrite",         // Create drafts, move, flag, mark-read in own mailbox
-        "Mail.Send",              // Send mail from own account
-        "Mail.Read.Shared",       // Read delegate mailboxes (--as flag)
-        "Mail.ReadWrite.Shared",  // Create drafts in delegate mailboxes
-        "Mail.Send.Shared",       // Send on behalf of delegate
-        "Calendars.Read",         // Read own calendar
-        "Calendars.ReadWrite",    // Create events in own calendar
-        "Calendars.Read.Shared",  // Read delegate calendars
-        "offline_access",         // Gives us a refresh token for long-lived sessions
+        // WHY each scope is needed — removing any of these breaks specific CLI commands:
+        "User.Read",              // auth status: displays user email and display name
+        "Mail.Read",              // mail list, mail read, mail search: read own inbox
+        "Mail.ReadWrite",         // mail draft, mail flag, mail mark-read, mail move: modify own mail
+        "Mail.Send",              // mail send: send from own account
+        "Mail.Read.Shared",       // mail list --as: read delegate/shared mailboxes
+        "Mail.ReadWrite.Shared",  // mail draft --as: create drafts in delegate mailboxes
+        "Mail.Send.Shared",       // mail send --as: send on behalf of another user
+        "Calendars.Read",         // calendar list: read own calendar events
+        "Calendars.ReadWrite",    // calendar create: create events in own calendar
+        "Calendars.Read.Shared",  // calendar list --as: read delegate calendars
+        "offline_access",         // ALL commands: gives us a refresh token so the user doesn't
+                                  // have to re-authenticate every time the access token expires (~1hr)
     };
 
     /// <summary>
-    /// OneDrive scopes — opt-in only.
-    /// Must be added to Azure App Registration API permissions before use.
-    /// Including them in defaults breaks users whose App Registration lacks Files permissions.
+    /// OneDrive scopes — opt-in only (NOT in default Scopes array).
+    ///
+    /// WHY OPT-IN ONLY:
+    ///   MSAL requests ALL scopes during auth login. If DriveScopes were in the default
+    ///   list, users whose Azure App Registration doesn't have Files permissions configured
+    ///   would get AADSTS65001 "consent required" errors on EVERY auth attempt — not just
+    ///   drive commands, but also mail, calendar, etc. This would break ALL token acquisition
+    ///   for those users.
+    ///
+    ///   Instead, drive scopes are only requested when the account's config explicitly
+    ///   includes them in its custom scopes list. Users must also add Files.Read/ReadWrite
+    ///   to their Azure App Registration's API Permissions tab.
     /// </summary>
     public static readonly string[] DriveScopes = { "Files.Read", "Files.ReadWrite" };
 
@@ -103,7 +114,16 @@ public static class MsalClientFactory
 
     /// <summary>
     /// Read-only scopes preset — only read permissions, no write/send capabilities.
-    /// Used when an account is configured with mode: "read-only".
+    ///
+    /// WHY THIS EXISTS:
+    ///   Accounts with mode: "read-only" in accounts.json should not be able to send mail,
+    ///   create drafts, or modify messages — even if the user accidentally runs a write command.
+    ///   By requesting only read scopes at login time, the Graph API itself enforces the restriction.
+    ///   This is a security boundary, not just a UI check.
+    ///
+    /// WHY Contacts.Read is here but not in default Scopes:
+    ///   Read-only accounts may need contact lookup for display purposes. The main scope list
+    ///   omits Contacts.Read because it's not needed for core mail/calendar workflows.
     /// </summary>
     public static readonly string[] ReadOnlyScopes =
     {

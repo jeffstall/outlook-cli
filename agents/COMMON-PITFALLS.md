@@ -389,6 +389,102 @@ Without this, commands that set `Environment.ExitCode = 1` for Graph API errors 
 
 ---
 
+## 26. Windows File I/O — AtomicFileHelper Is Mandatory for Shared State Files
+
+**The #2 most common cause of .NET test failures (after forgetting to republish).**
+
+On Windows, `File.WriteAllText` and `File.WriteAllBytesAsync` hold exclusive file locks during writes. When integration tests run CLI commands back-to-back, process handles are not released instantly after exit. This causes:
+
+1. **"File in use" errors**: The next CLI process can't read a file the previous process just wrote.
+2. **Partial reads**: A reader arrives mid-write and sees incomplete JSON → parse error → corrupted state.
+
+**Rule**: All shared state files in `~/.outlook-cli/` must use `AtomicFileHelper` for reads AND writes. This includes:
+- `cache-{alias}.enc` (token cache — MOST CRITICAL)
+- `last-results.json` (short ID mapping)
+- `accounts.json`, `aliases.json`, `page-state.json`, `delta-{alias}.json`, `.last-version.json`
+
+**Never use** `File.WriteAllText`, `File.WriteAllBytesAsync`, or `File.ReadAllText` for these files. See `AtomicFileHelper.cs` for the full rationale and implementation.
+
+---
+
+## 27. Token Cache Corruption Cascade — The Silent Killer
+
+If `cache-{alias}.enc` is corrupted (partial write, locked file, truncated content), MSAL reads an empty/invalid cache, silently starts fresh, and `GetAccountsAsync()` returns nothing. This causes:
+
+1. `AcquireTokenSilently` returns null (no cached account)
+2. GraphClient throws `AUTH_NO_TOKEN`
+3. **Every subsequent test fails** because the cache no longer contains valid tokens
+
+This is a cascade failure — one corrupted write takes out ALL remaining tests in the suite. The fix is atomic writes (write to temp file, then `File.Replace`) so readers never see a partial file.
+
+**Symptom**: Tests pass individually but fail in bulk. First 5-10 tests pass, then everything after fails with `AUTH_NO_TOKEN`.
+
+**Root cause**: Always a non-atomic write to the token cache file.
+
+---
+
+## 28. File.Replace vs File.Move — NTFS Atomic Write Patterns
+
+- `File.Replace(source, dest, backup)` is the preferred atomic swap on NTFS when the target already exists. It atomically replaces the target file with the source.
+- `File.Move(source, dest)` is atomic for first-write scenarios (target doesn't exist yet).
+- `File.Move(source, dest, overwrite: true)` is NOT guaranteed atomic — it may delete-then-move as two operations.
+
+**Rule**: Use `File.Replace` when the target exists, `File.Move` when it doesn't. This is exactly what `AtomicFileHelper.ReplaceWithRetry` does. Don't roll your own.
+
+---
+
+## 29. FileShare.ReadWrite|Delete — Safe Reads of Shared State Files
+
+`File.ReadAllText` opens files with `FileShare.Read` only — it does NOT share delete access. This means a concurrent writer doing `File.Replace` (which needs to delete/rename the old file) is BLOCKED by the reader.
+
+**Fix**: Open files with `FileShare.ReadWrite | FileShare.Delete`:
+```csharp
+// WRONG — blocks concurrent atomic writers
+var text = File.ReadAllText(path);
+
+// RIGHT — allows concurrent File.Replace to proceed
+using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+    FileShare.ReadWrite | FileShare.Delete);
+using var reader = new StreamReader(stream);
+var text = reader.ReadToEnd();
+```
+
+This is what `AtomicFileHelper.ReadAllTextSafe` does. Use it for all shared state file reads.
+
+---
+
+## 30. WHY Comments Standard — Document Intent, Not Just Behavior
+
+Every non-trivial code block must explain WHY it exists, WHY a specific approach was chosen, and WHY alternatives were rejected. Comments should answer these questions:
+
+1. **WHY does this code exist?** What problem does it solve?
+2. **WHY this approach?** What alternatives were considered and rejected?
+3. **WHY was this not obvious initially?** If a fix was needed, what was the original misunderstanding?
+
+**Gold standard**: See `AtomicFileHelper.cs` — every constant, method, and design decision has a WHY comment.
+
+**Bad**: `// Write to file` (describes WHAT, which is already obvious from the code)
+**Good**: `// WHY AtomicFileHelper instead of File.WriteAllText: exclusive locks during writes block concurrent readers during integration tests. See AtomicFileHelper.cs for the full rationale.`
+
+---
+
+## 31. Vitest 4 Configuration — fileParallelism Replaces poolOptions
+
+Vitest 4 removed `poolOptions.forks.singleFork`. Using it produces `DEPRECATED` warnings and may be ignored:
+
+```javascript
+// WRONG — deprecated in Vitest 4, silently ignored
+poolOptions: { forks: { singleFork: true } }
+
+// RIGHT — Vitest 4 replacement
+fileParallelism: false   // runs test files sequentially
+pool: 'forks'            // still needed for process isolation between files
+```
+
+Both Node.js and .NET tests require sequential execution because they share state files (`last-results.json`, `page-state.json`, `accounts.json`). Parallel file execution causes intermittent failures.
+
+---
+
 ## 26. Graph Eventual Consistency in Integration Tests
 
 After a write operation (send, create event), the item may NOT be immediately visible in queries:

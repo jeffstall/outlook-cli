@@ -5,7 +5,19 @@ namespace OutlookCli.Output;
 
 /// <summary>
 /// Stores pagination cursor state so --page next/prev works across CLI invocations.
-/// State is saved per-command (e.g., "mail-inbox", "mail-search") in ~/.outlook-cli/page-state.json.
+///
+/// WHY THIS EXISTS:
+///   Each CLI invocation is a separate process with no shared memory. For --page next to
+///   know where "next" is, the current page position must be persisted to disk between
+///   invocations. Without this, the user would need to manually calculate --skip values.
+///
+/// WHY PER-COMMAND STATE:
+///   State is saved per-command key (e.g., "mail-inbox", "mail-search") so that paginating
+///   through inbox doesn't reset the user's position in a search result, and vice versa.
+///
+/// WHY hasNextLink IS STORED:
+///   Graph API returns @odata.nextLink when more results exist. We store this boolean so
+///   --page next can warn "no more pages" without making an extra API call to check.
 /// </summary>
 public static class PageState
 {
@@ -27,7 +39,12 @@ public static class PageState
         {
             if (File.Exists(PagePath))
             {
-                var existing = File.ReadAllText(PagePath);
+                // WHY AtomicFileHelper.ReadAllTextSafe instead of File.ReadAllText:
+                //   page-state.json is read-modify-written on every paginated command.
+                //   Back-to-back CLI calls (common in integration tests) can overlap:
+                //   one process writes while another reads. ReadAllTextSafe opens with
+                //   FileShare.ReadWrite|Delete so concurrent atomic writes aren't blocked.
+                var existing = AtomicFileHelper.ReadAllTextSafe(PagePath);
                 allState = JsonNode.Parse(existing)?.AsObject() ?? new JsonObject();
             }
             else
@@ -37,6 +54,8 @@ public static class PageState
         }
         catch
         {
+            // WHY swallow: Corrupted page-state.json just means pagination resets.
+            // The user runs their command again and gets a fresh first page — no data loss.
             allState = new JsonObject();
         }
 
@@ -52,7 +71,10 @@ public static class PageState
         allState[command] = entry;
 
         var options = new JsonSerializerOptions { WriteIndented = true };
-        File.WriteAllText(PagePath, allState.ToJsonString(options));
+        // WHY AtomicFileHelper: page-state.json is read-modify-written by every paginated
+        // command. Without atomic writes, concurrent CLI processes can clobber each other's
+        // pagination state, causing --page next/prev to jump to wrong pages.
+        AtomicFileHelper.WriteAllTextAtomic(PagePath, allState.ToJsonString(options));
     }
 
     /// <summary>
@@ -64,7 +86,9 @@ public static class PageState
 
         try
         {
-            var json = File.ReadAllText(PagePath);
+            // WHY AtomicFileHelper.ReadAllTextSafe: Same rationale as Save() above —
+            // concurrent CLI processes may be writing page-state.json while we read it.
+            var json = AtomicFileHelper.ReadAllTextSafe(PagePath);
             using var doc = JsonDocument.Parse(json);
 
             if (!doc.RootElement.TryGetProperty(command, out var entry))

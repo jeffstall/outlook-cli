@@ -22,7 +22,22 @@ namespace OutlookCli.Graph;
 
 public static class MailService
 {
-    /// <summary>Default $select fields — keep this minimal to reduce payload size.</summary>
+    /// <summary>
+    /// Default $select fields — keep this minimal to reduce payload size.
+    ///
+    /// WHY these specific fields:
+    ///   - id: Required for all follow-up operations (read, move, flag, delete)
+    ///   - subject, from, receivedDateTime: Core display fields for list view
+    ///   - bodyPreview: 255-char snippet for --body-preview without fetching full body
+    ///   - isRead, importance, flag: Status indicators shown in list formatting
+    ///   - hasAttachments: Shown in list view (📎 indicator)
+    ///
+    /// WHY NOT include body: Full body content can be 100KB+ per message. For a list of 25
+    /// messages, that's 2.5MB+ of unnecessary data transfer. Body is fetched only on detail view.
+    ///
+    /// MUST MATCH: The delta query in DeltaService.cs uses the same field list so that
+    /// watch mode results have identical shape to inbox listing results.
+    /// </summary>
     private const string MailFields =
         "id,subject,from,receivedDateTime,bodyPreview,isRead,importance,flag,hasAttachments";
 

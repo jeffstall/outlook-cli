@@ -9,6 +9,9 @@ npm test                                 # Run all vitest tests (~750 tests)
 npm run test:verbose                     # Same, with detailed output
 npm run test:coverage                    # With coverage report
 
+# IMPORTANT: Vitest 4.x — uses fileParallelism: false (not poolOptions.forks.singleFork)
+# Sequential execution is required because tests share state files. See TESTING.md.
+
 # Run specific tests
 npx vitest run test/node/security/crypto.test.js   # Single file
 npx vitest run -t "should encrypt"                 # By test name pattern
