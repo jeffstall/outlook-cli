@@ -696,3 +696,48 @@ Rapid repeated token requests (e.g., calling `acquireTokenSilent` in a tight loo
 - In scripts, add delays between CLI calls or batch operations into a single invocation
 
 See: `src/node/auth/msal-client.js` — `rate_limited` reason, `src/node/graph/client.js` — `AUTH_RATE_LIMITED` error code
+
+---
+
+## COM Bridge Pitfalls
+
+### Pitfall: Bridge not running when CLI connects
+
+**Symptoms:** `ECONNREFUSED` errors when running CLI commands with a bridge account.
+
+**Why it happens:** Unlike Graph API (always available), the bridge is a local process that must be manually started on the host machine. If Outlook isn't running or the bridge process crashed, connections fail.
+
+**Prevention:**
+- Set up the bridge as a Task Scheduler task (at logon) — see `docs/self-hosting.md` §18
+- Use the `/health` endpoint for monitoring
+- Bridge must run in an interactive user session (COM requires a desktop)
+
+### Pitfall: Mismatched bridge secrets
+
+**Symptoms:** `401 Unauthorized` on every request. HMAC verification fails silently.
+
+**Why it happens:** The `bridgeSecret` in the CLI's `accounts.json` must exactly match the `bridgeSecret` in the bridge's `bridge.json`. A single character difference causes all HMAC signatures to fail.
+
+**Prevention:**
+- Generate the secret once and copy it to both configurations
+- Test with `curl` to the bridge's `/health` endpoint (no auth required) to verify the bridge is reachable before debugging auth
+
+### Pitfall: NativeAOT warnings in bridge providers
+
+**Symptoms:** IL2026/IL3050 warnings when building the CLI project.
+
+**Why it happens:** Bridge provider code in `src/dotnet/Providers/Bridge*.cs` runs inside the NativeAOT CLI binary. Using `JsonSerializer.Serialize<T>()` with anonymous types or reflection-based serialization triggers AOT warnings.
+
+**Fix:** Use `JsonObject` + `ToJsonString()` instead of anonymous objects for all POST bodies in bridge providers. Cast `JsonObject` to `JsonNode` when adding to `JsonArray`.
+
+See: `src/dotnet/Providers/BridgeMailProvider.cs` — all POST body construction uses JsonObject
+
+### Pitfall: COM route ordering in mock bridge server
+
+**Symptoms:** Bridge mock server tests fail with "data is not an array" or "data.value is undefined".
+
+**Why it happens:** The mock bridge server uses `path.match(/^\/api\/mail\/[^/]+$/)` for single-message reads. If this pattern is checked BEFORE specific paths like `/api/mail/folders` or `/api/mail/search`, it matches "folders" and "search" as message IDs.
+
+**Fix:** Always check explicit path matches (`path === '/api/mail/folders'`) before regex patterns in the mock server router.
+
+See: `test/unit/bridge/mock-server.test.js` — route ordering comments

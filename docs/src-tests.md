@@ -56,6 +56,12 @@ test/
 │   ├── output/                  # Output formatter tests
 │   ├── security/                # Security model tests
 │   └── watch/                   # Watch mode / delta query tests
+├── unit/
+│   └── bridge/                  # COM Bridge tests (108 tests)
+│       ├── security.test.js     # HMAC auth, access mode, send controls (41 tests)
+│       ├── api-contract.test.js # JSON shape contracts for all operations (27 tests)
+│       ├── mock-server.test.js  # Mock bridge HTTP server + routing (18 tests)
+│       └── provider-config.test.js # Provider config validation (22 tests)
 └── shared/                      # Cross-implementation integration tests
     └── cli.test.js              # CLI integration tests (spawn binary)
 ```
@@ -72,7 +78,18 @@ test/
 | `test/node/watch/` | Delta query logic, watch mode behavior | Unit |
 | `test/node/auth/` | Token acquisition, cache management | Unit |
 | `test/node/input.test.js` | `--input` JSON file parsing, stdin piping | Unit |
+| `test/unit/bridge/` | COM Bridge HMAC, API contracts, mock server, config | Unit |
 | `test/shared/cli.test.js` | End-to-end CLI invocation, exit codes, output | Integration |
+
+### Provider Test Matrix
+
+Tests are organized by provider dimension:
+
+| Provider | Unit Tests | Integration Tests |
+|---|---|---|
+| Graph API | `test/node/graph/` | `test/shared/cli.test.js` (default) |
+| COM Bridge | `test/unit/bridge/` | Set `OUTLOOK_CLI_PROVIDER=bridge` + bridge env vars |
+| Both | `test/node/` (shared: output, config, security) | Same CLI commands, different backend |
 
 ## Test Conventions
 

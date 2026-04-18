@@ -18,12 +18,16 @@ npx vitest run -t "should encrypt"                 # By test name pattern
 npx vitest run test/node/graph/                    # All tests in a directory
 
 # ── C# (.NET 8) ─────────────────────────────────────────────────────────
-dotnet build src\dotnet\OutlookCli.csproj                    # Build
+dotnet build src\dotnet\OutlookCli.csproj                    # Build CLI
+dotnet build src\bridge\Microsoft.M365Tool.Bridge.csproj     # Build COM Bridge
 dotnet run --project src\dotnet\OutlookCli.csproj -- --help  # Run from source
 
 # ── NativeAOT Binary ────────────────────────────────────────────────────
 dotnet publish src\dotnet\OutlookCli.csproj -r win-x64 --self-contained /p:PublishAot=true -o publish\win-x64
 publish\win-x64\outlook-cli.exe --version                    # Verify
+
+# ── COM Bridge (Windows-only, NOT NativeAOT) ───────────────────────────
+dotnet publish src\bridge -c Release -o publish-bridge       # Build bridge server
 
 # ── Unified Build Script ────────────────────────────────────────────────
 .\build.ps1 all                          # Build + test both

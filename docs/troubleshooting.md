@@ -15,6 +15,7 @@ Common issues, their causes, and how to fix them.
 7. [NativeAOT Binary Not Finding Configs](#nativeaot-binary-not-finding-configs)
 8. [Permission Errors (Mail.Send Not Granted)](#permission-errors-mailsend-not-granted)
 9. [Delta Token Expired During Watch Mode](#delta-token-expired-during-watch-mode)
+10. [COM Bridge Connection Issues](#com-bridge-connection-issues)
 
 ---
 
@@ -452,3 +453,49 @@ For any issue not covered here:
    - [DELEGATE-ACCESS.md](DELEGATE-ACCESS.md) — Delegate access setup
 
 4. **File an issue**: [github.com/jeffstall/outlook-cli/issues](https://github.com/jeffstall/outlook-cli/issues)
+
+---
+
+## COM Bridge Connection Issues
+
+### Bridge not reachable (ECONNREFUSED)
+
+**Symptoms:** CLI commands fail with `ECONNREFUSED` or `fetch failed` when using a bridge account.
+
+**Cause:** The COM Bridge server is not running on the host machine, or the port/host is wrong.
+
+**Fix:**
+1. Verify the bridge is running on the host machine
+2. Check `bridgeUrl` in your `accounts.json` matches the bridge's configured host and port
+3. Test connectivity: `curl http://bridge-host:9080/health` (health endpoint requires no auth)
+4. Ensure firewall allows the configured port
+
+### HMAC Authentication Failures (401)
+
+**Symptoms:** Every request returns `401 Unauthorized`.
+
+**Cause:** The `bridgeSecret` in the CLI's `accounts.json` doesn't match the `bridgeSecret` in the bridge's `bridge.json`.
+
+**Fix:**
+1. Copy the exact same secret string to both config files
+2. Ensure no trailing whitespace or newlines in the secret
+3. Check clock synchronization — HMAC includes a timestamp and the bridge rejects requests older than 60 seconds
+
+### Read-Only Mode Blocking Writes (403)
+
+**Symptoms:** Write operations (send, draft, delete, move) return `403 Forbidden`.
+
+**Cause:** The bridge is configured with `accessMode: "read-only"`.
+
+**Fix:** Change `accessMode` to `"read-write"` in the bridge's `bridge.json` and restart the bridge.
+
+### Outlook Not Connected (500 COM Error)
+
+**Symptoms:** Bridge returns `500` errors with COM-related messages.
+
+**Cause:** Outlook Desktop is not running, not signed in, or the bridge is running in a non-interactive session (no desktop).
+
+**Fix:**
+1. Start Outlook Desktop on the bridge machine
+2. Ensure the correct email account is configured and signed in
+3. The bridge must run in an **interactive user session** — COM automation cannot work in a headless Windows Service without special configuration
