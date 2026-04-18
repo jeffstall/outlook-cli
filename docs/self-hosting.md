@@ -1519,7 +1519,7 @@ Create a `bridge.json` file in the bridge directory (or next to the executable):
 ```powershell
 # Start the bridge (Outlook must be running)
 cd publish-bridge
-.\Microsoft.M365Tool.Bridge.exe
+.\outlook-bridge.exe
 ```
 
 The bridge will:
@@ -1595,7 +1595,7 @@ To keep the bridge running automatically:
 
 ```powershell
 # Task Scheduler — run at logon (requires user session for COM)
-$action = New-ScheduledTaskAction -Execute "C:\path\to\publish-bridge\Microsoft.M365Tool.Bridge.exe"
+$action = New-ScheduledTaskAction -Execute "C:\path\to\publish-bridge\outlook-bridge.exe"
 $trigger = New-ScheduledTaskTrigger -AtLogon
 Register-ScheduledTask -TaskName "OutlookBridge" -Action $action -Trigger $trigger -Description "outlook-cli COM Bridge"
 ```
