@@ -25,5 +25,6 @@ src/common/**/obj/
 src/bridge/**/bin/
 src/bridge/**/obj/
 publish/
+publish-bridge/
 *.user
 *.suo
