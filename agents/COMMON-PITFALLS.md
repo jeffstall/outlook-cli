@@ -14,9 +14,17 @@ After changing any file in `src/dotnet/`, you must republish:
 dotnet publish src\dotnet\OutlookCli.csproj -r win-x64 --self-contained /p:PublishAot=true -o publish\win-x64
 ```
 
-The test suite at `test/dotnet/native-binary.test.js` runs against `publish/win-x64/outlook-cli.exe`. If you forget to republish, you're testing old code and your changes appear to work — but they don't ship.
+After changing any file in `src/bridge/` or `src/common/`, you must also republish the bridge:
 
-**Rule**: After any C# change, always: build → publish → test.
+```powershell
+# IMPORTANT: Stop any running bridge first — file locks prevent overwrite
+.\bridge-stop.ps1
+dotnet publish src\bridge\Microsoft.M365Tool.Bridge.csproj -c Release -r win-x64 -o publish-bridge
+```
+
+The test suite at `test/dotnet/native-binary.test.js` runs against `publish/win-x64/outlook-cli.exe`. The user's PATH resolves to published binaries — not debug builds or `dotnet run`. If you forget to republish, you're testing old code and the user runs stale binaries. **This has caused real debugging sessions where "your fix" appeared broken because the published binary was outdated.**
+
+**Rule**: After any C# or bridge change, always: build → publish both → test → verify published binaries.
 
 ---
 
