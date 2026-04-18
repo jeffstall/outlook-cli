@@ -200,7 +200,8 @@ public class AccountManager
     /// Auto-promotes the first account added to be the default.
     /// </summary>
     public void AddAccount(string alias, string clientId, string tenantId = "common",
-        string? email = null, string? homeAccountId = null, string? mode = null, List<string>? scopes = null)
+        string? email = null, string? homeAccountId = null, string? mode = null, List<string>? scopes = null,
+        string? provider = null, string? bridgeUrl = null, string? bridgeSecret = null)
     {
         if (_data.Accounts.TryGetValue(alias, out var existing))
         {
@@ -210,6 +211,12 @@ public class AccountManager
             if (homeAccountId != null) existing.HomeAccountId = homeAccountId;
             if (mode != null) existing.Mode = mode;
             if (scopes != null) existing.Scopes = scopes;
+            // WHY null-check before overwriting: auth login calls AddAccount() without bridge
+            // fields. Without null guards, re-authenticating would clear the bridge config,
+            // forcing users to re-run account add with bridge flags after every login.
+            if (provider != null) existing.Provider = provider;
+            if (bridgeUrl != null) existing.BridgeUrl = bridgeUrl;
+            if (bridgeSecret != null) existing.BridgeSecret = bridgeSecret;
         }
         else
         {
@@ -221,7 +228,10 @@ public class AccountManager
                 Email = email,
                 HomeAccountId = homeAccountId,
                 Mode = mode ?? "full",
-                Scopes = scopes
+                Scopes = scopes,
+                Provider = provider,
+                BridgeUrl = bridgeUrl,
+                BridgeSecret = bridgeSecret
             };
         }
 

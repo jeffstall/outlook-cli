@@ -39,22 +39,50 @@ export function registerAccountCommands(program) {
     .option('--tenant <id>', 'Azure AD tenant ID (default: "common")')
     .option('--read-only', 'restrict to read-only mode (no send, draft, move, delete)')
     .option('--scopes <list>', 'custom MSAL scopes (comma-separated, advanced)')
+    .option('--provider <type>', 'backend provider: "graph" (default) or "bridge"')
+    .option('--bridge-url <url>', 'COM Bridge server URL (only for provider: bridge)')
+    .option('--bridge-secret <secret>', 'shared secret for bridge authentication')
     .action(async (alias, options) => {
       const globalOpts = program.opts();
       const manager = getAccountManager();
       const clientId = options.clientId || process.env.OUTLOOK_CLI_CLIENT_ID;
+      const provider = options.provider || null;
+      const isBridge = provider === 'bridge';
 
-      if (!clientId) {
-        console.error('Error: --client-id is required (or set OUTLOOK_CLI_CLIENT_ID env var)');
+      // Validate provider value if specified
+      if (provider && provider !== 'graph' && provider !== 'bridge') {
+        console.error(`Error: Unknown provider "${provider}". Valid providers: "graph", "bridge".`);
         process.exit(1);
+      }
+
+      // Bridge provider requires a bridge URL but not a client ID.
+      // Graph provider requires a client ID but not a bridge URL.
+      if (isBridge) {
+        if (!options.bridgeUrl) {
+          console.error('Error: --bridge-url is required when --provider is "bridge".');
+          process.exit(1);
+        }
+      } else {
+        if (options.bridgeUrl || options.bridgeSecret) {
+          console.error('Error: --bridge-url and --bridge-secret are only valid with --provider bridge.');
+          process.exit(1);
+        }
+        if (!clientId) {
+          console.error('Error: --client-id is required (or set OUTLOOK_CLI_CLIENT_ID env var)');
+          process.exit(1);
+        }
       }
 
       const accountInfo = {
         email: '(not yet authenticated)',
         tenantId: options.tenant || 'common',
-        clientId,
+        clientId: clientId || '',
         mode: options.readOnly ? 'read-only' : 'full',
       };
+
+      if (provider) accountInfo.provider = provider;
+      if (options.bridgeUrl) accountInfo.bridgeUrl = options.bridgeUrl;
+      if (options.bridgeSecret) accountInfo.bridgeSecret = options.bridgeSecret;
 
       // Custom scopes override the mode preset
       if (options.scopes) {
@@ -66,11 +94,14 @@ export function registerAccountCommands(program) {
       const modeLabel = options.readOnly ? ' (read-only)' : '';
       if (globalOpts.json) {
         formatOutput({
-          success: true, alias, clientId,
+          success: true, alias, clientId: clientId || '',
           tenantId: options.tenant || 'common',
           mode: accountInfo.mode,
+          provider: provider || 'graph',
           scopes: accountInfo.scopes,
         }, { json: true });
+      } else if (isBridge) {
+        console.log(`✓ Account "${alias}" added${modeLabel} (provider: bridge → ${options.bridgeUrl}).`);
       } else {
         console.log(`✓ Account "${alias}" added${modeLabel}. Run \`outlook-cli auth login --account ${alias}\` to authenticate.`);
       }
@@ -155,12 +186,21 @@ export function registerAccountCommands(program) {
     .option('--scopes <list>', 'custom MSAL scopes (comma-separated)')
     .option('--client-id <id>', 'change Azure app client ID')
     .option('--tenant <id>', 'change Azure AD tenant ID')
+    .option('--provider <type>', 'backend provider: "graph" or "bridge"')
+    .option('--bridge-url <url>', 'COM Bridge server URL')
+    .option('--bridge-secret <secret>', 'shared secret for bridge authentication')
     .action((alias, options) => {
       const globalOpts = program.opts();
       const manager = getAccountManager();
 
       if (!manager.getAccount(alias)) {
         console.error(`Account "${alias}" not found.`);
+        process.exit(1);
+      }
+
+      // Validate provider value if specified
+      if (options.provider && options.provider !== 'graph' && options.provider !== 'bridge') {
+        console.error(`Error: Unknown provider "${options.provider}". Valid providers: "graph", "bridge".`);
         process.exit(1);
       }
 
@@ -194,8 +234,20 @@ export function registerAccountCommands(program) {
         needsRelogin.push('tenant');
       }
 
+      if (options.provider) {
+        updates.provider = options.provider;
+      }
+
+      if (options.bridgeUrl) {
+        updates.bridgeUrl = options.bridgeUrl;
+      }
+
+      if (options.bridgeSecret) {
+        updates.bridgeSecret = options.bridgeSecret;
+      }
+
       if (Object.keys(updates).length === 0) {
-        console.error('Error: No settings to update. Use --read-only, --mode, --scopes, --client-id, or --tenant.');
+        console.error('Error: No settings to update. Use --read-only, --mode, --scopes, --client-id, --tenant, --provider, --bridge-url, or --bridge-secret.');
         process.exit(1);
       }
 
