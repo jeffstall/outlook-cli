@@ -70,6 +70,33 @@ public class AccountConfig
     [JsonPropertyName("scopes")]
     public List<string>? Scopes { get; set; }
 
+    /// <summary>
+    /// Backend provider for this account: "graph" (default) or "bridge".
+    ///
+    /// WHY A PROVIDER FIELD:
+    ///   Enterprise environments often can't use Graph API (requires Azure AD app registration
+    ///   + admin consent). The "bridge" provider routes operations through a COM Bridge server
+    ///   running on a machine with Outlook Desktop, bypassing Graph API entirely.
+    ///   Default is "graph" for backward compatibility — existing accounts work unchanged.
+    /// </summary>
+    [JsonPropertyName("provider")]
+    public string? Provider { get; set; }
+
+    /// <summary>
+    /// URL of the COM Bridge server. Only used when provider is "bridge".
+    /// Example: "http://machine-a:8465" or "http://localhost:8465" (via SSH tunnel).
+    /// </summary>
+    [JsonPropertyName("bridgeUrl")]
+    public string? BridgeUrl { get; set; }
+
+    /// <summary>
+    /// Shared secret for authenticating with the COM Bridge server.
+    /// Used for HMAC request signing and AES-256-GCM payload encryption.
+    /// Only used when provider is "bridge".
+    /// </summary>
+    [JsonPropertyName("bridgeSecret")]
+    public string? BridgeSecret { get; set; }
+
     /// <summary>Returns true if this account is configured as read-only.</summary>
     [JsonIgnore]
     public bool IsReadOnly => string.Equals(Mode, "read-only", StringComparison.OrdinalIgnoreCase);

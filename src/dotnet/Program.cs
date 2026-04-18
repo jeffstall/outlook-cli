@@ -32,6 +32,7 @@ using Microsoft.M365Tool.Cli.Database;
 using Microsoft.M365Tool.Common.Errors;
 using Microsoft.M365Tool.Cli.Graph;
 using Microsoft.M365Tool.Cli.Output;
+using Microsoft.M365Tool.Cli.Providers;
 using Microsoft.M365Tool.Common.Security;
 using Microsoft.M365Tool.Cli.Security;
 using Microsoft.M365Tool.Cli.Watch;
@@ -92,6 +93,45 @@ static void AssertWriteAllowed(string? accountAlias, string operation)
         Environment.ExitCode = 1;
         throw new InvalidOperationException($"Account \"{resolvedAlias}\" is read-only.");
     }
+}
+
+/// <summary>
+/// Build a provider-agnostic mail provider for the given account.
+///
+/// WHY THIS EXISTS (in addition to BuildClient):
+///   BuildClient always returns a GraphClient. BuildMailProvider returns an IMailProvider
+///   which could be backed by Graph API or COM Bridge depending on account.Provider.
+///   Command handlers can use either — BuildClient for Graph-specific operations (drive, watch),
+///   BuildMailProvider for mail operations that should work with any backend.
+///
+/// MIGRATION PLAN:
+///   Today all command handlers use BuildClient + static service methods.
+///   When the bridge provider is implemented, handlers will migrate to BuildMailProvider
+///   so they work with both Graph and Bridge accounts. The migration is one handler at a time,
+///   tested individually — no big-bang refactor needed.
+/// </summary>
+static IMailProvider BuildMailProvider(string? accountAlias, string? asEmail)
+{
+    var (account, alias) = AccountManager.ResolveAccount(accountAlias);
+    var delegateFor = !string.IsNullOrEmpty(asEmail) ? AliasManager.ResolveAlias(asEmail) : null;
+    var client = GraphClient.CreateGraphClient(alias, account, delegateFor);
+    return ProviderFactory.CreateMailProvider(account, client);
+}
+
+static ICalendarProvider BuildCalendarProvider(string? accountAlias, string? asEmail)
+{
+    var (account, alias) = AccountManager.ResolveAccount(accountAlias);
+    var delegateFor = !string.IsNullOrEmpty(asEmail) ? AliasManager.ResolveAlias(asEmail) : null;
+    var client = GraphClient.CreateGraphClient(alias, account, delegateFor);
+    return ProviderFactory.CreateCalendarProvider(account, client);
+}
+
+static IContactsProvider BuildContactsProvider(string? accountAlias, string? asEmail)
+{
+    var (account, alias) = AccountManager.ResolveAccount(accountAlias);
+    var delegateFor = !string.IsNullOrEmpty(asEmail) ? AliasManager.ResolveAlias(asEmail) : null;
+    var client = GraphClient.CreateGraphClient(alias, account, delegateFor);
+    return ProviderFactory.CreateContactsProvider(account, client);
 }
 
 /// <summary>Render and output a JsonElement using the formatter.</summary>
@@ -719,8 +759,12 @@ inboxCommand.SetAction(async (parseResult) =>
 
     try
     {
-        var client = BuildClient(acct, asEmail);
-        var (messages, hasNextLink) = await MailService.ListMessagesAsync(client, folder, top, unread, skip);
+        // WHY BuildMailProvider instead of BuildClient + MailService:
+        //   BuildMailProvider returns an IMailProvider which could be backed by Graph API or
+        //   COM Bridge depending on account.Provider config. This is the provider abstraction
+        //   pattern — the command handler doesn't know which backend is active.
+        var mail = BuildMailProvider(acct, asEmail);
+        var (messages, hasNextLink) = await mail.ListMessagesAsync(folder, top, unread, skip);
 
         if (messages.HasValue) LastResults.SaveResultIds(messages.Value);
         PageState.Save("mail-inbox", skip, top,
@@ -778,8 +822,8 @@ readCommand.SetAction(async (parseResult) =>
 
     try
     {
-        var client = BuildClient(acct, asEmail);
-        var message = await MailService.GetMessageAsync(client, msgId, plain);
+        var mail = BuildMailProvider(acct, asEmail);
+        var message = await mail.GetMessageAsync(msgId, plain);
 
         // Apply body transformations for large email handling
         if (message.HasValue && message.Value.ValueKind == JsonValueKind.Object)
@@ -799,7 +843,7 @@ readCommand.SetAction(async (parseResult) =>
         {
             try
             {
-                var attachments = await MailService.ListAttachmentsAsync(client, msgId);
+                var attachments = await mail.ListAttachmentsAsync(msgId);
                 if (attachments.HasValue)
                 {
                     var obj = JsonNode.Parse(message.Value.GetRawText())?.AsObject();
@@ -1437,8 +1481,8 @@ todayCommand.SetAction(async (parseResult) =>
 
     try
     {
-        var client = BuildClient(acct, asEmail);
-        var events = await CalendarService.GetTodayEventsAsync(client, tz);
+        var cal = BuildCalendarProvider(acct, asEmail);
+        var events = await cal.GetTodayEventsAsync(tz);
         await RenderOutput(events, "eventList", fmt, isJson, outFile, "Today");
     }
     catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
@@ -1727,8 +1771,8 @@ contactSearchCommand.SetAction(async (parseResult) =>
 
     try
     {
-        var client = BuildClient(acct, asEmail);
-        var results = await ContactsService.SearchContactsAsync(client, query, top);
+        var contacts = BuildContactsProvider(acct, asEmail);
+        var results = await contacts.SearchContactsAsync(query, top);
 
         // Convert List<JsonElement> to a JSON array for output
         var jsonArray = JsonSerializer.Serialize(results, OutlookCliJsonContext.Default.ListJsonElement);
