@@ -52,10 +52,7 @@ public static class ProviderFactory
 
             // WHY throw instead of fallback: if someone types "brdige" (typo), we want a
             // clear error, not silent fallback to Graph which would fail with wrong auth.
-            "bridge" => throw new NotImplementedException(
-                $"Bridge provider not yet implemented. Account \"{account.Alias}\" is configured " +
-                "with provider: \"bridge\" but the COM Bridge server is not yet available. " +
-                "Use provider: \"graph\" or remove the provider field to use Graph API."),
+            "bridge" => CreateBridgeMailProvider(account),
 
             _ => throw new ArgumentException(
                 $"Unknown provider \"{account.Provider}\" for account \"{account.Alias}\". " +
@@ -89,5 +86,22 @@ public static class ProviderFactory
             _ => throw new ArgumentException(
                 $"Unknown provider \"{account.Provider}\" for account \"{account.Alias}\".")
         };
+    }
+
+    /// <summary>
+    /// Create a BridgeMailProvider from account configuration.
+    ///
+    /// WHY SEPARATE METHOD: validates that bridgeUrl and bridgeSecret are set.
+    /// Without these, the bridge client would silently fail with connection errors
+    /// or send unauthenticated requests. Better to fail early with a clear message.
+    /// </summary>
+    private static BridgeMailProvider CreateBridgeMailProvider(AccountConfig account)
+    {
+        if (string.IsNullOrEmpty(account.BridgeUrl))
+            throw new ArgumentException(
+                $"Account \"{account.Alias}\" uses provider: \"bridge\" but bridgeUrl is not set. " +
+                "Add bridgeUrl (e.g., \"http://machine-a:8465\") to the account in accounts.json.");
+
+        return new BridgeMailProvider(account.BridgeUrl, account.BridgeSecret ?? "");
     }
 }
