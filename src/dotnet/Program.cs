@@ -620,7 +620,7 @@ accountCommand.Subcommands.Add(renameCommand);
 
 // account list
 var listAccountsCommand = new Command("list", "List all accounts");
-listAccountsCommand.SetAction((parseResult) =>
+listAccountsCommand.SetAction(async (parseResult) =>
 {
     var isJson = parseResult.GetValue(jsonOption);
     var manager = AccountManager.Instance;
@@ -645,26 +645,45 @@ listAccountsCommand.SetAction((parseResult) =>
             Console.WriteLine("No accounts configured. Run `outlook-cli account add <alias> --client-id <id>` to add one.");
             return;
         }
-        Console.WriteLine("Accounts:");
+
+        // WHY table format: the old format didn't show bridge account emails or
+        // make the provider/health status clear at a glance. A columnar layout
+        // lets users quickly see alias, email, and connection status.
+
+        // First pass: resolve bridge health + email so we can compute column widths.
+        // WHY first pass: we need to know the max width of each column to align them.
+        var rows = new List<(string marker, string alias, string email, string provider)>();
         foreach (var acct in accounts)
         {
-            var marker = acct.Alias == defaultAlias ? " (default)" : "";
-            var modeTag = acct.IsReadOnly ? " [read-only]" : "";
+            var marker = acct.Alias == defaultAlias ? "*" : " ";
+            var modeTag = acct.IsReadOnly ? " [ro]" : "";
+            var alias = acct.Alias + modeTag;
 
-            // WHY bridge accounts get different display:
-            //   Bridge accounts don't authenticate via MSAL, so "not yet authenticated"
-            //   is confusing. Instead show the bridge URL and whether it's reachable.
             if (string.Equals(acct.Provider, "bridge", StringComparison.OrdinalIgnoreCase))
             {
                 var bridgeStatus = "offline";
+                string? email = null;
                 if (!string.IsNullOrEmpty(acct.BridgeUrl))
                 {
                     try
                     {
                         using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
                         var healthUrl = acct.BridgeUrl.TrimEnd('/') + "/health";
-                        var response = httpClient.GetAsync(healthUrl).GetAwaiter().GetResult();
-                        bridgeStatus = response.IsSuccessStatusCode ? "✓ healthy" : $"error ({(int)response.StatusCode})";
+                        var response = await httpClient.GetAsync(healthUrl);
+                        if (response.IsSuccessStatusCode)
+                        {
+                            bridgeStatus = "✓ healthy";
+                            // WHY parse health JSON: the bridge returns the Outlook user's email
+                            // in the health response so we can display it without separate auth.
+                            var json = await response.Content.ReadAsStringAsync();
+                            var doc = JsonDocument.Parse(json);
+                            if (doc.RootElement.TryGetProperty("email", out var emailProp) && emailProp.ValueKind == JsonValueKind.String)
+                                email = emailProp.GetString();
+                        }
+                        else
+                        {
+                            bridgeStatus = $"error ({(int)response.StatusCode})";
+                        }
                     }
                     catch
                     {
@@ -673,12 +692,31 @@ listAccountsCommand.SetAction((parseResult) =>
                 }
                 var accountTag = !string.IsNullOrEmpty(acct.BridgeAccount)
                     ? $" → {acct.BridgeAccount}" : "";
-                Console.WriteLine($"  {acct.Alias}{marker}{modeTag} — {acct.BridgeUrl}{accountTag} [bridge: {bridgeStatus}]");
+                // WHY show host:port (not full URL): keeps the provider column compact.
+                var hostPort = "";
+                if (!string.IsNullOrEmpty(acct.BridgeUrl))
+                {
+                    try { hostPort = new Uri(acct.BridgeUrl).Authority; } catch { hostPort = acct.BridgeUrl; }
+                }
+                rows.Add((marker, alias, email ?? "(bridge)", $"bridge: {bridgeStatus} ({hostPort}{accountTag})"));
             }
             else
             {
-                Console.WriteLine($"  {acct.Alias}{marker}{modeTag} — {acct.Email} [{acct.TenantId}]");
+                var email = acct.Email ?? "(not yet authenticated)";
+                rows.Add((marker, alias, email, "M365"));
             }
+        }
+
+        // Compute column widths
+        var aliasWidth = Math.Max(5, rows.Max(r => r.alias.Length));
+        var emailWidth = Math.Max(5, rows.Max(r => r.email.Length));
+
+        // Print table
+        Console.WriteLine($"  {"Alias".PadRight(aliasWidth)}   {"Email".PadRight(emailWidth)}   Provider");
+        Console.WriteLine($"  {new string('─', aliasWidth)}   {new string('─', emailWidth)}   {new string('─', 40)}");
+        foreach (var (marker, alias, email, provider) in rows)
+        {
+            Console.WriteLine($"{marker} {alias.PadRight(aliasWidth)}   {email.PadRight(emailWidth)}   {provider}");
         }
     }
 });

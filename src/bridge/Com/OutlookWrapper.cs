@@ -93,6 +93,44 @@ public sealed class OutlookWrapper : IDisposable
     /// <summary>Check if connected to Outlook COM.</summary>
     public bool IsConnected => _connected;
 
+    /// <summary>
+    /// Get the SMTP email address of the current Outlook profile user.
+    ///
+    /// WHY CurrentUser + PR_SMTP_ADDRESS:
+    ///   Namespace.CurrentUser gives the Recipient object for the logged-in user.
+    ///   AddressEntry.Address returns the X500 address (not useful for display).
+    ///   PR_SMTP_ADDRESS (0x39FE001F) returns the actual SMTP email address.
+    /// </summary>
+    public async Task<string?> GetCurrentUserEmailAsync()
+    {
+        return await _dispatcher.RunAsync(() =>
+        {
+            try
+            {
+                EnsureConnected();
+                var currentUser = _namespace!.CurrentUser;
+                var entry = currentUser?.AddressEntry;
+                if (entry == null) return null;
+
+                // Try MAPI property first (most reliable for SMTP)
+                try
+                {
+                    return (string)entry.PropertyAccessor.GetProperty(
+                        "http://schemas.microsoft.com/mapi/proptag/0x39FE001F");
+                }
+                catch
+                {
+                    // Fall back to AddressEntry.Address (may be X500)
+                    try { return (string)(entry.Address ?? ""); } catch { return null; }
+                }
+            }
+            catch
+            {
+                return null;
+            }
+        });
+    }
+
     // ── Store / Multi-Account Support ──────────────────────────────────────
 
     /// <summary>

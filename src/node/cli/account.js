@@ -172,16 +172,21 @@ export function registerAccountCommands(program) {
           console.log('No accounts configured. Run `outlook-cli account add <alias> --client-id <id>` to add one.');
           return;
         }
-        console.log('Accounts:');
-        for (const acct of accounts) {
-          const marker = acct.alias === defaultAlias ? ' (default)' : '';
-          const modeTag = acct.mode === 'read-only' ? ' [read-only]' : '';
 
-          // WHY bridge accounts get different display:
-          //   Bridge accounts don't authenticate via MSAL, so "not yet authenticated"
-          //   is confusing. Instead show the bridge URL and whether it's reachable.
+        // WHY table format: the old format didn't show bridge account emails or
+        // make the provider/health status clear at a glance. A columnar layout
+        // lets users quickly see alias, email, and connection status.
+
+        // First pass: resolve bridge health + email so we can compute column widths.
+        const rows = [];
+        for (const acct of accounts) {
+          const marker = acct.alias === defaultAlias ? '*' : ' ';
+          const modeTag = acct.mode === 'read-only' ? ' [ro]' : '';
+          const alias = acct.alias + modeTag;
+
           if (acct.provider === 'bridge') {
             let bridgeStatus = 'offline';
+            let email = null;
             if (acct.bridgeUrl) {
               try {
                 const healthUrl = acct.bridgeUrl.replace(/\/+$/, '') + '/health';
@@ -189,16 +194,41 @@ export function registerAccountCommands(program) {
                 const timeout = setTimeout(() => controller.abort(), 2000);
                 const resp = await fetch(healthUrl, { signal: controller.signal });
                 clearTimeout(timeout);
-                bridgeStatus = resp.ok ? '✓ healthy' : `error (${resp.status})`;
+                if (resp.ok) {
+                  bridgeStatus = '✓ healthy';
+                  // WHY parse health JSON: the bridge returns the Outlook user's email
+                  // in the health response so we can display it without separate auth.
+                  const json = await resp.json();
+                  if (json.email) email = json.email;
+                } else {
+                  bridgeStatus = `error (${resp.status})`;
+                }
               } catch {
                 bridgeStatus = 'offline';
               }
             }
             const accountTag = acct.bridgeAccount ? ` → ${acct.bridgeAccount}` : '';
-            console.log(`  ${acct.alias}${marker}${modeTag} — ${acct.bridgeUrl}${accountTag} [bridge: ${bridgeStatus}]`);
+            // WHY show host:port (not full URL): keeps the provider column compact.
+            let hostPort = '';
+            if (acct.bridgeUrl) {
+              try { const u = new URL(acct.bridgeUrl); hostPort = u.host; } catch { hostPort = acct.bridgeUrl; }
+            }
+            rows.push({ marker, alias, email: email || '(bridge)', provider: `bridge: ${bridgeStatus} (${hostPort}${accountTag})` });
           } else {
-            console.log(`  ${acct.alias}${marker}${modeTag} — ${acct.email} [${acct.tenantId}]`);
+            const email = acct.email || '(not yet authenticated)';
+            rows.push({ marker, alias, email, provider: 'M365' });
           }
+        }
+
+        // Compute column widths
+        const aliasWidth = Math.max(5, ...rows.map(r => r.alias.length));
+        const emailWidth = Math.max(5, ...rows.map(r => r.email.length));
+
+        // Print table
+        console.log(`  ${'Alias'.padEnd(aliasWidth)}   ${'Email'.padEnd(emailWidth)}   Provider`);
+        console.log(`  ${'─'.repeat(aliasWidth)}   ${'─'.repeat(emailWidth)}   ${'─'.repeat(40)}`);
+        for (const { marker, alias, email, provider } of rows) {
+          console.log(`${marker} ${alias.padEnd(aliasWidth)}   ${email.padEnd(emailWidth)}   ${provider}`);
         }
       }
     });
