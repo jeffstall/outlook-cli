@@ -131,9 +131,35 @@ export function registerAccountCommands(program) {
     });
 
   account
+    .command('rename <old-alias> <new-alias>')
+    .description('Rename an account alias')
+    .action((oldAlias, newAlias) => {
+      const globalOpts = program.opts();
+      const manager = getAccountManager();
+
+      if (!manager.getAccount(oldAlias)) {
+        console.error(`Account "${oldAlias}" not found.`);
+        process.exit(1);
+      }
+
+      if (manager.getAccount(newAlias)) {
+        console.error(`Account "${newAlias}" already exists.`);
+        process.exit(1);
+      }
+
+      manager.renameAccount(oldAlias, newAlias);
+
+      if (globalOpts.json) {
+        formatOutput({ success: true, oldAlias, newAlias }, { json: true });
+      } else {
+        console.log(`✓ Account "${oldAlias}" renamed to "${newAlias}".`);
+      }
+    });
+
+  account
     .command('list')
     .description('List all accounts')
-    .action(() => {
+    .action(async () => {
       const globalOpts = program.opts();
       const manager = getAccountManager();
       const accounts = manager.listAccounts();
@@ -150,7 +176,29 @@ export function registerAccountCommands(program) {
         for (const acct of accounts) {
           const marker = acct.alias === defaultAlias ? ' (default)' : '';
           const modeTag = acct.mode === 'read-only' ? ' [read-only]' : '';
-          console.log(`  ${acct.alias}${marker}${modeTag} — ${acct.email} [${acct.tenantId}]`);
+
+          // WHY bridge accounts get different display:
+          //   Bridge accounts don't authenticate via MSAL, so "not yet authenticated"
+          //   is confusing. Instead show the bridge URL and whether it's reachable.
+          if (acct.provider === 'bridge') {
+            let bridgeStatus = 'offline';
+            if (acct.bridgeUrl) {
+              try {
+                const healthUrl = acct.bridgeUrl.replace(/\/+$/, '') + '/health';
+                const controller = new AbortController();
+                const timeout = setTimeout(() => controller.abort(), 2000);
+                const resp = await fetch(healthUrl, { signal: controller.signal });
+                clearTimeout(timeout);
+                bridgeStatus = resp.ok ? '✓ healthy' : `error (${resp.status})`;
+              } catch {
+                bridgeStatus = 'offline';
+              }
+            }
+            const accountTag = acct.bridgeAccount ? ` → ${acct.bridgeAccount}` : '';
+            console.log(`  ${acct.alias}${marker}${modeTag} — ${acct.bridgeUrl}${accountTag} [bridge: ${bridgeStatus}]`);
+          } else {
+            console.log(`  ${acct.alias}${marker}${modeTag} — ${acct.email} [${acct.tenantId}]`);
+          }
         }
       }
     });

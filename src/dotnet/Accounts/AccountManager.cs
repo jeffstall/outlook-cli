@@ -270,6 +270,30 @@ public class AccountManager
         Save();
     }
 
+    /// <summary>
+    /// Rename an account alias. Moves all config data to the new key.
+    /// Updates the default alias if the renamed account was the default.
+    /// </summary>
+    public void RenameAccount(string oldAlias, string newAlias)
+    {
+        if (!_data.Accounts.TryGetValue(oldAlias, out var account))
+            throw new KeyNotFoundException($"Account \"{oldAlias}\" not found.");
+
+        if (_data.Accounts.ContainsKey(newAlias))
+            throw new InvalidOperationException($"Account \"{newAlias}\" already exists.");
+
+        // Move config to new key
+        account.Alias = newAlias;
+        _data.Accounts[newAlias] = account;
+        _data.Accounts.Remove(oldAlias);
+
+        // Update default if the renamed account was the default
+        if (_data.DefaultAccount == oldAlias)
+            _data.DefaultAccount = newAlias;
+
+        Save();
+    }
+
     /// <summary>List all configured accounts.</summary>
     public List<AccountConfig> ListAccounts()
     {

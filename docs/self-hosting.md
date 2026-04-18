@@ -1520,6 +1520,11 @@ Create a `bridge.json` file in the bridge directory (or next to the executable):
 # Start the bridge (Outlook must be running)
 cd publish-bridge
 .\outlook-bridge.exe
+
+# Or use the convenience scripts from the repo root:
+.\bridge-config.ps1    # First-time setup: generates secret, configures both sides
+.\bridge-start.ps1     # Start bridge with health check
+.\bridge-stop.ps1      # Stop the running bridge process
 ```
 
 The bridge will:
