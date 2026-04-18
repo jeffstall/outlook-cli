@@ -1294,3 +1294,68 @@ describe('getMessage', () => {
     });
 });
 ```
+
+## COM Bridge Tests
+
+### Test Matrix: Graph vs Bridge
+
+The test suite has a provider dimension — tests run against **Graph API** (default) or **COM Bridge**:
+
+| Category | Directory | Provider | Description |
+|----------|-----------|----------|-------------|
+| Unit — Graph | `test/unit/graph/` | Graph | Graph API client, endpoints, auth |
+| Unit — Bridge | `test/unit/bridge/` | Bridge | HMAC security, API contracts, mock server |
+| Unit — Shared | `test/unit/` (root) | Both | Config, output, formatting — provider-independent |
+
+### Bridge Test Files
+
+```bash
+npx vitest run test/unit/bridge/              # Run all bridge tests
+npx vitest run test/unit/bridge/security      # HMAC + auth only
+npx vitest run test/unit/bridge/mock-server   # Mock HTTP server tests
+```
+
+**`test/unit/bridge/security.test.js`** (41 tests)
+- HMAC-SHA256 computation and verification
+- Auth header creation, parsing, round-trip consistency
+- Timestamp validation (fresh, expired, future, malformed)
+- Access mode enforcement (read-only blocks POST/DELETE/PATCH)
+- Send controls: recipient whitelists/blocklists, max recipients, glob matching
+
+**`test/unit/bridge/api-contract.test.js`** (27 tests)
+- JSON shape contracts for all bridge responses (mail, calendar, contacts)
+- Validates required fields, nested objects, data types
+- Attachment metadata shape, error response format
+- Consumer contract: bridge responses must be parseable by CLI providers
+
+**`test/unit/bridge/mock-server.test.js`** (18 tests)
+- Mock HTTP bridge server with HMAC auth enforcement
+- Read-only mode blocks write operations (POST/DELETE return 403)
+- All endpoint routing: mail list/read/folders/search/draft/send/delete,
+  calendar events, contacts search
+- WHY route ordering: specific paths (`/api/mail/folders`, `/api/mail/search`)
+  checked BEFORE generic `/api/mail/[^/]+` pattern to avoid false matches
+
+**`test/unit/bridge/provider-config.test.js`** (22 tests)
+- Provider field defaults ("graph" when unset)
+- Bridge config validation (bridgeUrl required, bridgeSecret required)
+- Test matrix documentation: which tests apply to which provider
+- Config inheritance with provider override
+
+### Bridge Integration Testing (Future)
+
+When a real bridge is available for testing, set these environment variables:
+
+```bash
+# Point CLI at bridge instead of Graph API
+export OUTLOOK_CLI_PROVIDER=bridge
+export OUTLOOK_CLI_BRIDGE_URL=http://localhost:8465
+export OUTLOOK_CLI_BRIDGE_SECRET=your-shared-secret
+
+# Run integration tests against bridge
+OUTLOOK_CLI_E2E=1 npm test
+```
+
+The same integration test suite runs against both providers. Bridge-specific
+behaviors (COM EntryIDs vs Graph IDs, poll-based watch vs delta queries) are
+tested in `test/unit/bridge/` only.
