@@ -22,6 +22,12 @@ outlook-cli account add monitor --client-id YOUR_CLIENT_ID --read-only
 
 # Custom scopes (advanced — fine-grained permission control)
 outlook-cli account add agent --client-id YOUR_CLIENT_ID --scopes "User.Read,Mail.Read,Mail.Send,offline_access"
+
+# Bridge account (COM Bridge — no Azure/Graph required)
+outlook-cli account add bridge --client-id not-used --provider bridge --bridge-url http://localhost:8465 --bridge-secret SECRET
+
+# Bridge with multi-account routing (targets a specific Outlook store)
+outlook-cli account add shared --client-id not-used --provider bridge --bridge-url http://localhost:8465 --bridge-secret SECRET --bridge-account shared
 ```
 
 | Option | Description | Default |
@@ -30,6 +36,10 @@ outlook-cli account add agent --client-id YOUR_CLIENT_ID --scopes "User.Read,Mai
 | `--tenant <id>` | Azure AD / Entra ID tenant. Use `common` for personal accounts. For work/school, use the tenant domain or GUID. | `common` |
 | `--read-only` | Create the account in read-only mode. At login, only read scopes are requested (`Mail.Read`, `Calendars.Read`, `Contacts.Read`). All write commands are blocked before they reach the Graph API. | `false` |
 | `--scopes <list>` | Comma-separated list of custom MSAL scopes to request at login. Overrides the default scope set. For advanced use — most users should use `--read-only` instead. | Full default scopes |
+| `--provider <type>` | Backend provider: `graph` (default) or `bridge`. Bridge routes through a COM Bridge server instead of Microsoft Graph API. | `graph` |
+| `--bridge-url <url>` | COM Bridge server URL. Required when `--provider bridge`. | — |
+| `--bridge-secret <secret>` | Shared HMAC-SHA256 secret for bridge authentication. | — |
+| `--bridge-account <name>` | Bridge account name for multi-store routing. Maps to an account entry in the bridge server's `bridge.json`. Omit to use the default Outlook store. | — |
 
 **Arguments:**
 - `<alias>` — A short name for the account (e.g., `personal`, `work`, `monitor`). Used with `--account` on all commands. Must be unique.
