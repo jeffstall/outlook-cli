@@ -566,6 +566,58 @@ removeCommand.SetAction((parseResult) =>
 });
 accountCommand.Subcommands.Add(removeCommand);
 
+// account rename
+var renameOldArg = new Argument<string>("old-alias") { Description = "Current account alias" };
+var renameNewArg = new Argument<string>("new-alias") { Description = "New account alias" };
+var renameCommand = new Command("rename", "Rename an account alias");
+renameCommand.Arguments.Add(renameOldArg);
+renameCommand.Arguments.Add(renameNewArg);
+renameCommand.SetAction((parseResult) =>
+{
+    var oldAlias = parseResult.GetValue(renameOldArg);
+    var newAlias = parseResult.GetValue(renameNewArg);
+    var isJson = parseResult.GetValue(jsonOption);
+    var manager = AccountManager.Instance;
+
+    if (string.IsNullOrEmpty(oldAlias) || string.IsNullOrEmpty(newAlias))
+    {
+        Console.Error.WriteLine("Error: Both old and new aliases are required.");
+        Environment.ExitCode = 1;
+        return;
+    }
+
+    if (manager.GetAccount(oldAlias) == null)
+    {
+        Console.Error.WriteLine($"Account \"{oldAlias}\" not found.");
+        Environment.ExitCode = 1;
+        return;
+    }
+
+    if (manager.GetAccount(newAlias) != null)
+    {
+        Console.Error.WriteLine($"Account \"{newAlias}\" already exists.");
+        Environment.ExitCode = 1;
+        return;
+    }
+
+    manager.RenameAccount(oldAlias, newAlias);
+
+    if (isJson)
+    {
+        Console.WriteLine(new JsonObject
+        {
+            ["success"] = true,
+            ["oldAlias"] = oldAlias,
+            ["newAlias"] = newAlias
+        }.ToJsonString(OutlookCliJsonContext.Default.Options));
+    }
+    else
+    {
+        Console.WriteLine($"✓ Account \"{oldAlias}\" renamed to \"{newAlias}\".");
+    }
+});
+accountCommand.Subcommands.Add(renameCommand);
+
 // account list
 var listAccountsCommand = new Command("list", "List all accounts");
 listAccountsCommand.SetAction((parseResult) =>
@@ -598,7 +650,35 @@ listAccountsCommand.SetAction((parseResult) =>
         {
             var marker = acct.Alias == defaultAlias ? " (default)" : "";
             var modeTag = acct.IsReadOnly ? " [read-only]" : "";
-            Console.WriteLine($"  {acct.Alias}{marker}{modeTag} — {acct.Email} [{acct.TenantId}]");
+
+            // WHY bridge accounts get different display:
+            //   Bridge accounts don't authenticate via MSAL, so "not yet authenticated"
+            //   is confusing. Instead show the bridge URL and whether it's reachable.
+            if (string.Equals(acct.Provider, "bridge", StringComparison.OrdinalIgnoreCase))
+            {
+                var bridgeStatus = "offline";
+                if (!string.IsNullOrEmpty(acct.BridgeUrl))
+                {
+                    try
+                    {
+                        using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+                        var healthUrl = acct.BridgeUrl.TrimEnd('/') + "/health";
+                        var response = httpClient.GetAsync(healthUrl).GetAwaiter().GetResult();
+                        bridgeStatus = response.IsSuccessStatusCode ? "✓ healthy" : $"error ({(int)response.StatusCode})";
+                    }
+                    catch
+                    {
+                        bridgeStatus = "offline";
+                    }
+                }
+                var accountTag = !string.IsNullOrEmpty(acct.BridgeAccount)
+                    ? $" → {acct.BridgeAccount}" : "";
+                Console.WriteLine($"  {acct.Alias}{marker}{modeTag} — {acct.BridgeUrl}{accountTag} [bridge: {bridgeStatus}]");
+            }
+            else
+            {
+                Console.WriteLine($"  {acct.Alias}{marker}{modeTag} — {acct.Email} [{acct.TenantId}]");
+            }
         }
     }
 });
