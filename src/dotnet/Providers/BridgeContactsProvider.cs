@@ -9,23 +9,23 @@ namespace Microsoft.M365Tool.Cli.Providers;
 /// WHY THIS CLASS: same rationale as BridgeMailProvider — when an enterprise blocks
 /// Graph API, contacts search goes through the COM Bridge server instead.
 ///
-/// NOTE ON SCOPE:
-///   The bridge currently searches personal Contacts only (not the GAL/directory).
-///   Graph API's /people endpoint searches both contacts and directory. For enterprise
-///   use, most contacts are in the GAL. Adding GAL search to the bridge would require
-///   iterating AddressEntries which is slow for large organizations.
-///   A future improvement could add server-side GAL search via COM AddressLists.
+/// SEARCH SCOPE:
+///   The bridge searches personal contacts, resolves aliases via CreateRecipient,
+///   and iterates the GAL AddressEntries. Results are merged and deduplicated by SMTP
+///   email on the bridge side.
 /// </summary>
 public class BridgeContactsProvider : IContactsProvider
 {
     private readonly HttpClient _client;
     private readonly string _baseUrl;
     private readonly string _secret;
+    private readonly string? _bridgeAccount;
 
-    public BridgeContactsProvider(string bridgeUrl, string bridgeSecret)
+    public BridgeContactsProvider(string bridgeUrl, string bridgeSecret, string? bridgeAccount = null)
     {
         _baseUrl = bridgeUrl.TrimEnd('/');
         _secret = bridgeSecret;
+        _bridgeAccount = bridgeAccount;
         _client = new HttpClient();
     }
 
@@ -48,10 +48,18 @@ public class BridgeContactsProvider : IContactsProvider
 
     private async Task<JsonElement> GetAsync(string path)
     {
+        path = AppendAccountParam(path);
         var request = new HttpRequestMessage(HttpMethod.Get, _baseUrl + path);
         AddAuthHeader(request, "GET", path);
         var response = await _client.SendAsync(request);
         return await HandleResponseAsync(response);
+    }
+
+    private string AppendAccountParam(string path)
+    {
+        if (string.IsNullOrEmpty(_bridgeAccount)) return path;
+        var separator = path.Contains('?') ? "&" : "?";
+        return $"{path}{separator}account={Uri.EscapeDataString(_bridgeAccount)}";
     }
 
     private void AddAuthHeader(HttpRequestMessage request, string method, string path)

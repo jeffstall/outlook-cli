@@ -97,6 +97,15 @@ public class AccountConfig
     [JsonPropertyName("bridgeSecret")]
     public string? BridgeSecret { get; set; }
 
+    /// <summary>
+    /// Account name for multi-store routing on the bridge.
+    /// Maps to the `accounts` map in bridge.json. When set, the CLI passes
+    /// ?account={bridgeAccount} on all bridge requests, routing them to a
+    /// specific Outlook store.
+    /// </summary>
+    [JsonPropertyName("bridgeAccount")]
+    public string? BridgeAccount { get; set; }
+
     /// <summary>Returns true if this account is configured as read-only.</summary>
     [JsonIgnore]
     public bool IsReadOnly => string.Equals(Mode, "read-only", StringComparison.OrdinalIgnoreCase);
@@ -201,7 +210,8 @@ public class AccountManager
     /// </summary>
     public void AddAccount(string alias, string clientId, string tenantId = "common",
         string? email = null, string? homeAccountId = null, string? mode = null, List<string>? scopes = null,
-        string? provider = null, string? bridgeUrl = null, string? bridgeSecret = null)
+        string? provider = null, string? bridgeUrl = null, string? bridgeSecret = null,
+        string? bridgeAccount = null)
     {
         if (_data.Accounts.TryGetValue(alias, out var existing))
         {
@@ -217,6 +227,7 @@ public class AccountManager
             if (provider != null) existing.Provider = provider;
             if (bridgeUrl != null) existing.BridgeUrl = bridgeUrl;
             if (bridgeSecret != null) existing.BridgeSecret = bridgeSecret;
+            if (bridgeAccount != null) existing.BridgeAccount = bridgeAccount;
         }
         else
         {
@@ -231,7 +242,8 @@ public class AccountManager
                 Scopes = scopes,
                 Provider = provider,
                 BridgeUrl = bridgeUrl,
-                BridgeSecret = bridgeSecret
+                BridgeSecret = bridgeSecret,
+                BridgeAccount = bridgeAccount
             };
         }
 

@@ -33,16 +33,21 @@ public class BridgeMailProvider : IMailProvider
     private readonly HttpClient _client;
     private readonly string _baseUrl;
     private readonly string _secret;
+    private readonly string? _bridgeAccount;
 
     /// <summary>
     /// WHY bridgeUrl and bridgeSecret as constructor params:
     ///   These come from AccountConfig (accounts.json), set when the user configures
     ///   a bridge-backed account. Each account can point to a different bridge server.
+    /// WHY bridgeAccount: for multi-store routing, this is the account alias
+    ///   in bridge.json's accounts map. When set, appends ?account= to all requests
+    ///   so the bridge routes to the correct Outlook store.
     /// </summary>
-    public BridgeMailProvider(string bridgeUrl, string bridgeSecret)
+    public BridgeMailProvider(string bridgeUrl, string bridgeSecret, string? bridgeAccount = null)
     {
         _baseUrl = bridgeUrl.TrimEnd('/');
         _secret = bridgeSecret;
+        _bridgeAccount = bridgeAccount;
         _client = new HttpClient();
     }
 
@@ -201,6 +206,7 @@ public class BridgeMailProvider : IMailProvider
     /// </summary>
     private async Task<JsonElement> GetAsync(string path)
     {
+        path = AppendAccountParam(path);
         var request = new HttpRequestMessage(HttpMethod.Get, _baseUrl + path);
         AddAuthHeader(request, "GET", path);
 
@@ -210,6 +216,7 @@ public class BridgeMailProvider : IMailProvider
 
     private async Task<JsonElement?> PostAsync(string path, JsonObject payload)
     {
+        path = AppendAccountParam(path);
         var request = new HttpRequestMessage(HttpMethod.Post, _baseUrl + path);
         // WHY JsonObject.ToJsonString() (not JsonSerializer.Serialize):
         // JsonSerializer.Serialize requires source generators or reflection for NativeAOT.
@@ -224,11 +231,24 @@ public class BridgeMailProvider : IMailProvider
 
     private async Task DeleteAsync(string path)
     {
+        path = AppendAccountParam(path);
         var request = new HttpRequestMessage(HttpMethod.Delete, _baseUrl + path);
         AddAuthHeader(request, "DELETE", path);
 
         var response = await _client.SendAsync(request);
         await HandleResponseAsync(response);
+    }
+
+    /// <summary>
+    /// Append ?account= or &amp;account= to the path for multi-store routing.
+    /// WHY centralized here: ensures every request to the bridge includes the account
+    /// parameter when configured, without modifying every individual method.
+    /// </summary>
+    private string AppendAccountParam(string path)
+    {
+        if (string.IsNullOrEmpty(_bridgeAccount)) return path;
+        var separator = path.Contains('?') ? "&" : "?";
+        return $"{path}{separator}account={Uri.EscapeDataString(_bridgeAccount)}";
     }
 
     /// <summary>

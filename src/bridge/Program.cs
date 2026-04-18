@@ -141,15 +141,67 @@ app.MapGet("/health", () =>
         return Results.StatusCode(503);
 });
 
-// ── Mail endpoints ──────────────────────────────────────────────────
+// ── Store / Multi-Account endpoints ─────────────────────────────────
 
-/// <summary>List messages in a folder.</summary>
-app.MapGet("/api/mail/list", async (string? folder, int? top, int? skip) =>
+/// <summary>
+/// List all Outlook stores (accounts) available for multi-account routing.
+///
+/// WHY this endpoint: the CLI needs to discover available stores so the user
+/// can configure bridge.json with the correct storeId for each account.
+/// </summary>
+app.MapGet("/api/stores", async () =>
 {
     try
     {
+        var stores = await outlook.ListStoresAsync();
+        return Results.Ok(stores);
+    }
+    catch (Exception)
+    {
+        return Results.StatusCode(500);
+    }
+});
+
+/// <summary>
+/// Resolve ?account= query parameter to an Outlook StoreID.
+///
+/// WHY this helper: all endpoints accept ?account= for multi-store routing.
+/// The account value is looked up in bridge.json's accounts map to get the
+/// stable StoreID. If no account is specified, returns null (use default store).
+/// If the account is not found in the map, returns a 400 error message.
+/// </summary>
+static string? ResolveStoreId(string? account, BridgeConfig config, out string? error)
+{
+    error = null;
+    if (string.IsNullOrEmpty(account)) return null;
+
+    if (config.Accounts != null &&
+        config.Accounts.TryGetValue(account, out var acct) &&
+        !string.IsNullOrEmpty(acct.StoreId))
+    {
+        return acct.StoreId;
+    }
+
+    // WHY fail closed: if an account name is specified but not found in config,
+    // we must not silently fall back to the default store. That would route
+    // requests to the wrong mailbox — a security-relevant error.
+    error = $"Account '{account}' not found in bridge.json accounts map. " +
+            "Use GET /api/stores to discover available stores, then add the account to bridge.json.";
+    return null;
+}
+
+// ── Mail endpoints ──────────────────────────────────────────────────
+
+/// <summary>List messages in a folder.</summary>
+app.MapGet("/api/mail/list", async (string? folder, int? top, int? skip, string? account) =>
+{
+    try
+    {
+        var storeId = ResolveStoreId(account, config, out var error);
+        if (error != null) return Results.BadRequest(new { error = true, message = error });
+
         var messages = await outlook.ListMessagesAsync(
-            folder ?? "Inbox", top ?? 25, skip ?? 0);
+            folder ?? "Inbox", top ?? 25, skip ?? 0, storeId);
 
         // WHY redaction here (not in OutlookWrapper): separation of concerns.
         // The wrapper produces clean data, security layer applies policy.
@@ -169,11 +221,14 @@ app.MapGet("/api/mail/list", async (string? folder, int? top, int? skip) =>
 });
 
 /// <summary>Get a single message by EntryID.</summary>
-app.MapGet("/api/mail/{id}", async (string id) =>
+app.MapGet("/api/mail/{id}", async (string id, string? account) =>
 {
     try
     {
-        var message = await outlook.GetMessageAsync(id);
+        var storeId = ResolveStoreId(account, config, out var error);
+        if (error != null) return Results.BadRequest(new { error = true, message = error });
+
+        var message = await outlook.GetMessageAsync(id, storeId);
 
         if (config.RedactPii)
         {
@@ -205,12 +260,15 @@ app.MapGet("/api/mail/folders", async () =>
 });
 
 /// <summary>Search messages.</summary>
-app.MapGet("/api/mail/search", async (string query, string? folder, int? top, int? skip) =>
+app.MapGet("/api/mail/search", async (string query, string? folder, int? top, int? skip, string? account) =>
 {
     try
     {
+        var storeId = ResolveStoreId(account, config, out var error);
+        if (error != null) return Results.BadRequest(new { error = true, message = error });
+
         var messages = await outlook.SearchMessagesAsync(
-            query, folder ?? "Inbox", top ?? 25, skip ?? 0);
+            query, folder ?? "Inbox", top ?? 25, skip ?? 0, storeId);
         return Results.Ok(messages);
     }
     catch (Exception ex)
@@ -220,11 +278,14 @@ app.MapGet("/api/mail/search", async (string query, string? folder, int? top, in
 });
 
 /// <summary>List attachments on a message.</summary>
-app.MapGet("/api/mail/{id}/attachments", async (string id) =>
+app.MapGet("/api/mail/{id}/attachments", async (string id, string? account) =>
 {
     try
     {
-        var attachments = await outlook.ListAttachmentsAsync(id);
+        var storeId = ResolveStoreId(account, config, out var error);
+        if (error != null) return Results.BadRequest(new { error = true, message = error });
+
+        var attachments = await outlook.ListAttachmentsAsync(id, storeId);
         return Results.Ok(attachments);
     }
     catch (Exception ex)
@@ -234,11 +295,14 @@ app.MapGet("/api/mail/{id}/attachments", async (string id) =>
 });
 
 /// <summary>Get a single attachment by index.</summary>
-app.MapGet("/api/mail/{id}/attachments/{index}", async (string id, int index) =>
+app.MapGet("/api/mail/{id}/attachments/{index}", async (string id, int index, string? account) =>
 {
     try
     {
-        var attachment = await outlook.GetAttachmentAsync(id, index);
+        var storeId = ResolveStoreId(account, config, out var error);
+        if (error != null) return Results.BadRequest(new { error = true, message = error });
+
+        var attachment = await outlook.GetAttachmentAsync(id, index, storeId);
         return Results.Ok(attachment);
     }
     catch (Exception ex)
@@ -256,6 +320,10 @@ app.MapPost("/api/mail/draft", async (HttpContext ctx) =>
 {
     try
     {
+        var account = ctx.Request.Query["account"].FirstOrDefault();
+        var storeId = ResolveStoreId(account, config, out var error);
+        if (error != null) return Results.BadRequest(new { error = true, message = error });
+
         var body = await JsonSerializer.DeserializeAsync<JsonElement>(ctx.Request.Body);
         var to = body.GetProperty("to").GetString() ?? "";
         var subject = body.TryGetProperty("subject", out var s) ? s.GetString() ?? "" : "";
@@ -264,7 +332,7 @@ app.MapPost("/api/mail/draft", async (HttpContext ctx) =>
         var cc = body.TryGetProperty("cc", out var ccVal) ? ccVal.GetString() : null;
         var bcc = body.TryGetProperty("bcc", out var bccVal) ? bccVal.GetString() : null;
 
-        var draft = await outlook.CreateDraftAsync(to, subject, content, contentType, cc, bcc);
+        var draft = await outlook.CreateDraftAsync(to, subject, content, contentType, cc, bcc, storeId);
         return Results.Ok(draft);
     }
     catch (Exception ex)
@@ -274,22 +342,24 @@ app.MapPost("/api/mail/draft", async (HttpContext ctx) =>
 });
 
 /// <summary>Send a draft message.</summary>
-app.MapPost("/api/mail/{id}/send", async (string id) =>
+app.MapPost("/api/mail/{id}/send", async (string id, string? account) =>
 {
     try
     {
+        var storeId = ResolveStoreId(account, config, out var error);
+        if (error != null) return Results.BadRequest(new { error = true, message = error });
+
         // WHY send controls check here: this is the only place where mail leaves
         // the system. We verify recipients before calling Send() on the COM object.
         if (config.SendControls != null)
         {
-            // Re-fetch the draft to check recipients
-            var draft = await outlook.GetMessageAsync(id);
-            var error = ValidateSendControls(draft, config.SendControls);
-            if (error != null)
-                return Results.Json(new { error = true, code = "SEND_BLOCKED", message = error }, statusCode: 403);
+            var draft = await outlook.GetMessageAsync(id, storeId);
+            var sendError = ValidateSendControls(draft, config.SendControls);
+            if (sendError != null)
+                return Results.Json(new { error = true, code = "SEND_BLOCKED", message = sendError }, statusCode: 403);
         }
 
-        await outlook.SendDraftAsync(id);
+        await outlook.SendDraftAsync(id, storeId);
         return Results.Ok(new { success = true, id });
     }
     catch (Exception ex)
@@ -303,12 +373,16 @@ app.MapPost("/api/mail/{id}/reply", async (string id, HttpContext ctx) =>
 {
     try
     {
+        var account = ctx.Request.Query["account"].FirstOrDefault();
+        var storeId = ResolveStoreId(account, config, out var error);
+        if (error != null) return Results.BadRequest(new { error = true, message = error });
+
         var body = await JsonSerializer.DeserializeAsync<JsonElement>(ctx.Request.Body);
         var content = body.TryGetProperty("body", out var b) ? b.GetString() : null;
         var contentType = body.TryGetProperty("contentType", out var ct) ? ct.GetString() ?? "text" : "text";
         var replyAll = body.TryGetProperty("replyAll", out var ra) && ra.GetBoolean();
 
-        var reply = await outlook.CreateReplyDraftAsync(id, content, contentType, replyAll);
+        var reply = await outlook.CreateReplyDraftAsync(id, content, contentType, replyAll, storeId);
         return Results.Ok(reply);
     }
     catch (Exception ex)
@@ -322,11 +396,15 @@ app.MapPost("/api/mail/{id}/forward", async (string id, HttpContext ctx) =>
 {
     try
     {
+        var account = ctx.Request.Query["account"].FirstOrDefault();
+        var storeId = ResolveStoreId(account, config, out var error);
+        if (error != null) return Results.BadRequest(new { error = true, message = error });
+
         var body = await JsonSerializer.DeserializeAsync<JsonElement>(ctx.Request.Body);
         var to = body.GetProperty("to").GetString() ?? "";
         var comment = body.TryGetProperty("comment", out var c) ? c.GetString() : null;
 
-        var forward = await outlook.CreateForwardDraftAsync(id, to, comment);
+        var forward = await outlook.CreateForwardDraftAsync(id, to, comment, storeId);
         return Results.Ok(forward);
     }
     catch (Exception ex)
@@ -340,10 +418,14 @@ app.MapPost("/api/mail/{id}/move", async (string id, HttpContext ctx) =>
 {
     try
     {
+        var account = ctx.Request.Query["account"].FirstOrDefault();
+        var storeId = ResolveStoreId(account, config, out var error);
+        if (error != null) return Results.BadRequest(new { error = true, message = error });
+
         var body = await JsonSerializer.DeserializeAsync<JsonElement>(ctx.Request.Body);
         var folder = body.GetProperty("folder").GetString() ?? "";
 
-        var moved = await outlook.MoveMessageAsync(id, folder);
+        var moved = await outlook.MoveMessageAsync(id, folder, storeId);
         return Results.Ok(moved);
     }
     catch (Exception ex)
@@ -357,10 +439,14 @@ app.MapPost("/api/mail/{id}/flag", async (string id, HttpContext ctx) =>
 {
     try
     {
+        var account = ctx.Request.Query["account"].FirstOrDefault();
+        var storeId = ResolveStoreId(account, config, out var error);
+        if (error != null) return Results.BadRequest(new { error = true, message = error });
+
         var body = await JsonSerializer.DeserializeAsync<JsonElement>(ctx.Request.Body);
         var flagged = body.GetProperty("flagged").GetBoolean();
 
-        var result = await outlook.FlagMessageAsync(id, flagged);
+        var result = await outlook.FlagMessageAsync(id, flagged, storeId);
         return Results.Ok(result);
     }
     catch (Exception ex)
@@ -374,10 +460,14 @@ app.MapPost("/api/mail/{id}/read", async (string id, HttpContext ctx) =>
 {
     try
     {
+        var account = ctx.Request.Query["account"].FirstOrDefault();
+        var storeId = ResolveStoreId(account, config, out var error);
+        if (error != null) return Results.BadRequest(new { error = true, message = error });
+
         var body = await JsonSerializer.DeserializeAsync<JsonElement>(ctx.Request.Body);
         var isRead = body.GetProperty("isRead").GetBoolean();
 
-        var result = await outlook.MarkReadAsync(id, isRead);
+        var result = await outlook.MarkReadAsync(id, isRead, storeId);
         return Results.Ok(result);
     }
     catch (Exception ex)
@@ -387,11 +477,14 @@ app.MapPost("/api/mail/{id}/read", async (string id, HttpContext ctx) =>
 });
 
 /// <summary>Delete a message.</summary>
-app.MapDelete("/api/mail/{id}", async (string id) =>
+app.MapDelete("/api/mail/{id}", async (string id, string? account) =>
 {
     try
     {
-        await outlook.DeleteMessageAsync(id);
+        var storeId = ResolveStoreId(account, config, out var error);
+        if (error != null) return Results.BadRequest(new { error = true, message = error });
+
+        await outlook.DeleteMessageAsync(id, storeId);
         return Results.Ok(new { success = true, id });
     }
     catch (Exception ex)
@@ -405,11 +498,15 @@ app.MapPost("/api/mail/{id}/attachments", async (string id, HttpContext ctx) =>
 {
     try
     {
+        var account = ctx.Request.Query["account"].FirstOrDefault();
+        var storeId = ResolveStoreId(account, config, out var error);
+        if (error != null) return Results.BadRequest(new { error = true, message = error });
+
         var body = await JsonSerializer.DeserializeAsync<JsonElement>(ctx.Request.Body);
         var name = body.GetProperty("name").GetString() ?? "";
         var contentBytes = body.GetProperty("contentBytes").GetString() ?? "";
 
-        var result = await outlook.AddAttachmentAsync(id, name, contentBytes);
+        var result = await outlook.AddAttachmentAsync(id, name, contentBytes, storeId);
         return Results.Ok(result);
     }
     catch (Exception ex)
@@ -421,10 +518,13 @@ app.MapPost("/api/mail/{id}/attachments", async (string id, HttpContext ctx) =>
 // ── Calendar endpoints ──────────────────────────────────────────────
 
 /// <summary>Get events in a date range.</summary>
-app.MapGet("/api/calendar/events", async (string? start, string? end, int? top) =>
+app.MapGet("/api/calendar/events", async (string? start, string? end, int? top, string? account) =>
 {
     try
     {
+        var storeId = ResolveStoreId(account, config, out var error);
+        if (error != null) return Results.BadRequest(new { error = true, message = error });
+
         var startDate = string.IsNullOrEmpty(start)
             ? DateTime.Today
             : DateTime.Parse(start);
@@ -432,7 +532,7 @@ app.MapGet("/api/calendar/events", async (string? start, string? end, int? top) 
             ? startDate.AddDays(1)
             : DateTime.Parse(end);
 
-        var events = await outlook.GetEventsInRangeAsync(startDate, endDate, top ?? 50);
+        var events = await outlook.GetEventsInRangeAsync(startDate, endDate, top ?? 50, storeId);
         return Results.Ok(events);
     }
     catch (Exception ex)
@@ -446,11 +546,14 @@ app.MapGet("/api/calendar/events", async (string? start, string? end, int? top) 
 });
 
 /// <summary>Get a single event by EntryID.</summary>
-app.MapGet("/api/calendar/{id}", async (string id) =>
+app.MapGet("/api/calendar/{id}", async (string id, string? account) =>
 {
     try
     {
-        var ev = await outlook.GetEventAsync(id);
+        var storeId = ResolveStoreId(account, config, out var error);
+        if (error != null) return Results.BadRequest(new { error = true, message = error });
+
+        var ev = await outlook.GetEventAsync(id, storeId);
         return Results.Ok(ev);
     }
     catch (Exception ex)
@@ -464,6 +567,10 @@ app.MapPost("/api/calendar/events", async (HttpContext ctx) =>
 {
     try
     {
+        var account = ctx.Request.Query["account"].FirstOrDefault();
+        var storeId = ResolveStoreId(account, config, out var error);
+        if (error != null) return Results.BadRequest(new { error = true, message = error });
+
         var body = await JsonSerializer.DeserializeAsync<JsonElement>(ctx.Request.Body);
         var subject = body.GetProperty("subject").GetString() ?? "";
         var startStr = body.GetProperty("start").GetString() ?? "";
@@ -474,7 +581,7 @@ app.MapPost("/api/calendar/events", async (HttpContext ctx) =>
 
         var ev = await outlook.CreateEventAsync(
             subject, DateTime.Parse(startStr), DateTime.Parse(endStr),
-            location, bodyText, isAllDay);
+            location, bodyText, isAllDay, storeId);
         return Results.Ok(ev);
     }
     catch (Exception ex)
@@ -484,11 +591,14 @@ app.MapPost("/api/calendar/events", async (HttpContext ctx) =>
 });
 
 /// <summary>Delete a calendar event.</summary>
-app.MapDelete("/api/calendar/{id}", async (string id) =>
+app.MapDelete("/api/calendar/{id}", async (string id, string? account) =>
 {
     try
     {
-        await outlook.DeleteEventAsync(id);
+        var storeId = ResolveStoreId(account, config, out var error);
+        if (error != null) return Results.BadRequest(new { error = true, message = error });
+
+        await outlook.DeleteEventAsync(id, storeId);
         return Results.Ok(new { success = true, id });
     }
     catch (Exception ex)
@@ -500,10 +610,13 @@ app.MapDelete("/api/calendar/{id}", async (string id) =>
 // ── Contacts endpoints ──────────────────────────────────────────────
 
 /// <summary>Search contacts.</summary>
-app.MapGet("/api/contacts/search", async (string query, int? top) =>
+app.MapGet("/api/contacts/search", async (string query, int? top, string? account) =>
 {
     try
     {
+        var storeId = ResolveStoreId(account, config, out var error);
+        if (error != null) return Results.BadRequest(new { error = true, message = error });
+
         var maxResults = top ?? 25;
 
         // WHY three search strategies: each covers different scenarios.
@@ -514,7 +627,10 @@ app.MapGet("/api/contacts/search", async (string query, int? top) =>
         //
         // Results are merged and deduplicated by SMTP address. Personal contacts
         // take priority (more complete info: phone numbers, etc.).
-        var personalTask = outlook.SearchContactsAsync(query, maxResults);
+        // WHY storeId on personal contacts only: GAL and recipient resolution are
+        // namespace-level operations, not store-specific. Only personal contacts
+        // folder varies by store.
+        var personalTask = outlook.SearchContactsAsync(query, maxResults, storeId);
         var resolveTask = outlook.ResolveRecipientAsync(query);
         var galTask = outlook.SearchGalAsync(query, maxResults);
 

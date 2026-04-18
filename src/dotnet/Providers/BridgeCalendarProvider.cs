@@ -21,11 +21,13 @@ public class BridgeCalendarProvider : ICalendarProvider
     private readonly HttpClient _client;
     private readonly string _baseUrl;
     private readonly string _secret;
+    private readonly string? _bridgeAccount;
 
-    public BridgeCalendarProvider(string bridgeUrl, string bridgeSecret)
+    public BridgeCalendarProvider(string bridgeUrl, string bridgeSecret, string? bridgeAccount = null)
     {
         _baseUrl = bridgeUrl.TrimEnd('/');
         _secret = bridgeSecret;
+        _bridgeAccount = bridgeAccount;
         _client = new HttpClient();
     }
 
@@ -142,6 +144,7 @@ public class BridgeCalendarProvider : ICalendarProvider
 
     private async Task<JsonElement> GetAsync(string path)
     {
+        path = AppendAccountParam(path);
         var request = new HttpRequestMessage(HttpMethod.Get, _baseUrl + path);
         AddAuthHeader(request, "GET", path);
         var response = await _client.SendAsync(request);
@@ -150,6 +153,7 @@ public class BridgeCalendarProvider : ICalendarProvider
 
     private async Task<JsonElement?> PostAsync(string path, JsonObject payload)
     {
+        path = AppendAccountParam(path);
         var request = new HttpRequestMessage(HttpMethod.Post, _baseUrl + path);
         request.Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json");
         AddAuthHeader(request, "POST", path);
@@ -159,10 +163,18 @@ public class BridgeCalendarProvider : ICalendarProvider
 
     private async Task DeleteAsync(string path)
     {
+        path = AppendAccountParam(path);
         var request = new HttpRequestMessage(HttpMethod.Delete, _baseUrl + path);
         AddAuthHeader(request, "DELETE", path);
         var response = await _client.SendAsync(request);
         await HandleResponseAsync(response);
+    }
+
+    private string AppendAccountParam(string path)
+    {
+        if (string.IsNullOrEmpty(_bridgeAccount)) return path;
+        var separator = path.Contains('?') ? "&" : "?";
+        return $"{path}{separator}account={Uri.EscapeDataString(_bridgeAccount)}";
     }
 
     private void AddAuthHeader(HttpRequestMessage request, string method, string path)

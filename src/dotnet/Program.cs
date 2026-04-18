@@ -411,6 +411,7 @@ var addScopesOption = new Option<string?>("--scopes") { Description = "Custom MS
 var addProviderOption = new Option<string?>("--provider") { Description = "Backend provider: \"graph\" (default) or \"bridge\"" };
 var addBridgeUrlOption = new Option<string?>("--bridge-url") { Description = "COM Bridge server URL (only for provider: bridge)" };
 var addBridgeSecretOption = new Option<string?>("--bridge-secret") { Description = "Shared secret for bridge authentication" };
+var addBridgeAccountOption = new Option<string?>("--bridge-account") { Description = "Bridge account name for multi-store routing (maps to accounts in bridge.json)" };
 addCommand.Arguments.Add(addAliasArg);
 addCommand.Options.Add(addClientIdOption);
 addCommand.Options.Add(addTenantOption);
@@ -419,6 +420,7 @@ addCommand.Options.Add(addScopesOption);
 addCommand.Options.Add(addProviderOption);
 addCommand.Options.Add(addBridgeUrlOption);
 addCommand.Options.Add(addBridgeSecretOption);
+addCommand.Options.Add(addBridgeAccountOption);
 
 addCommand.SetAction((parseResult) =>
 {
@@ -432,6 +434,7 @@ addCommand.SetAction((parseResult) =>
     var providerVal = parseResult.GetValue(addProviderOption);
     var bridgeUrlVal = parseResult.GetValue(addBridgeUrlOption);
     var bridgeSecretVal = parseResult.GetValue(addBridgeSecretOption);
+    var bridgeAccountVal = parseResult.GetValue(addBridgeAccountOption);
 
     if (string.IsNullOrEmpty(alias))
     {
@@ -490,7 +493,8 @@ addCommand.SetAction((parseResult) =>
 
     manager.AddAccount(alias, clientIdVal ?? "", tenantVal, email: "(not yet authenticated)",
         mode: mode, scopes: customScopes,
-        provider: providerVal, bridgeUrl: bridgeUrlVal, bridgeSecret: bridgeSecretVal);
+        provider: providerVal, bridgeUrl: bridgeUrlVal, bridgeSecret: bridgeSecretVal,
+        bridgeAccount: bridgeAccountVal);
 
     var modeLabel = readOnly ? " (read-only)" : "";
     if (isJson)
@@ -652,6 +656,7 @@ var setTenantOption = new Option<string?>("--tenant") { Description = "Change Az
 var setProviderOption = new Option<string?>("--provider") { Description = "Backend provider: \"graph\" or \"bridge\"" };
 var setBridgeUrlOption = new Option<string?>("--bridge-url") { Description = "COM Bridge server URL" };
 var setBridgeSecretOption = new Option<string?>("--bridge-secret") { Description = "Shared secret for bridge authentication" };
+var setBridgeAccountOption = new Option<string?>("--bridge-account") { Description = "Bridge account name for multi-store routing" };
 setCommand.Arguments.Add(setAliasArg);
 setCommand.Options.Add(setReadOnlyOption);
 setCommand.Options.Add(setModeOption);
@@ -661,6 +666,7 @@ setCommand.Options.Add(setTenantOption);
 setCommand.Options.Add(setProviderOption);
 setCommand.Options.Add(setBridgeUrlOption);
 setCommand.Options.Add(setBridgeSecretOption);
+setCommand.Options.Add(setBridgeAccountOption);
 
 setCommand.SetAction((parseResult) =>
 {
@@ -693,6 +699,7 @@ setCommand.SetAction((parseResult) =>
     var providerVal = parseResult.GetValue(setProviderOption);
     var bridgeUrlVal = parseResult.GetValue(setBridgeUrlOption);
     var bridgeSecretVal = parseResult.GetValue(setBridgeSecretOption);
+    var bridgeAccountVal = parseResult.GetValue(setBridgeAccountOption);
 
     // Validate provider value if specified
     if (!string.IsNullOrEmpty(providerVal)
@@ -754,12 +761,17 @@ setCommand.SetAction((parseResult) =>
         account.BridgeSecret = bridgeSecretVal;
     }
 
+    if (!string.IsNullOrEmpty(bridgeAccountVal))
+    {
+        account.BridgeAccount = bridgeAccountVal;
+    }
+
     if (!readOnly && string.IsNullOrEmpty(modeVal) && string.IsNullOrEmpty(scopesVal)
         && string.IsNullOrEmpty(clientIdVal) && string.IsNullOrEmpty(tenantVal)
         && string.IsNullOrEmpty(providerVal) && string.IsNullOrEmpty(bridgeUrlVal)
-        && string.IsNullOrEmpty(bridgeSecretVal))
+        && string.IsNullOrEmpty(bridgeSecretVal) && string.IsNullOrEmpty(bridgeAccountVal))
     {
-        Console.Error.WriteLine("Error: No settings to update. Use --read-only, --mode, --scopes, --client-id, --tenant, --provider, --bridge-url, or --bridge-secret.");
+        Console.Error.WriteLine("Error: No settings to update. Use --read-only, --mode, --scopes, --client-id, --tenant, --provider, --bridge-url, --bridge-secret, or --bridge-account.");
         Environment.ExitCode = 1;
         return;
     }

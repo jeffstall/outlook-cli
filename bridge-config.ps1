@@ -35,6 +35,7 @@ param(
     [string]$Alias = "bridge",
     [int]$Port = 8465,
     [string]$BridgeUrl = "",
+    [string]$BridgeAccount = "",
     [switch]$RotateSecret,
     [string]$OutlookCliBin = ""
 )
@@ -104,11 +105,15 @@ Write-Host "Wrote $bridgeJsonPath" -ForegroundColor Green
 
 # Register the CLI account with provider: bridge
 Write-Host "`nConfiguring CLI account '$Alias'..." -ForegroundColor Cyan
-& $OutlookCliBin account add $Alias `
-    --client-id "not-used" `
-    --provider bridge `
-    --bridge-url $BridgeUrl `
-    --bridge-secret $secret
+$addArgs = @("account", "add", $Alias,
+    "--client-id", "not-used",
+    "--provider", "bridge",
+    "--bridge-url", $BridgeUrl,
+    "--bridge-secret", $secret)
+if ($BridgeAccount) {
+    $addArgs += @("--bridge-account", $BridgeAccount)
+}
+& $OutlookCliBin @addArgs
 
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Failed to configure CLI account. Exit code: $LASTEXITCODE"
