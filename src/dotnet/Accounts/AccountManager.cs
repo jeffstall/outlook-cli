@@ -294,6 +294,22 @@ public class AccountManager
         Save();
     }
 
+    /// <summary>
+    /// Update just the email field of an existing account.
+    ///
+    /// WHY a dedicated method: bridge accounts discover their email from the
+    /// bridge health endpoint. We cache it in accounts.json so it displays
+    /// correctly even when the bridge is offline.
+    /// </summary>
+    public void UpdateAccountEmail(string alias, string email)
+    {
+        if (_data.Accounts.TryGetValue(alias, out var account))
+        {
+            account.Email = email;
+            Save();
+        }
+    }
+
     /// <summary>List all configured accounts.</summary>
     public List<AccountConfig> ListAccounts()
     {

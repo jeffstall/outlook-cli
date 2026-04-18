@@ -491,7 +491,10 @@ addCommand.SetAction((parseResult) =>
         customScopes = scopesVal.Split(',').Select(s => s.Trim()).Where(s => s.Length > 0).ToList();
     }
 
-    manager.AddAccount(alias, clientIdVal ?? "", tenantVal, email: "(not yet authenticated)",
+    // WHY null for bridge: bridge accounts discover email from the health endpoint.
+    // Setting a placeholder like "(not yet authenticated)" would display incorrectly.
+    var emailVal = isBridge ? null : "(not yet authenticated)";
+    manager.AddAccount(alias, clientIdVal ?? "", tenantVal, email: emailVal,
         mode: mode, scopes: customScopes,
         provider: providerVal, bridgeUrl: bridgeUrlVal, bridgeSecret: bridgeSecretVal,
         bridgeAccount: bridgeAccountVal);
@@ -629,12 +632,14 @@ listAccountsCommand.SetAction(async (parseResult) =>
 
     if (isJson)
     {
-        var acctArray = new JsonArray();
+        // WHY dictionary (not array): allows direct access like accounts.test.email
+        // without searching through an array. Keyed by alias for easy lookup.
+        var acctDict = new JsonObject();
         foreach (var acct in accounts)
-            acctArray.Add(JsonNode.Parse(JsonSerializer.Serialize(acct, OutlookCliJsonContext.Default.AccountConfig)));
+            acctDict[acct.Alias] = JsonNode.Parse(JsonSerializer.Serialize(acct, OutlookCliJsonContext.Default.AccountConfig));
         Console.WriteLine(new JsonObject
         {
-            ["accounts"] = acctArray,
+            ["accounts"] = acctDict,
             ["defaultAccount"] = defaultAlias
         }.ToJsonString(OutlookCliJsonContext.Default.Options));
     }
@@ -679,6 +684,11 @@ listAccountsCommand.SetAction(async (parseResult) =>
                             var doc = JsonDocument.Parse(json);
                             if (doc.RootElement.TryGetProperty("email", out var emailProp) && emailProp.ValueKind == JsonValueKind.String)
                                 email = emailProp.GetString();
+
+                            // WHY cache email: so it displays correctly even when bridge is offline.
+                            // Only update if we got a new, non-empty email from the bridge.
+                            if (!string.IsNullOrEmpty(email) && email != acct.Email)
+                                manager.UpdateAccountEmail(acct.Alias, email);
                         }
                         else
                         {
@@ -690,6 +700,12 @@ listAccountsCommand.SetAction(async (parseResult) =>
                         bridgeStatus = "offline";
                     }
                 }
+                // WHY fallback chain: live email → cached email → "(bridge)"
+                // WHY filter "(not yet authenticated)": legacy bridge accounts stored this
+                // placeholder before we started caching real emails from the health endpoint.
+                var cachedEmail = acct.Email;
+                if (cachedEmail == "(not yet authenticated)") cachedEmail = null;
+                var displayEmail = email ?? cachedEmail ?? "(bridge)";
                 var accountTag = !string.IsNullOrEmpty(acct.BridgeAccount)
                     ? $" → {acct.BridgeAccount}" : "";
                 // WHY show host:port (not full URL): keeps the provider column compact.
@@ -698,7 +714,7 @@ listAccountsCommand.SetAction(async (parseResult) =>
                 {
                     try { hostPort = new Uri(acct.BridgeUrl).Authority; } catch { hostPort = acct.BridgeUrl; }
                 }
-                rows.Add((marker, alias, email ?? "(bridge)", $"bridge: {bridgeStatus} ({hostPort}{accountTag})"));
+                rows.Add((marker, alias, displayEmail, $"bridge: {bridgeStatus} ({hostPort}{accountTag})"));
             }
             else
             {
