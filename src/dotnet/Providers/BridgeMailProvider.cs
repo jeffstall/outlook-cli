@@ -57,7 +57,12 @@ public class BridgeMailProvider : IMailProvider
         // WHY hasMore (not @odata.nextLink): the bridge uses a simpler pagination model
         // than Graph API. We convert to the same HasNextLink boolean the CLI expects.
         bool hasMore = result.TryGetProperty("hasMore", out var hm) && hm.GetBoolean();
-        return (result, hasMore);
+
+        // WHY extract "value" array: the bridge wraps messages in { "value": [...] }
+        // matching Graph API shape. The CLI output formatter expects a raw JSON array,
+        // not the wrapper object. Without this extraction, MailList renders "No messages found."
+        var messages = result.TryGetProperty("value", out var val) ? val : result;
+        return (messages, hasMore);
     }
 
     public async Task<JsonElement?> GetMessageAsync(string messageId, bool preferPlainText = false)
@@ -71,7 +76,8 @@ public class BridgeMailProvider : IMailProvider
         var url = $"/api/mail/search?query={Uri.EscapeDataString(query)}&top={top}&skip={skip}";
         var result = await GetAsync(url);
         bool hasMore = result.TryGetProperty("hasMore", out var hm) && hm.GetBoolean();
-        return (result, hasMore);
+        var messages = result.TryGetProperty("value", out var val) ? val : result;
+        return (messages, hasMore);
     }
 
     public async Task<JsonElement?> ListFoldersAsync()
