@@ -335,6 +335,35 @@ describe('Bridge Account List Display', () => {
     const accountTag = acct.bridgeAccount ? ` → ${acct.bridgeAccount}` : '';
     expect(accountTag).toBe('');
   });
+
+  it('should display cached email when bridge is offline', () => {
+    // WHY: email is cached in accounts.json after a successful health check.
+    // When bridge is offline, the cached email should be shown instead of "(bridge)".
+    const acct = {
+      alias: 'work',
+      provider: 'bridge',
+      bridgeUrl: 'http://localhost:8465',
+      email: 'jstall@microsoft.com',
+    };
+
+    // Simulate offline: no live email from health check
+    const liveEmail = null;
+    const displayEmail = liveEmail || acct.email || '(bridge)';
+    expect(displayEmail).toBe('jstall@microsoft.com');
+  });
+
+  it('should show (bridge) only when email was never cached', () => {
+    const acct = {
+      alias: 'work',
+      provider: 'bridge',
+      bridgeUrl: 'http://localhost:8465',
+      email: null,
+    };
+
+    const liveEmail = null;
+    const displayEmail = liveEmail || acct.email || '(bridge)';
+    expect(displayEmail).toBe('(bridge)');
+  });
 });
 
 // ── Test Matrix Dimension ───────────────────────────────────────────────

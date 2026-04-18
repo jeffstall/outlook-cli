@@ -75,7 +75,9 @@ export function registerAccountCommands(program) {
       }
 
       const accountInfo = {
-        email: '(not yet authenticated)',
+        // WHY null for bridge: bridge accounts discover email from the health endpoint.
+        // Setting a placeholder like "(not yet authenticated)" would display incorrectly.
+        email: isBridge ? null : '(not yet authenticated)',
         tenantId: options.tenant || 'common',
         clientId: clientId || '',
         mode: options.readOnly ? 'read-only' : 'full',
@@ -166,7 +168,9 @@ export function registerAccountCommands(program) {
       const defaultAlias = manager.getDefaultAlias();
 
       if (globalOpts.json) {
-        formatOutput({ accounts, defaultAccount: defaultAlias }, { json: true });
+        // WHY dictionary (not array): allows direct access like accounts.test.email
+        // without searching through an array. The internal data model is already a dict.
+        formatOutput({ accounts: manager.data.accounts, defaultAccount: defaultAlias }, { json: true });
       } else {
         if (accounts.length === 0) {
           console.log('No accounts configured. Run `outlook-cli account add <alias> --client-id <id>` to add one.');
@@ -200,6 +204,11 @@ export function registerAccountCommands(program) {
                   // in the health response so we can display it without separate auth.
                   const json = await resp.json();
                   if (json.email) email = json.email;
+
+                  // WHY cache email: so it displays correctly even when bridge is offline.
+                  if (email && email !== acct.email) {
+                    manager.upsertAccount(acct.alias, { email });
+                  }
                 } else {
                   bridgeStatus = `error (${resp.status})`;
                 }
@@ -213,7 +222,11 @@ export function registerAccountCommands(program) {
             if (acct.bridgeUrl) {
               try { const u = new URL(acct.bridgeUrl); hostPort = u.host; } catch { hostPort = acct.bridgeUrl; }
             }
-            rows.push({ marker, alias, email: email || '(bridge)', provider: `bridge: ${bridgeStatus} (${hostPort}${accountTag})` });
+            // WHY fallback chain: live email → cached email → "(bridge)"
+            // WHY filter placeholder: legacy bridge accounts stored "(not yet authenticated)"
+            const cachedEmail = acct.email === '(not yet authenticated)' ? null : acct.email;
+            const displayEmail = email || cachedEmail || '(bridge)';
+            rows.push({ marker, alias, email: displayEmail, provider: `bridge: ${bridgeStatus} (${hostPort}${accountTag})` });
           } else {
             const email = acct.email || '(not yet authenticated)';
             rows.push({ marker, alias, email, provider: 'M365' });

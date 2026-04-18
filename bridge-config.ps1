@@ -128,6 +128,9 @@ Write-Host "  Bridge port:    $Port"
 Write-Host "  CLI account:    $Alias"
 Write-Host "  Bridge URL:     $BridgeUrl"
 Write-Host ""
+Write-Host "Note: The bridge account email will be auto-discovered on first `account list`" -ForegroundColor DarkGray
+Write-Host "      while the bridge is running." -ForegroundColor DarkGray
+Write-Host ""
 
 # Ensure the C# binary is on PATH (bridge provider requires the C# runtime)
 $publishDir = Join-Path $repoRoot "publish\win-x64"
