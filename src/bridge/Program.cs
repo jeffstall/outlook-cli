@@ -719,7 +719,31 @@ app.Lifetime.ApplicationStopping.Register(() =>
     // dispatcher.Dispose() is handled by the using statement
 });
 
-await app.RunAsync();
+try
+{
+    await app.RunAsync();
+}
+catch (IOException ex) when (ex.InnerException is System.Net.Sockets.SocketException
+    { SocketErrorCode: System.Net.Sockets.SocketError.AddressAlreadyInUse })
+{
+    // WHY catch specifically AddressAlreadyInUse: this is the most common startup error —
+    // a previous bridge instance is still running, or another process is on the port.
+    // The raw .NET stack trace is unhelpful. Give an actionable message instead.
+    Console.Error.WriteLine($"\n❌ Port {config.Port} is already in use.");
+    Console.Error.WriteLine("Another bridge instance may be running, or another process is using this port.");
+    Console.Error.WriteLine("  → Stop the existing bridge: .\\bridge-stop.ps1");
+    Console.Error.WriteLine($"  → Or change the port in ~/.outlook-cli/bridge.json");
+    Environment.ExitCode = 1;
+}
+catch (Exception ex)
+{
+    // WHY catch-all with friendly message: unhandled .NET exceptions produce multi-page stack
+    // traces that are not actionable for end users. Log the root cause in one line, and point
+    // to verbose logging for diagnostics.
+    Console.Error.WriteLine($"\n❌ Bridge failed: {ex.GetBaseException().Message}");
+    Console.Error.WriteLine("Run with DOTNET_ENVIRONMENT=Development for detailed diagnostics.");
+    Environment.ExitCode = 1;
+}
 
 // ── Contact Search Helpers ──────────────────────────────────────────
 

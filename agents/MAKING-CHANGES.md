@@ -619,9 +619,11 @@ Use this checklist for every commit that changes behavior:
 
 ```
 □ All npm test pass (~750 tests)
-□ If C# changed: dotnet build succeeds
-□ If C# changed: NativeAOT binary republished
+□ If C# changed: dotnet build succeeds (CLI and bridge)
+□ If C# changed: NativeAOT CLI binary republished
+□ If bridge changed: COM Bridge binary republished (stop bridge first!)
 □ If C# changed: npm test passes AGAIN with fresh binary
+□ Published binaries verified with --version or --help
 □ New behavior has tests (both unit and binary if applicable)
 □ Error messages are actionable ("Run `outlook-cli X` to fix" not just "Error")
 □ No secrets, tokens, or personal data in code or test fixtures
@@ -717,7 +719,10 @@ Run through this checklist before pushing any change. Not every item applies to 
 - [ ] If Node.js code changed: relevant unit tests added/updated in `test/node/`
 - [ ] If C# code changed: `dotnet build src\dotnet` succeeds with 0 errors
 - [ ] If C# code changed: NativeAOT binary republished (`dotnet publish ... -o publish\win-x64`)
+- [ ] If bridge changed: bridge binary republished (`dotnet publish src\bridge -c Release -r win-x64 -o publish-bridge`)
+- [ ] If bridge changed: stop running bridge FIRST (`.\bridge-stop.ps1`) — file locks prevent overwrite
 - [ ] If C# code changed: `npm test` passes again (binary tests run against fresh publish)
+- [ ] Published binaries verified (`publish\win-x64\outlook-cli.exe --version`)
 - [ ] If new type added in C#: registered in `OutlookCliJsonContext.cs`
 - [ ] If CLI interface changed: both Node.js and C# implementations updated
 - [ ] If CLI interface changed: `test/shared/cli.test.js` updated

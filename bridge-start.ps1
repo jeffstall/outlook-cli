@@ -28,6 +28,16 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+# ── Check for already-running bridge ─────────────────────────────────
+# WHY check both process and port: a stale non-bridge process could be on the port,
+# or a bridge from a different install path could be running. Either case should block.
+$existingBridge = Get-Process -Name "outlook-bridge" -ErrorAction SilentlyContinue
+if ($existingBridge) {
+    Write-Host "Bridge is already running (PID: $($existingBridge.Id))." -ForegroundColor Yellow
+    Write-Host "Use .\bridge-stop.ps1 to stop it first, or connect to the existing instance." -ForegroundColor Yellow
+    exit 0
+}
+
 # Resolve bridge executable path
 if (-not $BridgePath) {
     $BridgePath = Join-Path $PSScriptRoot "publish-bridge"
@@ -60,6 +70,16 @@ Write-Host "Starting COM Bridge..." -ForegroundColor Cyan
 Write-Host "  Executable: $bridgeExe"
 Write-Host "  Port: $port"
 Write-Host ""
+
+# Check if port is already in use (catches non-bridge processes on our port)
+$portInUse = Get-NetTCPConnection -LocalPort $port -ErrorAction SilentlyContinue
+if ($portInUse) {
+    $pid = $portInUse[0].OwningProcess
+    $procName = (Get-Process -Id $pid -ErrorAction SilentlyContinue).ProcessName
+    Write-Host "Port $port is already in use by process '$procName' (PID: $pid)." -ForegroundColor Red
+    Write-Host "Stop the process or use a different port in ~/.outlook-cli/bridge.json." -ForegroundColor Yellow
+    exit 1
+}
 
 # Start the bridge process
 $process = Start-Process -FilePath $bridgeExe -WorkingDirectory $BridgePath -PassThru -NoNewWindow

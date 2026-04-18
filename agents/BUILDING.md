@@ -488,6 +488,11 @@ See `agents/COMMON-PITFALLS.md` §19 for the full migration table from beta4 to 
 
 After making changes to both implementations, follow this full validation sequence. Skipping steps (especially the NativeAOT republish) is one of the most common sources of broken commits.
 
+> **⚠️ MANDATORY: You MUST publish ALL binaries after EVERY code change.**
+> The user's PATH resolves to published binaries — not debug builds or `dotnet run`.
+> If you change code and forget to republish, the user runs stale binaries and your
+> changes appear broken. This has caused real debugging sessions. **No exceptions.**
+
 ```powershell
 # 1. Run all Node.js tests — establishes baseline
 npm test
@@ -495,18 +500,23 @@ npm test
 
 # 2. Build C# implementation — catches compile errors
 dotnet build src\dotnet\OutlookCli.csproj
-# Expected: Build succeeded. 0 Warning(s). 0 Error(s).
+dotnet build src\bridge\Microsoft.M365Tool.Bridge.csproj
 
-# 3. Publish NativeAOT binary — CRITICAL: must be done after EVERY C# change
+# 3. Publish NativeAOT CLI binary — CRITICAL: must be done after EVERY C# change
 dotnet publish src\dotnet\OutlookCli.csproj -r win-x64 --self-contained /p:PublishAot=true -o publish\win-x64
 # Expected: ~10 MB binary at publish\win-x64\outlook-cli.exe
 # This step takes 30-60 seconds. Do not skip it.
 
-# 4. Run all tests AGAIN — the dotnet/ tests now run against your freshly published binary
+# 4. Publish COM Bridge binary — CRITICAL: must also be done after EVERY bridge change
+dotnet publish src\bridge\Microsoft.M365Tool.Bridge.csproj -c Release -r win-x64 -o publish-bridge
+# Expected: outlook-bridge.exe at publish-bridge\outlook-bridge.exe
+# NOTE: Stop any running bridge process FIRST (.\bridge-stop.ps1) — file locks prevent overwrite.
+
+# 5. Run all tests AGAIN — the dotnet/ tests now run against your freshly published binary
 npm test
 # Expected: All tests pass, including test/dotnet/native-binary.test.js
 
-# 5. Verify both runtimes produce the same output for key commands
+# 6. Verify both runtimes produce the same output for key commands
 node bin\outlook-cli.js --version
 publish\win-x64\outlook-cli.exe --version
 # Both should print the same version string
