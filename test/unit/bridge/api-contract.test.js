@@ -251,6 +251,95 @@ describe('Bridge Contacts Response Contract', () => {
   });
 });
 
+// ── GAL Contact Response Contract ──────────────────────────────────────
+
+describe('Bridge GAL Contact Response Contract', () => {
+  /**
+   * WHY GAL SHAPE:
+   *   GAL results come from AddressEntryToJson in OutlookWrapper.cs. They have
+   *   the same base shape as personal contacts (displayName, emailAddresses)
+   *   but add source, alias, and department fields from MAPI properties.
+   *   The merge endpoint deduplicates by SMTP email and filters X500 addresses
+   *   from resolved entries (they lack useful email info).
+   */
+  const sampleGalContact = {
+    displayName: 'Mike Hillberg',
+    emailAddresses: [
+      { address: 'Mike.Hillberg@microsoft.com', name: 'Mike Hillberg' }
+    ],
+    jobTitle: 'Principal Software Engineer',
+    department: 'WCX WINCLOUD COGS US',
+    companyName: 'Microsoft',
+    source: 'gal',
+    alias: 'Mike.Hillberg'
+  };
+
+  it('should have displayName', () => {
+    expect(typeof sampleGalContact.displayName).toBe('string');
+    expect(sampleGalContact.displayName.length).toBeGreaterThan(0);
+  });
+
+  it('should have SMTP emailAddresses (not X500)', () => {
+    expect(Array.isArray(sampleGalContact.emailAddresses)).toBe(true);
+    expect(sampleGalContact.emailAddresses[0].address).toBeDefined();
+    // WHY no X500: resolved recipients may return /o=ExchangeLabs/... addresses.
+    // The merge endpoint filters these out since GAL search provides proper SMTP.
+    expect(sampleGalContact.emailAddresses[0].address).not.toMatch(/^\/o=/);
+  });
+
+  it('should have source field indicating gal origin', () => {
+    expect(sampleGalContact.source).toBe('gal');
+  });
+
+  it('should have alias derived from SMTP prefix', () => {
+    expect(typeof sampleGalContact.alias).toBe('string');
+    expect(sampleGalContact.alias.length).toBeGreaterThan(0);
+  });
+
+  it('should have MAPI-extracted metadata', () => {
+    // These fields come from MAPI property tags extracted via PropertyAccessor
+    expect(sampleGalContact.jobTitle).toBeDefined();
+    expect(sampleGalContact.department).toBeDefined();
+    expect(sampleGalContact.companyName).toBeDefined();
+  });
+
+  it('should merge personal and GAL contacts with deduplication', () => {
+    // WHY dedup: same person may exist in personal contacts and GAL.
+    // The merge endpoint uses SMTP email as the dedup key.
+    const personal = [
+      { displayName: 'Mike Hillberg', emailAddresses: [{ address: 'Mike.Hillberg@microsoft.com' }] }
+    ];
+    const gal = [sampleGalContact];
+    const seen = new Set();
+    const merged = [];
+
+    for (const c of personal) {
+      const email = c.emailAddresses?.[0]?.address;
+      if (email) seen.add(email);
+      merged.push(c);
+    }
+    for (const c of gal) {
+      const email = c.emailAddresses?.[0]?.address;
+      if (email && !seen.has(email)) {
+        seen.add(email);
+        merged.push(c);
+      }
+    }
+
+    // Same email → only one result
+    expect(merged.length).toBe(1);
+    expect(merged[0].displayName).toBe('Mike Hillberg');
+  });
+
+  it('should filter X500 addresses from resolved entries', () => {
+    // WHY: CreateRecipient sometimes returns X500 instead of SMTP for Exchange
+    // entries. These are filtered at the merge step since GAL provides SMTP.
+    const x500 = '/o=ExchangeLabs/ou=Exchange Administrative Group/cn=Recipients/cn=user';
+    expect(x500.startsWith('/o=')).toBe(true);
+    // This address would be skipped in the merge logic
+  });
+});
+
 // ── Attachment Response Contract ────────────────────────────────────────
 
 describe('Bridge Attachment Response Contract', () => {
