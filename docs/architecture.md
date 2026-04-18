@@ -296,7 +296,7 @@ Set `provider: "bridge"` in `accounts.json` to route an account through the COM 
 | Mail folders | ✅ | ✅ | |
 | Calendar events/create/delete | ✅ | ✅ | |
 | Calendar list calendars | ✅ | ⚠️ | Bridge returns hardcoded "default" — COM has no equivalent |
-| Contacts search | ✅ | ✅ | Bridge uses DASL filter |
+| Contacts search | ✅ | ✅ | Bridge searches GAL via `CreateRecipient`+`Resolve` and `AddressEntries` iteration, plus personal contacts folder. Graph uses People API. |
 | Delegate access (`--as`) | ✅ | ❌ | Not supported via COM |
 | Watch mode (delta queries) | ✅ | ❌ | Bridge uses poll-based checking |
 | Attachments | ✅ | ✅ | |
