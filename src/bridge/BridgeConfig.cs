@@ -63,6 +63,25 @@ public class BridgeConfig
     [JsonPropertyName("sendControls")]
     public SendControlsConfig? SendControls { get; set; }
 
+    /// <summary>
+    /// Named account mappings: alias → Outlook store identifier.
+    ///
+    /// WHY ACCOUNT MAP:
+    ///   Outlook profiles can have multiple stores (accounts). The CLI sends
+    ///   ?account=work which maps to a specific Outlook store via its StoreID.
+    ///   Without this map, the bridge always uses the default store.
+    ///
+    /// Example bridge.json:
+    ///   "accounts": {
+    ///     "work": { "storeId": "0000000038..." },
+    ///     "shared": { "storeId": "0000000047..." }
+    ///   }
+    ///
+    /// Use GET /api/stores to discover available store IDs.
+    /// </summary>
+    [JsonPropertyName("accounts")]
+    public Dictionary<string, BridgeAccountConfig>? Accounts { get; set; }
+
     /// <summary>Returns true if the bridge is in read-only mode.</summary>
     [JsonIgnore]
     public bool IsReadOnly => string.Equals(Mode, "read-only", StringComparison.OrdinalIgnoreCase);
@@ -115,4 +134,21 @@ public class SendControlsConfig
     /// <summary>Require a non-empty subject line.</summary>
     [JsonPropertyName("requireSubject")]
     public bool RequireSubject { get; set; } = false;
+}
+
+/// <summary>
+/// Per-account configuration for multi-store routing.
+///
+/// WHY storeId (not display name):
+///   Display names can change and aren't guaranteed unique. StoreID is a stable,
+///   opaque identifier assigned by MAPI that uniquely identifies a store within
+///   the Outlook profile. Use GET /api/stores to discover available StoreIDs.
+/// </summary>
+public class BridgeAccountConfig
+{
+    /// <summary>
+    /// Outlook Store ID to route requests to. Obtained from GET /api/stores.
+    /// </summary>
+    [JsonPropertyName("storeId")]
+    public string StoreId { get; set; } = "";
 }

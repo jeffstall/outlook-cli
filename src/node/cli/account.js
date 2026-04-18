@@ -42,6 +42,7 @@ export function registerAccountCommands(program) {
     .option('--provider <type>', 'backend provider: "graph" (default) or "bridge"')
     .option('--bridge-url <url>', 'COM Bridge server URL (only for provider: bridge)')
     .option('--bridge-secret <secret>', 'shared secret for bridge authentication')
+    .option('--bridge-account <name>', 'bridge account name for multi-store routing')
     .action(async (alias, options) => {
       const globalOpts = program.opts();
       const manager = getAccountManager();
@@ -83,6 +84,7 @@ export function registerAccountCommands(program) {
       if (provider) accountInfo.provider = provider;
       if (options.bridgeUrl) accountInfo.bridgeUrl = options.bridgeUrl;
       if (options.bridgeSecret) accountInfo.bridgeSecret = options.bridgeSecret;
+      if (options.bridgeAccount) accountInfo.bridgeAccount = options.bridgeAccount;
 
       // Custom scopes override the mode preset
       if (options.scopes) {
@@ -189,6 +191,7 @@ export function registerAccountCommands(program) {
     .option('--provider <type>', 'backend provider: "graph" or "bridge"')
     .option('--bridge-url <url>', 'COM Bridge server URL')
     .option('--bridge-secret <secret>', 'shared secret for bridge authentication')
+    .option('--bridge-account <name>', 'bridge account name for multi-store routing')
     .action((alias, options) => {
       const globalOpts = program.opts();
       const manager = getAccountManager();
@@ -246,8 +249,12 @@ export function registerAccountCommands(program) {
         updates.bridgeSecret = options.bridgeSecret;
       }
 
+      if (options.bridgeAccount) {
+        updates.bridgeAccount = options.bridgeAccount;
+      }
+
       if (Object.keys(updates).length === 0) {
-        console.error('Error: No settings to update. Use --read-only, --mode, --scopes, --client-id, --tenant, --provider, --bridge-url, or --bridge-secret.');
+        console.error('Error: No settings to update. Use --read-only, --mode, --scopes, --client-id, --tenant, --provider, --bridge-url, --bridge-secret, or --bridge-account.');
         process.exit(1);
       }
 

@@ -100,7 +100,7 @@ public static class ProviderFactory
                 $"Account \"{account.Alias}\" uses provider: \"bridge\" but bridgeUrl is not set. " +
                 "Add bridgeUrl (e.g., \"http://machine-a:8465\") to the account in accounts.json.");
 
-        return new BridgeMailProvider(account.BridgeUrl, account.BridgeSecret ?? "");
+        return new BridgeMailProvider(account.BridgeUrl, account.BridgeSecret ?? "", account.BridgeAccount);
     }
 
     private static BridgeCalendarProvider CreateBridgeCalendarProvider(AccountConfig account)
@@ -110,7 +110,7 @@ public static class ProviderFactory
                 $"Account \"{account.Alias}\" uses provider: \"bridge\" but bridgeUrl is not set. " +
                 "Add bridgeUrl (e.g., \"http://machine-a:8465\") to the account in accounts.json.");
 
-        return new BridgeCalendarProvider(account.BridgeUrl, account.BridgeSecret ?? "");
+        return new BridgeCalendarProvider(account.BridgeUrl, account.BridgeSecret ?? "", account.BridgeAccount);
     }
 
     private static BridgeContactsProvider CreateBridgeContactsProvider(AccountConfig account)
@@ -120,6 +120,6 @@ public static class ProviderFactory
                 $"Account \"{account.Alias}\" uses provider: \"bridge\" but bridgeUrl is not set. " +
                 "Add bridgeUrl (e.g., \"http://machine-a:8465\") to the account in accounts.json.");
 
-        return new BridgeContactsProvider(account.BridgeUrl, account.BridgeSecret ?? "");
+        return new BridgeContactsProvider(account.BridgeUrl, account.BridgeSecret ?? "", account.BridgeAccount);
     }
 }

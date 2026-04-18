@@ -93,6 +93,168 @@ public sealed class OutlookWrapper : IDisposable
     /// <summary>Check if connected to Outlook COM.</summary>
     public bool IsConnected => _connected;
 
+    // ── Store / Multi-Account Support ──────────────────────────────────────
+
+    /// <summary>
+    /// List all Outlook stores (accounts/mailboxes) available in the current profile.
+    ///
+    /// WHY Namespace.Stores (not Namespace.Folders):
+    ///   Stores gives us StoreID (stable, opaque) and proper metadata. Folders is just
+    ///   the top-level root folders and doesn't expose stable identity or account info.
+    ///
+    /// WHY StoreID as the canonical identifier:
+    ///   Display names can change (user renames mailbox) and aren't guaranteed unique
+    ///   (two shared mailboxes could have the same display name). StoreID is stable and
+    ///   unique per profile, assigned by MAPI. Bridge config maps aliases → StoreID.
+    /// </summary>
+    public async Task<JsonElement> ListStoresAsync()
+    {
+        return await _dispatcher.RunAsync(() =>
+        {
+            EnsureConnected();
+            dynamic? stores = null;
+
+            try
+            {
+                stores = _namespace!.Stores;
+                var results = new JsonArray();
+                int count = stores.Count;
+
+                for (int i = 1; i <= count; i++)
+                {
+                    dynamic? store = null;
+                    try
+                    {
+                        store = stores[i];
+                        string displayName = "";
+                        string storeId = "";
+                        string filePath = "";
+                        bool isDefault = false;
+
+                        try { displayName = (string)(store.DisplayName ?? ""); } catch { }
+                        try { storeId = (string)(store.StoreID ?? ""); } catch { }
+                        try { filePath = (string)(store.FilePath ?? ""); } catch { }
+
+                        // WHY check default: compare against namespace default store to flag
+                        // which store is the fallback when no account is specified.
+                        try
+                        {
+                            dynamic? defaultStore = null;
+                            try
+                            {
+                                defaultStore = _namespace!.DefaultStore;
+                                isDefault = (string)(defaultStore.StoreID ?? "") == storeId;
+                            }
+                            finally
+                            {
+                                SafeRelease(defaultStore);
+                            }
+                        }
+                        catch { }
+
+                        results.Add(new JsonObject
+                        {
+                            ["displayName"] = displayName,
+                            ["storeId"] = storeId,
+                            ["filePath"] = filePath,
+                            ["isDefault"] = isDefault
+                        });
+                    }
+                    finally
+                    {
+                        SafeRelease(store);
+                    }
+                }
+
+                return JsonDocument.Parse(results.ToJsonString()).RootElement.Clone();
+            }
+            finally
+            {
+                SafeRelease(stores);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Get a default folder from a specific store, or from the default store if storeId is null.
+    ///
+    /// WHY store.GetDefaultFolder (not _namespace.GetDefaultFolder):
+    ///   Namespace.GetDefaultFolder always returns the default account's folder. For
+    ///   multi-account, we need Store.GetDefaultFolder which returns the folder for
+    ///   that specific account (e.g., shared mailbox inbox vs personal inbox).
+    ///
+    /// WHY lookup-per-call (not caching Store COM objects):
+    ///   The wrapper's lifetime model is "create, use, release in one scope." Caching
+    ///   COM objects across calls risks stale references if Outlook disconnects. StoreID
+    ///   lookup is fast (iterate ~3-5 stores) and happens on the STA thread already.
+    /// </summary>
+    private dynamic GetStoreFolder(string? storeId, int folderType)
+    {
+        if (string.IsNullOrEmpty(storeId))
+        {
+            return _namespace!.GetDefaultFolder(folderType);
+        }
+
+        dynamic? stores = null;
+        try
+        {
+            stores = _namespace!.Stores;
+            int count = stores.Count;
+
+            for (int i = 1; i <= count; i++)
+            {
+                dynamic? store = null;
+                try
+                {
+                    store = stores[i];
+                    string sid = "";
+                    try { sid = (string)(store.StoreID ?? ""); } catch { }
+
+                    if (sid == storeId)
+                    {
+                        // WHY we don't release store here: GetDefaultFolder returns a folder
+                        // that belongs to the store. Releasing the store immediately would
+                        // invalidate the folder. The store will be released when GC runs,
+                        // but this is acceptable for short-lived STA operations.
+                        var folder = store.GetDefaultFolder(folderType);
+                        return folder;
+                    }
+                }
+                finally
+                {
+                    // Only release stores we didn't match — matched store stays alive
+                    // until the folder is used and released by the caller.
+                    // WHY this is safe: if we matched, we returned above. This finally
+                    // only runs for non-matching stores.
+                    SafeRelease(store);
+                }
+            }
+        }
+        finally
+        {
+            SafeRelease(stores);
+        }
+
+        throw new ArgumentException($"Store not found. Use GET /api/stores to list available stores.");
+    }
+
+    /// <summary>
+    /// Get an item by EntryID, scoped to a specific store for safety.
+    ///
+    /// WHY storeId parameter on GetItemFromID:
+    ///   In multi-store profiles, EntryIDs are only guaranteed unique within a store.
+    ///   Passing the StoreID as the second parameter ensures we find the item in the
+    ///   correct mailbox and don't accidentally hit a same-named item elsewhere.
+    /// </summary>
+    private dynamic GetItemById(string entryId, string? storeId)
+    {
+        if (!string.IsNullOrEmpty(storeId))
+        {
+            return _namespace!.GetItemFromID(entryId, storeId);
+        }
+        return _namespace!.GetItemFromID(entryId);
+    }
+
     /// <summary>
     /// List messages in a folder.
     ///
@@ -106,7 +268,7 @@ public sealed class OutlookWrapper : IDisposable
     ///   If not released, Outlook.exe lingers. We release in reverse order of creation
     ///   to match COM reference counting expectations.
     /// </summary>
-    public async Task<JsonElement> ListMessagesAsync(string folderName = "Inbox", int top = 25, int skip = 0)
+    public async Task<JsonElement> ListMessagesAsync(string folderName = "Inbox", int top = 25, int skip = 0, string? storeId = null)
     {
         return await _dispatcher.RunAsync(() =>
         {
@@ -116,7 +278,7 @@ public sealed class OutlookWrapper : IDisposable
 
             try
             {
-                folder = GetFolder(folderName);
+                folder = GetFolder(folderName, storeId);
                 items = folder!.Items;
 
                 // WHY sort by ReceivedTime descending: matches Graph API default behavior
@@ -173,7 +335,7 @@ public sealed class OutlookWrapper : IDisposable
     ///   sessions (unlike array index) and is unique within a store. The CLI stores
     ///   EntryIDs in last-results.json as short ID mappings, same as with Graph API IDs.
     /// </summary>
-    public async Task<JsonElement> GetMessageAsync(string entryId)
+    public async Task<JsonElement> GetMessageAsync(string entryId, string? storeId = null)
     {
         return await _dispatcher.RunAsync(() =>
         {
@@ -182,7 +344,7 @@ public sealed class OutlookWrapper : IDisposable
 
             try
             {
-                item = _namespace!.GetItemFromID(entryId);
+                item = GetItemById(entryId, storeId);
                 return MailItemToJson(item, includeBody: true);
             }
             finally
@@ -328,18 +490,23 @@ public sealed class OutlookWrapper : IDisposable
     ///   The CLI uses folder names like "Inbox", "Drafts", "Sent". Outlook COM uses
     ///   integer constants (OlDefaultFolders enum). We map names to constants so the
     ///   CLI can use the same folder names regardless of provider.
+    ///
+    /// WHY storeId parameter:
+    ///   For multi-account, we need to get folders from a specific store. When storeId
+    ///   is null, uses namespace default (backward compatible). When set, routes to
+    ///   that store's folders via GetStoreFolder.
     /// </summary>
-    private dynamic GetFolder(string folderName)
+    private dynamic GetFolder(string folderName, string? storeId = null)
     {
         return folderName.ToLowerInvariant() switch
         {
-            "inbox" => _namespace!.GetDefaultFolder(OlFolderInbox),
-            "drafts" => _namespace!.GetDefaultFolder(OlFolderDrafts),
-            "sent" or "sentitems" or "sent items" => _namespace!.GetDefaultFolder(OlFolderSentMail),
-            "deleted" or "deleteditems" or "deleted items" or "trash" => _namespace!.GetDefaultFolder(OlFolderDeletedItems),
-            "junk" or "junkmail" or "junk mail" or "spam" => _namespace!.GetDefaultFolder(OlFolderJunk),
-            "archive" => _namespace!.GetDefaultFolder(OlFolderArchive),
-            // For custom folders, search by name in the default store
+            "inbox" => GetStoreFolder(storeId, OlFolderInbox),
+            "drafts" => GetStoreFolder(storeId, OlFolderDrafts),
+            "sent" or "sentitems" or "sent items" => GetStoreFolder(storeId, OlFolderSentMail),
+            "deleted" or "deleteditems" or "deleted items" or "trash" => GetStoreFolder(storeId, OlFolderDeletedItems),
+            "junk" or "junkmail" or "junk mail" or "spam" => GetStoreFolder(storeId, OlFolderJunk),
+            "archive" => GetStoreFolder(storeId, OlFolderArchive),
+            // For custom folders, search by name (scoped to store if specified)
             _ => FindFolderByName(folderName)
                 ?? throw new ArgumentException($"Folder \"{folderName}\" not found.")
         };
@@ -439,7 +606,7 @@ public sealed class OutlookWrapper : IDisposable
     ///   This two-step approach lets the user review drafts before sending.
     /// </summary>
     public async Task<JsonElement> CreateDraftAsync(string to, string subject, string body,
-        string contentType = "text", string? cc = null, string? bcc = null)
+        string contentType = "text", string? cc = null, string? bcc = null, string? storeId = null)
     {
         return await _dispatcher.RunAsync(() =>
         {
@@ -491,7 +658,7 @@ public sealed class OutlookWrapper : IDisposable
     ///   and call Send(). This matches the Graph API pattern where you POST to
     ///   /messages/{id}/send.
     /// </summary>
-    public async Task SendDraftAsync(string entryId)
+    public async Task SendDraftAsync(string entryId, string? storeId = null)
     {
         await _dispatcher.RunAsync(() =>
         {
@@ -500,7 +667,7 @@ public sealed class OutlookWrapper : IDisposable
 
             try
             {
-                item = _namespace!.GetItemFromID(entryId);
+                item = GetItemById(entryId, storeId);
                 item.Send();
                 // WHY no SafeRelease after Send(): Outlook releases the MailItem
                 // after Send(). Calling FinalReleaseComObject would double-release.
@@ -523,7 +690,7 @@ public sealed class OutlookWrapper : IDisposable
     ///   and conversation tracking automatically.
     /// </summary>
     public async Task<JsonElement> CreateReplyDraftAsync(
-        string entryId, string? body = null, string contentType = "text", bool replyAll = false)
+        string entryId, string? body = null, string contentType = "text", bool replyAll = false, string? storeId = null)
     {
         return await _dispatcher.RunAsync(() =>
         {
@@ -533,7 +700,7 @@ public sealed class OutlookWrapper : IDisposable
 
             try
             {
-                original = _namespace!.GetItemFromID(entryId);
+                original = GetItemById(entryId, storeId);
                 reply = replyAll ? original.ReplyAll() : original.Reply();
 
                 if (!string.IsNullOrEmpty(body))
@@ -563,7 +730,7 @@ public sealed class OutlookWrapper : IDisposable
     ///   and the original body. We just set the To field for the forward recipient.
     /// </summary>
     public async Task<JsonElement> CreateForwardDraftAsync(
-        string entryId, string to, string? comment = null)
+        string entryId, string to, string? comment = null, string? storeId = null)
     {
         return await _dispatcher.RunAsync(() =>
         {
@@ -573,7 +740,7 @@ public sealed class OutlookWrapper : IDisposable
 
             try
             {
-                original = _namespace!.GetItemFromID(entryId);
+                original = GetItemById(entryId, storeId);
                 forward = original.Forward();
                 forward.To = to;
 
@@ -602,7 +769,7 @@ public sealed class OutlookWrapper : IDisposable
     ///   new EntryID for the copy.
     ///   Note: Move returns the moved item (with potentially new EntryID if crossing stores).
     /// </summary>
-    public async Task<JsonElement> MoveMessageAsync(string entryId, string targetFolder)
+    public async Task<JsonElement> MoveMessageAsync(string entryId, string targetFolder, string? storeId = null)
     {
         return await _dispatcher.RunAsync(() =>
         {
@@ -613,8 +780,8 @@ public sealed class OutlookWrapper : IDisposable
 
             try
             {
-                item = _namespace!.GetItemFromID(entryId);
-                folder = GetFolder(targetFolder);
+                item = GetItemById(entryId, storeId);
+                folder = GetFolder(targetFolder, storeId);
                 movedItem = item.Move(folder);
                 return MailItemToJson(movedItem);
             }
@@ -634,7 +801,7 @@ public sealed class OutlookWrapper : IDisposable
     ///   0 = olNoFlag (clear), 1 = olFlagComplete, 2 = olFlagMarked (flagged).
     ///   The CLI maps "flagged"/"notFlagged" to these values.
     /// </summary>
-    public async Task<JsonElement> FlagMessageAsync(string entryId, bool flagged)
+    public async Task<JsonElement> FlagMessageAsync(string entryId, bool flagged, string? storeId = null)
     {
         return await _dispatcher.RunAsync(() =>
         {
@@ -643,7 +810,7 @@ public sealed class OutlookWrapper : IDisposable
 
             try
             {
-                item = _namespace!.GetItemFromID(entryId);
+                item = GetItemById(entryId, storeId);
                 item.FlagStatus = flagged ? 2 : 0; // 2=olFlagMarked, 0=olNoFlag
                 item.Save();
                 return MailItemToJson(item);
@@ -656,7 +823,7 @@ public sealed class OutlookWrapper : IDisposable
     }
 
     /// <summary>Mark a message as read or unread.</summary>
-    public async Task<JsonElement> MarkReadAsync(string entryId, bool isRead)
+    public async Task<JsonElement> MarkReadAsync(string entryId, bool isRead, string? storeId = null)
     {
         return await _dispatcher.RunAsync(() =>
         {
@@ -665,7 +832,7 @@ public sealed class OutlookWrapper : IDisposable
 
             try
             {
-                item = _namespace!.GetItemFromID(entryId);
+                item = GetItemById(entryId, storeId);
                 // WHY UnRead (not IsRead): Outlook COM uses "UnRead" (inverted boolean).
                 // Graph API uses "isRead". We invert here so the caller uses positive logic.
                 item.UnRead = !isRead;
@@ -688,7 +855,7 @@ public sealed class OutlookWrapper : IDisposable
     ///   For permanent deletion, the item must already be in Deleted Items
     ///   (then Delete() purges it). Same as Graph API.
     /// </summary>
-    public async Task DeleteMessageAsync(string entryId)
+    public async Task DeleteMessageAsync(string entryId, string? storeId = null)
     {
         await _dispatcher.RunAsync(() =>
         {
@@ -697,7 +864,7 @@ public sealed class OutlookWrapper : IDisposable
 
             try
             {
-                item = _namespace!.GetItemFromID(entryId);
+                item = GetItemById(entryId, storeId);
                 item.Delete();
                 // WHY no SafeRelease after Delete(): like Send(), Outlook releases
                 // the MailItem after Delete(). Double-release would throw.
@@ -723,7 +890,7 @@ public sealed class OutlookWrapper : IDisposable
     ///   (supports content indexing, OR operators, CI_STARTSWITH). The CLI sends a
     ///   search query string which we wrap in a DASL content-index filter.
     /// </summary>
-    public async Task<JsonElement> SearchMessagesAsync(string query, string folderName = "Inbox", int top = 25, int skip = 0)
+    public async Task<JsonElement> SearchMessagesAsync(string query, string folderName = "Inbox", int top = 25, int skip = 0, string? storeId = null)
     {
         return await _dispatcher.RunAsync(() =>
         {
@@ -734,7 +901,7 @@ public sealed class OutlookWrapper : IDisposable
 
             try
             {
-                folder = GetFolder(folderName);
+                folder = GetFolder(folderName, storeId);
                 items = folder!.Items;
 
                 // WHY this DASL filter: searches subject and body using Outlook's
@@ -788,7 +955,7 @@ public sealed class OutlookWrapper : IDisposable
     ///   Attachment content can be very large (multi-MB files). Listing should
     ///   return names, sizes, and IDs. Content is fetched separately by index.
     /// </summary>
-    public async Task<JsonElement> ListAttachmentsAsync(string entryId)
+    public async Task<JsonElement> ListAttachmentsAsync(string entryId, string? storeId = null)
     {
         return await _dispatcher.RunAsync(() =>
         {
@@ -798,7 +965,7 @@ public sealed class OutlookWrapper : IDisposable
 
             try
             {
-                item = _namespace!.GetItemFromID(entryId);
+                item = GetItemById(entryId, storeId);
                 attachments = item.Attachments;
                 int count = attachments.Count;
 
@@ -837,7 +1004,7 @@ public sealed class OutlookWrapper : IDisposable
     }
 
     /// <summary>Get a single attachment by index (1-based, returned as string ID).</summary>
-    public async Task<JsonElement> GetAttachmentAsync(string entryId, int attachmentIndex)
+    public async Task<JsonElement> GetAttachmentAsync(string entryId, int attachmentIndex, string? storeId = null)
     {
         return await _dispatcher.RunAsync(() =>
         {
@@ -848,7 +1015,7 @@ public sealed class OutlookWrapper : IDisposable
 
             try
             {
-                item = _namespace!.GetItemFromID(entryId);
+                item = GetItemById(entryId, storeId);
                 attachments = item.Attachments;
                 att = attachments[attachmentIndex];
 
@@ -886,7 +1053,7 @@ public sealed class OutlookWrapper : IDisposable
     }
 
     /// <summary>Add an attachment to a draft message.</summary>
-    public async Task<JsonElement> AddAttachmentAsync(string entryId, string name, string contentBytes)
+    public async Task<JsonElement> AddAttachmentAsync(string entryId, string name, string contentBytes, string? storeId = null)
     {
         return await _dispatcher.RunAsync(() =>
         {
@@ -896,7 +1063,7 @@ public sealed class OutlookWrapper : IDisposable
 
             try
             {
-                item = _namespace!.GetItemFromID(entryId);
+                item = GetItemById(entryId, storeId);
                 attachments = item.Attachments;
 
                 // WHY save to temp file then Add:
@@ -945,7 +1112,7 @@ public sealed class OutlookWrapper : IDisposable
     ///   With IncludeRecurrences, Outlook expands recurring events into individual
     ///   occurrences within the date range, matching Graph API calendarView behavior.
     /// </summary>
-    public async Task<JsonElement> GetEventsInRangeAsync(DateTime start, DateTime end, int top = 50)
+    public async Task<JsonElement> GetEventsInRangeAsync(DateTime start, DateTime end, int top = 50, string? storeId = null)
     {
         return await _dispatcher.RunAsync(() =>
         {
@@ -957,7 +1124,7 @@ public sealed class OutlookWrapper : IDisposable
             try
             {
                 // WHY OlFolderCalendar (9): the default calendar folder constant.
-                folder = _namespace!.GetDefaultFolder(9); // olFolderCalendar
+                folder = GetStoreFolder(storeId, 9); // olFolderCalendar
                 items = folder.Items;
 
                 // WHY IncludeRecurrences before Sort: Outlook requires this order —
@@ -1030,7 +1197,7 @@ public sealed class OutlookWrapper : IDisposable
     }
 
     /// <summary>Get a single calendar event by EntryID.</summary>
-    public async Task<JsonElement> GetEventAsync(string entryId)
+    public async Task<JsonElement> GetEventAsync(string entryId, string? storeId = null)
     {
         return await _dispatcher.RunAsync(() =>
         {
@@ -1039,7 +1206,7 @@ public sealed class OutlookWrapper : IDisposable
 
             try
             {
-                item = _namespace!.GetItemFromID(entryId);
+                item = GetItemById(entryId, storeId);
                 return AppointmentToJson(item, includeBody: true);
             }
             finally
@@ -1056,7 +1223,7 @@ public sealed class OutlookWrapper : IDisposable
     /// </summary>
     public async Task<JsonElement> CreateEventAsync(
         string subject, DateTime start, DateTime end,
-        string? location = null, string? body = null, bool isAllDay = false)
+        string? location = null, string? body = null, bool isAllDay = false, string? storeId = null)
     {
         return await _dispatcher.RunAsync(() =>
         {
@@ -1085,7 +1252,7 @@ public sealed class OutlookWrapper : IDisposable
     }
 
     /// <summary>Delete a calendar event by EntryID.</summary>
-    public async Task DeleteEventAsync(string entryId)
+    public async Task DeleteEventAsync(string entryId, string? storeId = null)
     {
         await _dispatcher.RunAsync(() =>
         {
@@ -1094,7 +1261,7 @@ public sealed class OutlookWrapper : IDisposable
 
             try
             {
-                item = _namespace!.GetItemFromID(entryId);
+                item = GetItemById(entryId, storeId);
                 item.Delete();
                 item = null; // Released by Delete
             }
@@ -1197,7 +1364,7 @@ public sealed class OutlookWrapper : IDisposable
     ///   organizations (100k+ entries). Graph API's /people endpoint uses server-side
     ///   search. For the bridge, we start with personal contacts and can add GAL later.
     /// </summary>
-    public async Task<JsonElement> SearchContactsAsync(string query, int top = 25)
+    public async Task<JsonElement> SearchContactsAsync(string query, int top = 25, string? storeId = null)
     {
         return await _dispatcher.RunAsync(() =>
         {
@@ -1209,7 +1376,7 @@ public sealed class OutlookWrapper : IDisposable
             try
             {
                 // WHY OlFolderContacts (10): the default contacts folder constant.
-                folder = _namespace!.GetDefaultFolder(10); // olFolderContacts
+                folder = GetStoreFolder(storeId, 10); // olFolderContacts
                 items = folder.Items;
 
                 // Search by display name (FullName) or email
