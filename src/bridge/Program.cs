@@ -436,7 +436,11 @@ app.MapGet("/api/calendar/events", async (string? start, string? end, int? top) 
     }
     catch (Exception ex)
     {
-        return Results.Problem(ex.Message, statusCode: 500);
+        // WHY include full exception chain: COM errors often have generic messages
+        // like "The operation failed." — the inner exception and stack trace are
+        // essential for diagnosing COM interop issues.
+        var detail = ex.ToString();
+        return Results.Problem(detail, statusCode: 500);
     }
 });
 
