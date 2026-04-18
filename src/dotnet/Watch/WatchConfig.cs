@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace OutlookCli.Watch;
+namespace Microsoft.M365Tool.Cli.Watch;
 
 /// <summary>
 /// Loads and validates watch configuration JSON files.

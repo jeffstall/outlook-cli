@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace OutlookCli.Watch;
+namespace Microsoft.M365Tool.Cli.Watch;
 
 /// <summary>
 /// Multi-job watch orchestrator. Loads a watch config, creates shared GraphClients
@@ -9,10 +9,10 @@ namespace OutlookCli.Watch;
 public class WatchManager
 {
     private readonly WatchConfigData _config;
-    private readonly Func<string, OutlookCli.Graph.GraphClient> _createClient;
+    private readonly Func<string, Microsoft.M365Tool.Cli.Graph.GraphClient> _createClient;
     private readonly bool _jsonl;
 
-    public WatchManager(WatchConfigData config, Func<string, OutlookCli.Graph.GraphClient> createClient, bool jsonl = false)
+    public WatchManager(WatchConfigData config, Func<string, Microsoft.M365Tool.Cli.Graph.GraphClient> createClient, bool jsonl = false)
     {
         _config = config;
         _createClient = createClient;
@@ -25,7 +25,7 @@ public class WatchManager
         Console.Error.WriteLine($"Starting {_config.Watches.Count} watch job(s)...");
 
         // Create shared GraphClients per unique account
-        var clients = new Dictionary<string, OutlookCli.Graph.GraphClient>(StringComparer.OrdinalIgnoreCase);
+        var clients = new Dictionary<string, Microsoft.M365Tool.Cli.Graph.GraphClient>(StringComparer.OrdinalIgnoreCase);
         foreach (var watch in _config.Watches)
         {
             if (!clients.ContainsKey(watch.Account))
@@ -58,12 +58,12 @@ public class WatchManager
 public class WatchJob
 {
     private readonly WatchEntry _watch;
-    private readonly OutlookCli.Graph.GraphClient _client;
+    private readonly Microsoft.M365Tool.Cli.Graph.GraphClient _client;
     private readonly DeltaService _delta;
     private readonly ActionExecutor _actions;
     private readonly bool _jsonl;
 
-    public WatchJob(WatchEntry watch, OutlookCli.Graph.GraphClient client, bool jsonl)
+    public WatchJob(WatchEntry watch, Microsoft.M365Tool.Cli.Graph.GraphClient client, bool jsonl)
     {
         _watch = watch;
         _client = client;

@@ -18,7 +18,7 @@
 using System.Security.Cryptography;
 using System.Text;
 
-namespace OutlookCli.Security;
+namespace Microsoft.M365Tool.Common.Security;
 
 public static class CryptoService
 {

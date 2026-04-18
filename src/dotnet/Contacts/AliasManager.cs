@@ -23,7 +23,9 @@
 
 using System.Text.Json;
 
-namespace OutlookCli.Contacts;
+using Microsoft.M365Tool.Common;
+
+namespace Microsoft.M365Tool.Cli.Contacts;
 
 public static class AliasManager
 {

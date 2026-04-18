@@ -20,6 +20,10 @@ package-lock.json
 # .NET / C# build artifacts
 src/dotnet/**/bin/
 src/dotnet/**/obj/
+src/common/**/bin/
+src/common/**/obj/
+src/bridge/**/bin/
+src/bridge/**/obj/
 publish/
 *.user
 *.suo

@@ -24,7 +24,7 @@
 
 using Microsoft.Identity.Client;
 
-namespace OutlookCli.Auth;
+namespace Microsoft.M365Tool.Cli.Auth;
 
 public static class MsalClientFactory
 {

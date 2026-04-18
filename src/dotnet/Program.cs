@@ -24,16 +24,17 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Identity.Client;
-using OutlookCli;
-using OutlookCli.Accounts;
-using OutlookCli.Auth;
-using OutlookCli.Contacts;
-using OutlookCli.Database;
-using OutlookCli.Errors;
-using OutlookCli.Graph;
-using OutlookCli.Output;
-using OutlookCli.Security;
-using OutlookCli.Watch;
+using Microsoft.M365Tool.Cli;
+using Microsoft.M365Tool.Cli.Accounts;
+using Microsoft.M365Tool.Cli.Auth;
+using Microsoft.M365Tool.Cli.Contacts;
+using Microsoft.M365Tool.Cli.Database;
+using Microsoft.M365Tool.Common.Errors;
+using Microsoft.M365Tool.Cli.Graph;
+using Microsoft.M365Tool.Cli.Output;
+using Microsoft.M365Tool.Common.Security;
+using Microsoft.M365Tool.Cli.Security;
+using Microsoft.M365Tool.Cli.Watch;
 
 // ── Version stamp (staleness detection) ────────────────
 VersionInfo.StampVersion();
@@ -818,7 +819,7 @@ readCommand.SetAction(async (parseResult) =>
         // Redact PII if requested
         if (redactPii && message.HasValue)
         {
-            var redactor = new OutlookCli.Security.Redactor();
+            var redactor = new Microsoft.M365Tool.Common.Security.Redactor();
             var obj = JsonNode.Parse(message.Value.GetRawText())?.AsObject();
             if (obj != null)
             {

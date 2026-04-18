@@ -1,7 +1,7 @@
 using Microsoft.Data.Sqlite;
 using SQLitePCL;
 
-namespace OutlookCli.Database;
+namespace Microsoft.M365Tool.Cli.Database;
 
 /// <summary>
 /// SQLite database manager for outlook-cli.

@@ -34,11 +34,13 @@
 /// </summary>
 
 using Microsoft.Identity.Client;
-using OutlookCli.Accounts;
-using OutlookCli.Security;
+using Microsoft.M365Tool.Cli.Accounts;
+using Microsoft.M365Tool.Common.Security;
 using System.Runtime.InteropServices;
 
-namespace OutlookCli.Auth;
+using Microsoft.M365Tool.Common;
+
+namespace Microsoft.M365Tool.Cli.Auth;
 
 public static class TokenCacheHelper
 {

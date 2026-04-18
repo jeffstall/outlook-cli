@@ -32,9 +32,9 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace OutlookCli.Accounts;
+using Microsoft.M365Tool.Common;
 
-// Note: OutlookCliJsonContext is in the OutlookCli namespace (same assembly)
+namespace Microsoft.M365Tool.Cli.Accounts;
 
 /// <summary>
 /// Represents a single account configuration entry in accounts.json.

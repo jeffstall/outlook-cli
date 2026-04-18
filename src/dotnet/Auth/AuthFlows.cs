@@ -29,7 +29,7 @@ using System.Runtime.InteropServices;
 using System.Web;
 using Microsoft.Identity.Client;
 
-namespace OutlookCli.Auth;
+namespace Microsoft.M365Tool.Cli.Auth;
 
 /// <summary>
 /// Exception thrown when the pre-flight device code check detects an authority mismatch

@@ -1,0 +1,28 @@
+<!-- WHY a separate shared library:
+     Both outlook-cli.exe (CLI) and outlook-bridge.exe (COM Bridge server) need the same
+     security, error handling, and file I/O utilities. Duplicating code across projects
+     is a maintenance hazard — a bug fix in Redactor or CryptoService must apply to both.
+     
+     WHY these specific settings:
+     - net8.0: matches the CLI project; both must target the same framework
+     - ImplicitUsings/Nullable: moved files rely on implicit BCL usings (System, System.IO, etc.)
+     - NativeAOT compatible: no reflection, uses [GeneratedRegex] source generators
+       so the CLI can still publish as NativeAOT while referencing this library
+     - IsAotCompatible: tells the trimmer this library is safe to trim
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Microsoft.M365Tool.Common</RootNamespace>
+
+    <!-- WHY IsAotCompatible: signals to NativeAOT trimmer that all public APIs in this
+         library are safe for ahead-of-time compilation. The library uses no reflection,
+         dynamic code generation, or runtime type loading — all serialization uses
+         source generators ([GeneratedRegex], [JsonSerializable]). -->
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+</Project>

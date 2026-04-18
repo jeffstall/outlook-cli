@@ -18,7 +18,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace OutlookCli.Graph;
+namespace Microsoft.M365Tool.Cli.Graph;
 
 public static class MailService
 {

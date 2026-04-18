@@ -3,7 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 
-namespace OutlookCli.Graph;
+namespace Microsoft.M365Tool.Cli.Graph;
 
 /// <summary>
 /// OneDrive Graph API operations — list, upload, download, search files.

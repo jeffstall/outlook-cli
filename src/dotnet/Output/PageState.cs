@@ -1,7 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace OutlookCli.Output;
+using Microsoft.M365Tool.Common;
+
+namespace Microsoft.M365Tool.Cli.Output;
 
 /// <summary>
 /// Stores pagination cursor state so --page next/prev works across CLI invocations.

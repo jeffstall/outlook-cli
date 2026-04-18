@@ -1,6 +1,8 @@
 using System.Text.Json;
 
-namespace OutlookCli.Watch;
+using Microsoft.M365Tool.Common;
+
+namespace Microsoft.M365Tool.Cli.Watch;
 
 /// <summary>
 /// Delta query engine for Microsoft Graph API.
@@ -10,10 +12,10 @@ namespace OutlookCli.Watch;
 /// </summary>
 public class DeltaService
 {
-    private readonly OutlookCli.Graph.GraphClient _client;
+    private readonly Microsoft.M365Tool.Cli.Graph.GraphClient _client;
     private readonly DeltaStore _store;
 
-    public DeltaService(OutlookCli.Graph.GraphClient client, DeltaStore store)
+    public DeltaService(Microsoft.M365Tool.Cli.Graph.GraphClient client, DeltaStore store)
     {
         _client = client;
         _store = store;

@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace OutlookCli.Watch;
+namespace Microsoft.M365Tool.Cli.Watch;
 
 /// <summary>
 /// Executes watch rule actions sequentially.
@@ -30,9 +30,9 @@ namespace OutlookCli.Watch;
 /// </summary>
 public class ActionExecutor
 {
-    private readonly OutlookCli.Graph.GraphClient _client;
+    private readonly Microsoft.M365Tool.Cli.Graph.GraphClient _client;
 
-    public ActionExecutor(OutlookCli.Graph.GraphClient client)
+    public ActionExecutor(Microsoft.M365Tool.Cli.Graph.GraphClient client)
     {
         _client = client;
     }

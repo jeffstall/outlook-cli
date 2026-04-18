@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>outlook-cli</AssemblyName>
-    <RootNamespace>OutlookCli</RootNamespace>
+    <RootNamespace>Microsoft.M365Tool.Cli</RootNamespace>
     <Version>2.0.0</Version>
     <Description>Cross-platform CLI for Microsoft Outlook via Graph API (C# implementation)</Description>
 
@@ -33,6 +33,14 @@
   <ItemGroup>
     <TrimmerRootAssembly Include="SQLitePCLRaw.provider.e_sqlite3" />
     <TrimmerRootAssembly Include="SQLitePCLRaw.core" />
+  </ItemGroup>
+
+  <!-- WHY ProjectReference to Common: shared code (AtomicFileHelper, CryptoService, Redactor,
+       error types) lives in a separate library so that both the CLI and the COM Bridge server
+       can reference the same source of truth. Without this, bug fixes would need to be
+       duplicated across projects. -->
+  <ItemGroup>
+    <ProjectReference Include="..\common\Microsoft.M365Tool.Common.csproj" />
   </ItemGroup>
 
   <ItemGroup>
