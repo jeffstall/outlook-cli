@@ -44,7 +44,17 @@ Alice Williams                 alice.w@example.com            Fabrikam Inc
 ]
 ```
 
-**Search scope:** Personal Microsoft accounts search contacts only. Work/school (Entra ID) accounts also search the organization's Global Address List (GAL), which includes everyone in the directory.
+**Search scope:** Personal Microsoft accounts search contacts only. Work/school (Entra ID) accounts also search the organization's Global Address List (GAL), which includes everyone in the directory. Bridge accounts search the GAL via Outlook COM `CreateRecipient`+`Resolve` (alias resolution) and GAL `AddressEntries` iteration (multi-result), merging results with personal contacts and deduplicating by SMTP email.
+
+**Bridge GAL search** returns additional fields: `source` (`"gal"` or `"personal"`), `alias` (email prefix), `department`, and `companyName` extracted from MAPI properties.
+
+```bash
+# Search by alias — finds "Mike Hillberg" from "mikehill"
+outlook-cli contacts search mikehill --account bridge
+
+# Search by display name
+outlook-cli contacts search "Mike Hillberg" --account bridge --json
+```
 
 ---
 
