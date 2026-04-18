@@ -1246,8 +1246,255 @@ public sealed class OutlookWrapper : IDisposable
     }
 
     /// <summary>
-    /// Convert a ContactItem to JSON matching Graph API people/contact shape.
+    /// Resolve a name/alias to a contact using Outlook's built-in name resolution.
+    ///
+    /// WHY CreateRecipient + Resolve: this is the same mechanism Outlook uses when you
+    /// type a name in the To: field. It searches both the GAL (Global Address List) and
+    /// personal contacts, handles aliases ("mikehill"), partial names ("Mike Hill"), and
+    /// display names ("Mike Hillberg") — all in a single MAPI call. Much faster than
+    /// iterating GAL AddressEntries for large organizations (100k+ entries).
+    ///
+    /// WHY SMTPAddress via PropertyAccessor: AddressEntry.Address returns an X500 address
+    /// for Exchange users (e.g., /o=ExchangeOrg/ou=First Administrative Group/cn=...).
+    /// The SMTP email must be read via the PR_SMTP_ADDRESS MAPI property (0x39FE001F).
     /// </summary>
+    public async Task<JsonElement> ResolveRecipientAsync(string query)
+    {
+        return await _dispatcher.RunAsync(() =>
+        {
+            EnsureConnected();
+            dynamic? recipient = null;
+
+            try
+            {
+                recipient = _namespace!.CreateRecipient(query);
+                recipient.Resolve();
+
+                var results = new JsonArray();
+
+                if ((bool)recipient.Resolved)
+                {
+                    dynamic? entry = null;
+                    try
+                    {
+                        entry = recipient.AddressEntry;
+                        results.Add(AddressEntryToJson(entry));
+                    }
+                    finally
+                    {
+                        SafeRelease(entry);
+                    }
+                }
+
+                return JsonDocument.Parse(results.ToJsonString()).RootElement.Clone();
+            }
+            finally
+            {
+                SafeRelease(recipient);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Search the Global Address List for contacts matching a query.
+    ///
+    /// WHY GAL SEARCH (in addition to CreateRecipient): CreateRecipient returns at most
+    /// one resolved match. For "list all Mikes" or ambiguous queries, we need to search
+    /// the GAL AddressEntries collection directly.
+    ///
+    /// WHY GetFirst/GetNext with name comparison (not Restrict): GAL AddressEntries.Restrict
+    /// with DASL filters is unreliable on some Exchange configurations. String comparison
+    /// on Name property via GetFirst/GetNext is slower but universally works.
+    ///
+    /// PERFORMANCE: We iterate GAL entries sequentially on the STA thread. For very large
+    /// organizations this could take seconds. The `top` limit caps results to prevent
+    /// excessive iteration. The CreateRecipient approach is preferred for single-match lookups.
+    /// </summary>
+    public async Task<JsonElement> SearchGalAsync(string query, int top = 10)
+    {
+        return await _dispatcher.RunAsync(() =>
+        {
+            EnsureConnected();
+            dynamic? addressLists = null;
+
+            try
+            {
+                addressLists = _namespace!.AddressLists;
+                dynamic? gal = null;
+
+                // WHY iterate to find GAL: AddressLists doesn't support lookup by type.
+                // AddressListType == 1 is olExchangeGlobalAddressList.
+                int listCount = addressLists.Count;
+                for (int i = 1; i <= listCount; i++)
+                {
+                    dynamic? list = null;
+                    try
+                    {
+                        list = addressLists[i];
+                        // olExchangeGlobalAddressList = 1
+                        if ((int)list.AddressListType == 1)
+                        {
+                            gal = list;
+                            break;
+                        }
+                    }
+                    finally
+                    {
+                        if (list != null && list != gal) SafeRelease(list);
+                    }
+                }
+
+                if (gal == null)
+                {
+                    // No GAL available (not connected to Exchange)
+                    return JsonDocument.Parse("[]").RootElement.Clone();
+                }
+
+                try
+                {
+                    var results = new JsonArray();
+                    dynamic? entries = null;
+
+                    try
+                    {
+                        entries = gal.AddressEntries;
+                        string queryLower = query.ToLowerInvariant();
+
+                        // WHY iterate with GetFirst/GetNext: AddressEntries collection
+                        // supports this pattern. We check each entry's Name against the
+                        // query with case-insensitive contains matching. This handles
+                        // aliases, partial names, and display names.
+                        //
+                        // WHY iterLimit: GAL can have 100k+ entries. We stop after checking
+                        // a reasonable number to prevent STA thread starvation. Users who
+                        // need more specific results should use a more specific query.
+                        int iterLimit = 5000;
+                        int checked_count = 0;
+                        dynamic? entry = null;
+
+                        try { entry = entries.GetFirst(); } catch { entry = null; }
+
+                        while (entry != null && results.Count < top && checked_count < iterLimit)
+                        {
+                            checked_count++;
+                            try
+                            {
+                                string name = "";
+                                try { name = (string)(entry.Name ?? ""); } catch { /* Name may be unavailable */ }
+
+                                if (name.ToLowerInvariant().Contains(queryLower))
+                                {
+                                    results.Add(AddressEntryToJson(entry));
+                                }
+                            }
+                            finally
+                            {
+                                SafeRelease(entry);
+                            }
+
+                            try { entry = entries.GetNext(); } catch { entry = null; }
+                        }
+
+                        if (entry != null) SafeRelease(entry);
+                    }
+                    finally
+                    {
+                        SafeRelease(entries);
+                    }
+
+                    return JsonDocument.Parse(results.ToJsonString()).RootElement.Clone();
+                }
+                finally
+                {
+                    SafeRelease(gal);
+                }
+            }
+            finally
+            {
+                SafeRelease(addressLists);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Convert a GAL AddressEntry to JSON matching Graph API people shape.
+    ///
+    /// WHY separate from ContactToJson: GAL AddressEntry has different properties than
+    /// ContactItem. AddressEntry exposes Name, Address (X500), and MAPI properties
+    /// via PropertyAccessor for SMTP email, job title, department, etc.
+    /// </summary>
+    private static JsonElement AddressEntryToJson(dynamic entry)
+    {
+        string name = "";
+        try { name = (string)(entry.Name ?? ""); } catch { }
+
+        string smtpAddress = "";
+        try
+        {
+            // WHY PR_SMTP_ADDRESS (0x39FE001F): the MAPI property tag for SMTP email.
+            // AddressEntry.Address returns X500 for Exchange users, not SMTP.
+            smtpAddress = (string)entry.PropertyAccessor.GetProperty(
+                "http://schemas.microsoft.com/mapi/proptag/0x39FE001F");
+        }
+        catch
+        {
+            // Fallback: try the Address property directly (works for SMTP-type entries)
+            try { smtpAddress = (string)(entry.Address ?? ""); } catch { }
+        }
+
+        string jobTitle = "";
+        try
+        {
+            // PR_TITLE (0x3A17001F) — job title MAPI property
+            jobTitle = (string)entry.PropertyAccessor.GetProperty(
+                "http://schemas.microsoft.com/mapi/proptag/0x3A17001F");
+        }
+        catch { }
+
+        string department = "";
+        try
+        {
+            // PR_DEPARTMENT_NAME (0x3A18001F) — department MAPI property
+            department = (string)entry.PropertyAccessor.GetProperty(
+                "http://schemas.microsoft.com/mapi/proptag/0x3A18001F");
+        }
+        catch { }
+
+        string company = "";
+        try
+        {
+            // PR_COMPANY_NAME (0x3A16001F) — company name MAPI property
+            company = (string)entry.PropertyAccessor.GetProperty(
+                "http://schemas.microsoft.com/mapi/proptag/0x3A16001F");
+        }
+        catch { }
+
+        // WHY alias extraction: the user wants to type "mikehill" and find "Mike Hillberg".
+        // The alias is typically the part before @ in the SMTP address.
+        string alias = "";
+        if (!string.IsNullOrEmpty(smtpAddress) && smtpAddress.Contains('@'))
+            alias = smtpAddress.Split('@')[0];
+
+        var obj = new JsonObject
+        {
+            ["displayName"] = name,
+            ["emailAddresses"] = new JsonArray
+            {
+                new JsonObject { ["address"] = smtpAddress, ["name"] = name }
+            },
+            ["jobTitle"] = jobTitle,
+            ["department"] = department,
+            ["companyName"] = company,
+            ["source"] = "gal"
+        };
+
+        // WHY include alias: allows the CLI to display the alias alongside the display name
+        // so users can see the short form they can use for future lookups.
+        if (!string.IsNullOrEmpty(alias))
+            obj["alias"] = alias;
+
+        return JsonDocument.Parse(obj.ToJsonString()).RootElement.Clone();
+    }
     private static JsonElement ContactToJson(dynamic item)
     {
         var obj = new JsonObject

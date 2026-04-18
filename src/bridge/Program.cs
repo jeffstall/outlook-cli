@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.M365Tool.Bridge;
 using Microsoft.M365Tool.Bridge.Com;
 using Microsoft.M365Tool.Bridge.Security;
@@ -503,12 +504,81 @@ app.MapGet("/api/contacts/search", async (string query, int? top) =>
 {
     try
     {
-        var contacts = await outlook.SearchContactsAsync(query, top ?? 25);
-        return Results.Ok(contacts);
+        var maxResults = top ?? 25;
+
+        // WHY three search strategies: each covers different scenarios.
+        // 1. CreateRecipient+Resolve: handles aliases ("mikehill" → "Mike Hillberg"),
+        //    fast single MAPI call, searches both GAL and contacts
+        // 2. GAL AddressEntries: returns multiple matches for broad queries ("Mike")
+        // 3. Personal contacts: local contacts folder, works offline
+        //
+        // Results are merged and deduplicated by SMTP address. Personal contacts
+        // take priority (more complete info: phone numbers, etc.).
+        var personalTask = outlook.SearchContactsAsync(query, maxResults);
+        var resolveTask = outlook.ResolveRecipientAsync(query);
+        var galTask = outlook.SearchGalAsync(query, maxResults);
+
+        // WHY sequential (not Task.WhenAll): all three run on the same STA thread
+        // via the dispatcher queue. They execute sequentially anyway — running them
+        // as separate tasks just queues them up.
+        var personal = await personalTask;
+        var resolved = await resolveTask;
+        var gal = await galTask;
+
+        // Merge: personal contacts first (richer data), then resolved, then GAL
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var merged = new JsonArray();
+
+        // Add personal contacts
+        if (personal.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var c in personal.EnumerateArray())
+            {
+                var email = GetPrimaryEmail(c);
+                if (!string.IsNullOrEmpty(email)) seen.Add(email);
+                if (merged.Count < maxResults)
+                    merged.Add(JsonDocument.Parse(c.GetRawText()).RootElement.Clone());
+            }
+        }
+
+        // Add resolved recipient (if not already in personal contacts).
+        // WHY skip X500: CreateRecipient sometimes fails to extract SMTP from Exchange
+        // entries and falls back to X500 (e.g. /o=ExchangeLabs/...). These are useless
+        // as contact results — the GAL search below will provide the proper SMTP entry.
+        if (resolved.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var c in resolved.EnumerateArray())
+            {
+                var email = GetPrimaryEmail(c);
+                if (!string.IsNullOrEmpty(email) && !email.StartsWith("/o=") && !seen.Contains(email))
+                {
+                    seen.Add(email);
+                    if (merged.Count < maxResults)
+                        merged.Add(JsonDocument.Parse(c.GetRawText()).RootElement.Clone());
+                }
+            }
+        }
+
+        // Add GAL results (if not already seen)
+        if (gal.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var c in gal.EnumerateArray())
+            {
+                var email = GetPrimaryEmail(c);
+                if (!string.IsNullOrEmpty(email) && !seen.Contains(email))
+                {
+                    seen.Add(email);
+                    if (merged.Count < maxResults)
+                        merged.Add(JsonDocument.Parse(c.GetRawText()).RootElement.Clone());
+                }
+            }
+        }
+
+        return Results.Ok(JsonDocument.Parse(merged.ToJsonString()).RootElement.Clone());
     }
     catch (Exception ex)
     {
-        return Results.Problem(ex.Message, statusCode: 500);
+        return Results.Problem(ex.ToString(), statusCode: 500);
     }
 });
 
@@ -534,6 +604,25 @@ app.Lifetime.ApplicationStopping.Register(() =>
 });
 
 await app.RunAsync();
+
+// ── Contact Search Helpers ──────────────────────────────────────────
+
+/// <summary>
+/// Extract the primary email address from a contact/GAL JSON element.
+/// WHY: used for deduplication when merging personal contacts, resolved
+/// recipients, and GAL results into a single response.
+/// </summary>
+static string? GetPrimaryEmail(JsonElement contact)
+{
+    if (contact.TryGetProperty("emailAddresses", out var emails) &&
+        emails.ValueKind == JsonValueKind.Array && emails.GetArrayLength() > 0)
+    {
+        var first = emails[0];
+        if (first.TryGetProperty("address", out var addr))
+            return addr.GetString();
+    }
+    return null;
+}
 
 // ── Send Controls Validation ────────────────────────────────────────
 
