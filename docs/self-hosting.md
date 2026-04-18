@@ -23,6 +23,7 @@ A step-by-step guide to setting up outlook-cli for yourself or your team. No pri
 15. [Rolling Out to Your Team](#15-rolling-out-to-your-team)
 16. [Enterprise Deployment](#16-enterprise-deployment)
 17. [Troubleshooting Quick Reference](#17-troubleshooting-quick-reference)
+18. [Enterprise COM Bridge Deployment](#18-enterprise-com-bridge-deployment)
 
 ---
 
@@ -1417,3 +1418,197 @@ Short IDs in `~/.outlook-cli/last-results.json` are overwritten every time any l
 - Check the operations log: `outlook-cli log search --status failed`
 - Review the docs: [architecture.md](architecture.md), [usage.md](usage.md), [SECURITY.md](SECURITY.md), [troubleshooting.md](troubleshooting.md)
 - File an issue: `https://github.com/jeffstall/outlook-cli/issues`
+
+---
+
+## 18. Enterprise COM Bridge Deployment
+
+For enterprise environments where Microsoft Graph API is blocked or unavailable — for example, on-premises Exchange without Graph API access, or corporate policies that prohibit Azure App Registrations — outlook-cli can connect through a **COM Bridge server** that communicates with Outlook Desktop installed on a Windows machine.
+
+### What is the COM Bridge?
+
+The COM Bridge is a small HTTP server (`src/bridge/`) that runs on a Windows machine with Outlook Desktop installed. It receives HMAC-authenticated HTTP requests from the CLI and translates them into Outlook COM automation calls. This gives you full mail, calendar, and contacts access without needing the Microsoft Graph API or Azure.
+
+```
+Your machine (any OS)              Windows machine (Bridge host)
+┌──────────────────┐               ┌─────────────────────────────┐
+│  outlook-cli     │  HTTP+HMAC    │  COM Bridge Server          │
+│  (Node.js or     │──────────────▶│  (ASP.NET Core)             │
+│   .NET binary)   │               │       │                     │
+└──────────────────┘               │       ▼                     │
+                                   │  Outlook Desktop (COM)      │
+                                   │       │                     │
+                                   │       ▼                     │
+                                   │  Exchange / Microsoft 365   │
+                                   └─────────────────────────────┘
+```
+
+### Prerequisites
+
+On the **bridge host machine** (Windows):
+- **Windows 10/11** or Windows Server 2019+
+- **Microsoft Outlook Desktop** (classic Outlook, not the new Outlook) — must be installed and signed in to your Exchange/M365 account
+- **.NET 8 SDK** (to build) or a pre-built binary
+- Outlook must be **running** in a user session (COM requires a logged-in desktop session — it cannot run as a headless Windows Service)
+
+On your **CLI machine** (any OS):
+- outlook-cli installed (Node.js or .NET version)
+- Network access to the bridge host on the configured port
+
+### Step 18.1: Build the Bridge
+
+On the bridge host machine:
+
+```powershell
+# Clone the repository (or copy the source)
+git clone https://github.com/jeffstall/outlook-cli.git
+cd outlook-cli
+
+# Build and publish
+dotnet publish src/bridge -c Release -o publish-bridge
+```
+
+This produces `publish-bridge/outlook-bridge.exe` (or similar — the actual binary name comes from the project).
+
+### Step 18.2: Generate a Shared Secret
+
+The bridge and CLI authenticate with a shared HMAC-SHA256 secret. Generate a strong random key:
+
+```powershell
+# PowerShell — generate a 64-character hex secret
+-join ((1..32) | ForEach-Object { '{0:x2}' -f (Get-Random -Max 256) })
+```
+
+```bash
+# Linux/Mac — generate a 64-character hex secret
+openssl rand -hex 32
+```
+
+Save this secret — you'll need it for both the bridge config and the CLI account config. **Treat it like a password.**
+
+### Step 18.3: Configure the Bridge
+
+Create a `bridge.json` file in the bridge directory (or next to the executable):
+
+```json
+{
+  "bridgeSecret": "your-64-char-hex-secret-from-step-2",
+  "port": 9080,
+  "accessMode": "read-write",
+  "sendControls": {
+    "maxRecipients": 25,
+    "requireSubject": true,
+    "allowedRecipients": ["*@contoso.com", "*@partner.com"],
+    "blockedRecipients": ["ceo@contoso.com"]
+  }
+}
+```
+
+| Setting | Description | Default |
+|---|---|---|
+| `bridgeSecret` | HMAC-SHA256 shared secret (required) | — |
+| `port` | HTTP port to listen on | `9080` |
+| `accessMode` | `read-write` or `read-only` | `read-write` |
+| `sendControls.maxRecipients` | Maximum recipients per message | `50` |
+| `sendControls.requireSubject` | Block sends without a subject | `false` |
+| `sendControls.allowedRecipients` | Glob patterns for allowed recipients | `["*"]` |
+| `sendControls.blockedRecipients` | Glob patterns for blocked recipients | `[]` |
+
+### Step 18.4: Start the Bridge
+
+```powershell
+# Start the bridge (Outlook must be running)
+cd publish-bridge
+.\Microsoft.M365Tool.Bridge.exe
+```
+
+The bridge will:
+1. Start a Kestrel HTTP server on the configured port
+2. Connect to Outlook Desktop via COM automation
+3. Log incoming requests to the console
+
+**Verify it's running:**
+
+```powershell
+# Health check (no authentication required)
+Invoke-RestMethod http://localhost:9080/health
+# Should return: { "status": "healthy", "outlook": "connected" }
+```
+
+### Step 18.5: Configure the CLI
+
+On your CLI machine, add a bridge-backed account:
+
+```bash
+# Add a bridge account
+outlook-cli account add work-bridge \
+  --client-id "not-used" \
+  --provider bridge \
+  --bridge-url "http://bridge-machine:9080" \
+  --bridge-secret "your-64-char-hex-secret"
+
+# Or edit ~/.outlook-cli/accounts.json directly:
+```
+
+```json
+{
+  "accounts": {
+    "work-bridge": {
+      "clientId": "not-used-for-bridge",
+      "provider": "bridge",
+      "bridgeUrl": "http://bridge-machine:9080",
+      "bridgeSecret": "your-64-char-hex-secret"
+    }
+  }
+}
+```
+
+### Step 18.6: Test the Connection
+
+```bash
+# List inbox via bridge
+outlook-cli mail inbox --account work-bridge
+
+# Read a message
+outlook-cli mail read 1 --account work-bridge
+
+# Search
+outlook-cli mail search "quarterly report" --account work-bridge
+
+# Calendar
+outlook-cli calendar today --account work-bridge
+```
+
+All standard commands work identically — the CLI doesn't know (or care) whether it's talking to Graph API or the bridge.
+
+### Security Considerations
+
+- **HMAC-SHA256**: Every request is signed with the shared secret. The bridge verifies the signature, a timestamp (±60s), and a random nonce to prevent replay attacks.
+- **Read-only mode**: Set `accessMode: "read-only"` to block all write operations (send, delete, move, etc.) at the bridge level, regardless of what the CLI requests.
+- **Send controls**: Even in read-write mode, the bridge enforces recipient whitelists/blocklists and a maximum recipient count.
+- **Network**: The bridge listens on HTTP (not HTTPS). For production, place it behind a reverse proxy with TLS, or restrict network access to trusted hosts.
+- **No credentials stored**: The bridge does not store any email credentials — it relies on Outlook Desktop's existing authentication session.
+
+### Running as a Startup Task
+
+To keep the bridge running automatically:
+
+```powershell
+# Task Scheduler — run at logon (requires user session for COM)
+$action = New-ScheduledTaskAction -Execute "C:\path\to\publish-bridge\Microsoft.M365Tool.Bridge.exe"
+$trigger = New-ScheduledTaskTrigger -AtLogon
+Register-ScheduledTask -TaskName "OutlookBridge" -Action $action -Trigger $trigger -Description "outlook-cli COM Bridge"
+```
+
+> **Important**: The bridge must run in an interactive user session because Outlook COM requires a desktop. It cannot run as a Windows Service without special configuration (e.g., enabling "Allow service to interact with desktop" — not recommended).
+
+### Troubleshooting Bridge Issues
+
+| Problem | Cause | Solution |
+|---|---|---|
+| `ECONNREFUSED` | Bridge not running or wrong port | Check bridge is running, verify port in bridge.json |
+| `401 Unauthorized` | HMAC secret mismatch | Ensure `bridgeSecret` matches in both bridge.json and accounts.json |
+| `403 Forbidden` | Read-only mode blocking writes | Change `accessMode` to `read-write` in bridge.json |
+| `500 COM Error` | Outlook not running or not signed in | Start Outlook Desktop and sign in to your account |
+| `Timestamp expired` | Clock skew between machines | Sync clocks via NTP (must be within 60 seconds) |
+| Empty inbox | Outlook profile not configured | Ensure Outlook has the correct email account configured |

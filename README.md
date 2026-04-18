@@ -14,6 +14,7 @@ Cross-platform CLI for Microsoft Outlook via the Microsoft Graph API, with dual 
 - 🖥️ **Cross-platform** — Mac, Linux, Windows; device code flow for headless VMs
 - 📊 **Multiple output formats** — text, json, markdown, html
 - 🤖 **AI agent integration** — OpenClaw / NanoClaw dual-mode (Skill + Channel Factory)
+- 🌉 **COM Bridge** — For enterprise environments where Graph API is blocked, connect via Outlook Desktop COM automation on Windows
 
 ## Quick Start
 
@@ -103,6 +104,7 @@ See [docs/usage/account.md](docs/usage/account.md) for the full account command 
 | [docs/WATCH-MODE.md](docs/WATCH-MODE.md) | Watch mode and rules engine |
 | [docs/JSON-INPUT.md](docs/JSON-INPUT.md) | JSON input file schemas for all commands |
 | [docs/DIRECTORY-STRUCTURE.md](docs/DIRECTORY-STRUCTURE.md) | Project directory layout |
+| [docs/self-hosting.md](docs/self-hosting.md) | Self-hosting guide including COM Bridge deployment |
 
 ## Architecture Overview
 
@@ -120,6 +122,13 @@ See [docs/usage/account.md](docs/usage/account.md) for the full account command 
 │  ~/.outlook-cli/aliases.json                         │
 │  ~/.outlook-cli/cache-*.enc (AES-256-GCM)            │
 │  ~/.outlook-cli/delta-*.json                         │
+└──────────────┬───────────────────────────────────────┘
+               │ (provider = "bridge" in accounts.json)
+┌──────────────▼───────────────────────────────────────┐
+│              COM Bridge (optional)                   │
+│  src/bridge/ — Windows-only ASP.NET Core server      │
+│  COM automation → Outlook Desktop → Exchange         │
+│  HMAC-SHA256 authenticated HTTP API                  │
 └──────────────────────────────────────────────────────┘
 ```
 

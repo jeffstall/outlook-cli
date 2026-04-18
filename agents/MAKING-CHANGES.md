@@ -34,6 +34,21 @@ Before coding, understand what files need to change in both implementations:
 | `src/node/config.js` | `src/dotnet/Config/ConfigManager.cs` |
 | `src/node/watch/watcher.js` | `src/dotnet/Program.cs` (watch command section) |
 
+### Bridge-Specific Files
+
+When modifying bridge providers or bridge server behavior, keep these files in sync:
+
+| CLI Provider (src/dotnet/Providers/) | Bridge Server (src/bridge/) |
+|---|---|
+| `BridgeMailProvider.cs` — HTTP client for mail | `Program.cs` — mail API routes |
+| `BridgeCalendarProvider.cs` — HTTP client for calendar | `Program.cs` — calendar API routes |
+| `BridgeContactsProvider.cs` — HTTP client for contacts | `Program.cs` — contacts API routes |
+| HMAC signing in each provider | `Security/BridgeSecurity.cs` — HMAC verification |
+
+**Important:** HMAC signing logic is duplicated between CLI providers and bridge server because they are separate executables with no shared project reference. If you change the signing scheme, update both sides.
+
+When adding a new Graph provider method (e.g., `GraphMailProvider.FlagMessageAsync`), also add the corresponding bridge method in `BridgeMailProvider` + the bridge HTTP endpoint in `Program.cs` + the COM operation in `OutlookWrapper.cs`.
+
 ### 2. Implement in Node.js First
 
 Node.js is the reference implementation. Implement and test there first:
