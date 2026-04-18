@@ -426,6 +426,511 @@ public sealed class OutlookWrapper : IDisposable
         return s.Length <= maxLength ? s : s[..maxLength] + "...";
     }
 
+    // ── Write Operations ────────────────────────────────────────────────
+
+    /// <summary>
+    /// Create a new draft message.
+    ///
+    /// WHY draft-then-send (not direct Send):
+    ///   Outlook COM's Application.CreateItem creates an unsent MailItem.
+    ///   We populate fields, call Save() to create the draft, then return the EntryID.
+    ///   The CLI can then call SendDraft to send it, matching the Graph API workflow
+    ///   (POST /messages creates a draft, POST /messages/{id}/send sends it).
+    ///   This two-step approach lets the user review drafts before sending.
+    /// </summary>
+    public async Task<JsonElement> CreateDraftAsync(string to, string subject, string body,
+        string contentType = "text", string? cc = null, string? bcc = null)
+    {
+        return await _dispatcher.RunAsync(() =>
+        {
+            EnsureConnected();
+            dynamic? item = null;
+
+            try
+            {
+                // WHY CreateItem(0): 0 = olMailItem in the Outlook OlItemType enum.
+                // We use the integer constant to avoid PIA dependency.
+                item = _app!.CreateItem(0);
+
+                item.To = to;
+                item.Subject = subject ?? "";
+
+                // WHY BodyFormat check: Outlook COM has separate Body (text) and HTMLBody
+                // properties. Graph API uses body.contentType to indicate which. We map
+                // the same contentType parameter to the correct Outlook property.
+                if (string.Equals(contentType, "html", StringComparison.OrdinalIgnoreCase))
+                {
+                    item.HTMLBody = body ?? "";
+                    item.BodyFormat = 2; // olFormatHTML
+                }
+                else
+                {
+                    item.Body = body ?? "";
+                    item.BodyFormat = 1; // olFormatPlain
+                }
+
+                if (!string.IsNullOrEmpty(cc)) item.CC = cc;
+                if (!string.IsNullOrEmpty(bcc)) item.BCC = bcc;
+
+                item.Save();
+
+                return MailItemToJson(item);
+            }
+            finally
+            {
+                SafeRelease(item);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Send a draft message by EntryID.
+    ///
+    /// WHY Send() on existing item (not CreateItem + Send):
+    ///   The draft was already created with CreateDraft. We retrieve it by EntryID
+    ///   and call Send(). This matches the Graph API pattern where you POST to
+    ///   /messages/{id}/send.
+    /// </summary>
+    public async Task SendDraftAsync(string entryId)
+    {
+        await _dispatcher.RunAsync(() =>
+        {
+            EnsureConnected();
+            dynamic? item = null;
+
+            try
+            {
+                item = _namespace!.GetItemFromID(entryId);
+                item.Send();
+                // WHY no SafeRelease after Send(): Outlook releases the MailItem
+                // after Send(). Calling FinalReleaseComObject would double-release.
+                item = null;
+            }
+            finally
+            {
+                SafeRelease(item);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Create a reply draft for an existing message.
+    ///
+    /// WHY Reply/ReplyAll on the original item:
+    ///   Outlook COM's MailItem.Reply() creates a new MailItem pre-populated with
+    ///   the reply headers (To, Subject with "RE:", quoted body). This is richer than
+    ///   manually constructing a reply because Outlook handles threading, references,
+    ///   and conversation tracking automatically.
+    /// </summary>
+    public async Task<JsonElement> CreateReplyDraftAsync(
+        string entryId, string? body = null, string contentType = "text", bool replyAll = false)
+    {
+        return await _dispatcher.RunAsync(() =>
+        {
+            EnsureConnected();
+            dynamic? original = null;
+            dynamic? reply = null;
+
+            try
+            {
+                original = _namespace!.GetItemFromID(entryId);
+                reply = replyAll ? original.ReplyAll() : original.Reply();
+
+                if (!string.IsNullOrEmpty(body))
+                {
+                    if (string.Equals(contentType, "html", StringComparison.OrdinalIgnoreCase))
+                        reply.HTMLBody = body + reply.HTMLBody;
+                    else
+                        reply.Body = body + "\n\n" + reply.Body;
+                }
+
+                reply.Save();
+                return MailItemToJson(reply);
+            }
+            finally
+            {
+                SafeRelease(reply);
+                SafeRelease(original);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Create a forward draft for an existing message.
+    ///
+    /// WHY Forward() on the original:
+    ///   Like Reply, Forward() creates a MailItem pre-populated with "FW:" subject
+    ///   and the original body. We just set the To field for the forward recipient.
+    /// </summary>
+    public async Task<JsonElement> CreateForwardDraftAsync(
+        string entryId, string to, string? comment = null)
+    {
+        return await _dispatcher.RunAsync(() =>
+        {
+            EnsureConnected();
+            dynamic? original = null;
+            dynamic? forward = null;
+
+            try
+            {
+                original = _namespace!.GetItemFromID(entryId);
+                forward = original.Forward();
+                forward.To = to;
+
+                if (!string.IsNullOrEmpty(comment))
+                {
+                    forward.Body = comment + "\n\n" + forward.Body;
+                }
+
+                forward.Save();
+                return MailItemToJson(forward);
+            }
+            finally
+            {
+                SafeRelease(forward);
+                SafeRelease(original);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Move a message to a different folder.
+    ///
+    /// WHY MailItem.Move (not copy+delete):
+    ///   Move is atomic — Outlook handles it in a single operation. It also preserves
+    ///   the EntryID within the same store. Copy+delete is not atomic and creates a
+    ///   new EntryID for the copy.
+    ///   Note: Move returns the moved item (with potentially new EntryID if crossing stores).
+    /// </summary>
+    public async Task<JsonElement> MoveMessageAsync(string entryId, string targetFolder)
+    {
+        return await _dispatcher.RunAsync(() =>
+        {
+            EnsureConnected();
+            dynamic? item = null;
+            dynamic? folder = null;
+            dynamic? movedItem = null;
+
+            try
+            {
+                item = _namespace!.GetItemFromID(entryId);
+                folder = GetFolder(targetFolder);
+                movedItem = item.Move(folder);
+                return MailItemToJson(movedItem);
+            }
+            finally
+            {
+                SafeRelease(movedItem);
+                SafeRelease(folder);
+                SafeRelease(item);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Flag or unflag a message.
+    ///
+    /// WHY FlagStatus property: Outlook COM uses an enum:
+    ///   0 = olNoFlag (clear), 1 = olFlagComplete, 2 = olFlagMarked (flagged).
+    ///   The CLI maps "flagged"/"notFlagged" to these values.
+    /// </summary>
+    public async Task<JsonElement> FlagMessageAsync(string entryId, bool flagged)
+    {
+        return await _dispatcher.RunAsync(() =>
+        {
+            EnsureConnected();
+            dynamic? item = null;
+
+            try
+            {
+                item = _namespace!.GetItemFromID(entryId);
+                item.FlagStatus = flagged ? 2 : 0; // 2=olFlagMarked, 0=olNoFlag
+                item.Save();
+                return MailItemToJson(item);
+            }
+            finally
+            {
+                SafeRelease(item);
+            }
+        });
+    }
+
+    /// <summary>Mark a message as read or unread.</summary>
+    public async Task<JsonElement> MarkReadAsync(string entryId, bool isRead)
+    {
+        return await _dispatcher.RunAsync(() =>
+        {
+            EnsureConnected();
+            dynamic? item = null;
+
+            try
+            {
+                item = _namespace!.GetItemFromID(entryId);
+                // WHY UnRead (not IsRead): Outlook COM uses "UnRead" (inverted boolean).
+                // Graph API uses "isRead". We invert here so the caller uses positive logic.
+                item.UnRead = !isRead;
+                item.Save();
+                return MailItemToJson(item);
+            }
+            finally
+            {
+                SafeRelease(item);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Permanently delete a message.
+    ///
+    /// WHY Delete() (not Move to Deleted Items):
+    ///   Outlook COM's MailItem.Delete() moves to Deleted Items by default,
+    ///   which matches Graph API's DELETE /messages/{id} behavior.
+    ///   For permanent deletion, the item must already be in Deleted Items
+    ///   (then Delete() purges it). Same as Graph API.
+    /// </summary>
+    public async Task DeleteMessageAsync(string entryId)
+    {
+        await _dispatcher.RunAsync(() =>
+        {
+            EnsureConnected();
+            dynamic? item = null;
+
+            try
+            {
+                item = _namespace!.GetItemFromID(entryId);
+                item.Delete();
+                // WHY no SafeRelease after Delete(): like Send(), Outlook releases
+                // the MailItem after Delete(). Double-release would throw.
+                item = null;
+            }
+            finally
+            {
+                SafeRelease(item);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Search messages using a filter string.
+    ///
+    /// WHY Items.Restrict (not Items.Find):
+    ///   Restrict() returns a filtered collection that supports indexing and Count,
+    ///   like the full Items collection. Find() is an iterator that requires NextFind()
+    ///   loops. Restrict is simpler and matches our pagination model.
+    ///
+    /// WHY DASL filter syntax:
+    ///   Outlook COM supports both JET and DASL filter syntax. DASL is more powerful
+    ///   (supports content indexing, OR operators, CI_STARTSWITH). The CLI sends a
+    ///   search query string which we wrap in a DASL content-index filter.
+    /// </summary>
+    public async Task<JsonElement> SearchMessagesAsync(string query, string folderName = "Inbox", int top = 25, int skip = 0)
+    {
+        return await _dispatcher.RunAsync(() =>
+        {
+            EnsureConnected();
+            dynamic? folder = null;
+            dynamic? items = null;
+            dynamic? filtered = null;
+
+            try
+            {
+                folder = GetFolder(folderName);
+                items = folder!.Items;
+
+                // WHY this DASL filter: searches subject and body using Outlook's
+                // content indexer (ci_startswith). This is fast because Outlook indexes
+                // mail content. Plain "like" would do substring matching without indexes.
+                string filter = $"@SQL=\"urn:schemas:httpmail:subject\" ci_startswith '{EscapeDasl(query)}' " +
+                                $"OR \"urn:schemas:httpmail:textdescription\" ci_startswith '{EscapeDasl(query)}'";
+                filtered = items.Restrict(filter);
+                filtered.Sort("[ReceivedTime]", true);
+
+                var messages = new JsonArray();
+                int count = filtered.Count;
+                int startIdx = skip + 1;
+                int endIdx = Math.Min(skip + top, count);
+
+                for (int i = startIdx; i <= endIdx; i++)
+                {
+                    dynamic? item = null;
+                    try
+                    {
+                        item = filtered[i];
+                        messages.Add(MailItemToJson(item));
+                    }
+                    finally
+                    {
+                        SafeRelease(item);
+                    }
+                }
+
+                var result = new JsonObject
+                {
+                    ["value"] = messages
+                };
+                if (endIdx < count) result["hasMore"] = true;
+
+                return JsonDocument.Parse(result.ToJsonString()).RootElement.Clone();
+            }
+            finally
+            {
+                SafeRelease(filtered);
+                SafeRelease(items);
+                SafeRelease(folder);
+            }
+        });
+    }
+
+    /// <summary>
+    /// List attachments on a message.
+    ///
+    /// WHY we return metadata only (not content):
+    ///   Attachment content can be very large (multi-MB files). Listing should
+    ///   return names, sizes, and IDs. Content is fetched separately by index.
+    /// </summary>
+    public async Task<JsonElement> ListAttachmentsAsync(string entryId)
+    {
+        return await _dispatcher.RunAsync(() =>
+        {
+            EnsureConnected();
+            dynamic? item = null;
+            dynamic? attachments = null;
+
+            try
+            {
+                item = _namespace!.GetItemFromID(entryId);
+                attachments = item.Attachments;
+                int count = attachments.Count;
+
+                var result = new JsonArray();
+                for (int i = 1; i <= count; i++)
+                {
+                    dynamic? att = null;
+                    try
+                    {
+                        att = attachments[i];
+                        result.Add(new JsonObject
+                        {
+                            // WHY index as ID: Outlook COM attachments are 1-indexed.
+                            // Graph API uses opaque IDs. We use the index as a stable-enough
+                            // identifier for the lifetime of a single bridge session.
+                            ["id"] = i.ToString(),
+                            ["name"] = (string)(att.FileName ?? att.DisplayName ?? $"attachment-{i}"),
+                            ["size"] = (long)att.Size,
+                            ["contentType"] = "application/octet-stream" // COM doesn't expose MIME type
+                        });
+                    }
+                    finally
+                    {
+                        SafeRelease(att);
+                    }
+                }
+
+                return JsonDocument.Parse(result.ToJsonString()).RootElement.Clone();
+            }
+            finally
+            {
+                SafeRelease(attachments);
+                SafeRelease(item);
+            }
+        });
+    }
+
+    /// <summary>Get a single attachment by index (1-based, returned as string ID).</summary>
+    public async Task<JsonElement> GetAttachmentAsync(string entryId, int attachmentIndex)
+    {
+        return await _dispatcher.RunAsync(() =>
+        {
+            EnsureConnected();
+            dynamic? item = null;
+            dynamic? attachments = null;
+            dynamic? att = null;
+
+            try
+            {
+                item = _namespace!.GetItemFromID(entryId);
+                attachments = item.Attachments;
+                att = attachments[attachmentIndex];
+
+                // WHY save to temp file then read bytes:
+                // Outlook COM doesn't expose raw bytes directly. The recommended
+                // approach is SaveAsFile to a temp path, then read the bytes.
+                var tempPath = Path.Combine(Path.GetTempPath(), $"bridge-att-{Guid.NewGuid()}");
+                try
+                {
+                    att.SaveAsFile(tempPath);
+                    var bytes = File.ReadAllBytes(tempPath);
+
+                    var result = new JsonObject
+                    {
+                        ["name"] = (string)(att.FileName ?? att.DisplayName ?? "attachment"),
+                        ["size"] = bytes.Length,
+                        ["contentType"] = "application/octet-stream",
+                        ["contentBytes"] = Convert.ToBase64String(bytes)
+                    };
+
+                    return JsonDocument.Parse(result.ToJsonString()).RootElement.Clone();
+                }
+                finally
+                {
+                    try { File.Delete(tempPath); } catch { /* cleanup is best-effort */ }
+                }
+            }
+            finally
+            {
+                SafeRelease(att);
+                SafeRelease(attachments);
+                SafeRelease(item);
+            }
+        });
+    }
+
+    /// <summary>Add an attachment to a draft message.</summary>
+    public async Task<JsonElement> AddAttachmentAsync(string entryId, string name, string contentBytes)
+    {
+        return await _dispatcher.RunAsync(() =>
+        {
+            EnsureConnected();
+            dynamic? item = null;
+            dynamic? attachments = null;
+
+            try
+            {
+                item = _namespace!.GetItemFromID(entryId);
+                attachments = item.Attachments;
+
+                // WHY save to temp file then Add:
+                // Outlook COM's Attachments.Add expects a file path (Type=1, olByValue).
+                // We decode the base64 content to a temp file, add it, then clean up.
+                var tempPath = Path.Combine(Path.GetTempPath(), $"bridge-att-{name}");
+                try
+                {
+                    File.WriteAllBytes(tempPath, Convert.FromBase64String(contentBytes));
+                    attachments.Add(tempPath, 1); // 1 = olByValue
+                    item.Save();
+
+                    return MailItemToJson(item);
+                }
+                finally
+                {
+                    try { File.Delete(tempPath); } catch { }
+                }
+            }
+            finally
+            {
+                SafeRelease(attachments);
+                SafeRelease(item);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Escape single quotes in DASL filter values.
+    /// WHY: DASL uses single quotes for string literals. Unescaped quotes in the
+    /// search query would break the filter syntax or enable injection.
+    /// </summary>
+    private static string EscapeDasl(string value) => value.Replace("'", "''");
+
     public void Dispose()
     {
         // WHY release in reverse order: COM reference counting expects child objects

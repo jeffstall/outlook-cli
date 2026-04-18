@@ -197,6 +197,220 @@ app.MapGet("/api/mail/folders", async () =>
     }
 });
 
+/// <summary>Search messages.</summary>
+app.MapGet("/api/mail/search", async (string query, string? folder, int? top, int? skip) =>
+{
+    try
+    {
+        var messages = await outlook.SearchMessagesAsync(
+            query, folder ?? "Inbox", top ?? 25, skip ?? 0);
+        return Results.Ok(messages);
+    }
+    catch (Exception ex)
+    {
+        return Results.Problem(ex.Message, statusCode: 500);
+    }
+});
+
+/// <summary>List attachments on a message.</summary>
+app.MapGet("/api/mail/{id}/attachments", async (string id) =>
+{
+    try
+    {
+        var attachments = await outlook.ListAttachmentsAsync(id);
+        return Results.Ok(attachments);
+    }
+    catch (Exception ex)
+    {
+        return Results.Problem(ex.Message, statusCode: 500);
+    }
+});
+
+/// <summary>Get a single attachment by index.</summary>
+app.MapGet("/api/mail/{id}/attachments/{index}", async (string id, int index) =>
+{
+    try
+    {
+        var attachment = await outlook.GetAttachmentAsync(id, index);
+        return Results.Ok(attachment);
+    }
+    catch (Exception ex)
+    {
+        return Results.Problem(ex.Message, statusCode: 500);
+    }
+});
+
+// ── Write endpoints (only available in full mode) ───────────────────
+// WHY middleware handles read-only enforcement (see above). These endpoints
+// exist regardless of mode — the middleware blocks non-GET requests in read-only.
+
+/// <summary>Create a draft message.</summary>
+app.MapPost("/api/mail/draft", async (HttpContext ctx) =>
+{
+    try
+    {
+        var body = await JsonSerializer.DeserializeAsync<JsonElement>(ctx.Request.Body);
+        var to = body.GetProperty("to").GetString() ?? "";
+        var subject = body.TryGetProperty("subject", out var s) ? s.GetString() ?? "" : "";
+        var content = body.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "";
+        var contentType = body.TryGetProperty("contentType", out var ct) ? ct.GetString() ?? "text" : "text";
+        var cc = body.TryGetProperty("cc", out var ccVal) ? ccVal.GetString() : null;
+        var bcc = body.TryGetProperty("bcc", out var bccVal) ? bccVal.GetString() : null;
+
+        var draft = await outlook.CreateDraftAsync(to, subject, content, contentType, cc, bcc);
+        return Results.Ok(draft);
+    }
+    catch (Exception ex)
+    {
+        return Results.Problem(ex.Message, statusCode: 500);
+    }
+});
+
+/// <summary>Send a draft message.</summary>
+app.MapPost("/api/mail/{id}/send", async (string id) =>
+{
+    try
+    {
+        // WHY send controls check here: this is the only place where mail leaves
+        // the system. We verify recipients before calling Send() on the COM object.
+        if (config.SendControls != null)
+        {
+            // Re-fetch the draft to check recipients
+            var draft = await outlook.GetMessageAsync(id);
+            var error = ValidateSendControls(draft, config.SendControls);
+            if (error != null)
+                return Results.Json(new { error = true, code = "SEND_BLOCKED", message = error }, statusCode: 403);
+        }
+
+        await outlook.SendDraftAsync(id);
+        return Results.Ok(new { success = true, id });
+    }
+    catch (Exception ex)
+    {
+        return Results.Problem(ex.Message, statusCode: 500);
+    }
+});
+
+/// <summary>Create a reply draft.</summary>
+app.MapPost("/api/mail/{id}/reply", async (string id, HttpContext ctx) =>
+{
+    try
+    {
+        var body = await JsonSerializer.DeserializeAsync<JsonElement>(ctx.Request.Body);
+        var content = body.TryGetProperty("body", out var b) ? b.GetString() : null;
+        var contentType = body.TryGetProperty("contentType", out var ct) ? ct.GetString() ?? "text" : "text";
+        var replyAll = body.TryGetProperty("replyAll", out var ra) && ra.GetBoolean();
+
+        var reply = await outlook.CreateReplyDraftAsync(id, content, contentType, replyAll);
+        return Results.Ok(reply);
+    }
+    catch (Exception ex)
+    {
+        return Results.Problem(ex.Message, statusCode: 500);
+    }
+});
+
+/// <summary>Create a forward draft.</summary>
+app.MapPost("/api/mail/{id}/forward", async (string id, HttpContext ctx) =>
+{
+    try
+    {
+        var body = await JsonSerializer.DeserializeAsync<JsonElement>(ctx.Request.Body);
+        var to = body.GetProperty("to").GetString() ?? "";
+        var comment = body.TryGetProperty("comment", out var c) ? c.GetString() : null;
+
+        var forward = await outlook.CreateForwardDraftAsync(id, to, comment);
+        return Results.Ok(forward);
+    }
+    catch (Exception ex)
+    {
+        return Results.Problem(ex.Message, statusCode: 500);
+    }
+});
+
+/// <summary>Move a message to a different folder.</summary>
+app.MapPost("/api/mail/{id}/move", async (string id, HttpContext ctx) =>
+{
+    try
+    {
+        var body = await JsonSerializer.DeserializeAsync<JsonElement>(ctx.Request.Body);
+        var folder = body.GetProperty("folder").GetString() ?? "";
+
+        var moved = await outlook.MoveMessageAsync(id, folder);
+        return Results.Ok(moved);
+    }
+    catch (Exception ex)
+    {
+        return Results.Problem(ex.Message, statusCode: 500);
+    }
+});
+
+/// <summary>Flag or unflag a message.</summary>
+app.MapPost("/api/mail/{id}/flag", async (string id, HttpContext ctx) =>
+{
+    try
+    {
+        var body = await JsonSerializer.DeserializeAsync<JsonElement>(ctx.Request.Body);
+        var flagged = body.GetProperty("flagged").GetBoolean();
+
+        var result = await outlook.FlagMessageAsync(id, flagged);
+        return Results.Ok(result);
+    }
+    catch (Exception ex)
+    {
+        return Results.Problem(ex.Message, statusCode: 500);
+    }
+});
+
+/// <summary>Mark a message as read or unread.</summary>
+app.MapPost("/api/mail/{id}/read", async (string id, HttpContext ctx) =>
+{
+    try
+    {
+        var body = await JsonSerializer.DeserializeAsync<JsonElement>(ctx.Request.Body);
+        var isRead = body.GetProperty("isRead").GetBoolean();
+
+        var result = await outlook.MarkReadAsync(id, isRead);
+        return Results.Ok(result);
+    }
+    catch (Exception ex)
+    {
+        return Results.Problem(ex.Message, statusCode: 500);
+    }
+});
+
+/// <summary>Delete a message.</summary>
+app.MapDelete("/api/mail/{id}", async (string id) =>
+{
+    try
+    {
+        await outlook.DeleteMessageAsync(id);
+        return Results.Ok(new { success = true, id });
+    }
+    catch (Exception ex)
+    {
+        return Results.Problem(ex.Message, statusCode: 500);
+    }
+});
+
+/// <summary>Add an attachment to a draft.</summary>
+app.MapPost("/api/mail/{id}/attachments", async (string id, HttpContext ctx) =>
+{
+    try
+    {
+        var body = await JsonSerializer.DeserializeAsync<JsonElement>(ctx.Request.Body);
+        var name = body.GetProperty("name").GetString() ?? "";
+        var contentBytes = body.GetProperty("contentBytes").GetString() ?? "";
+
+        var result = await outlook.AddAttachmentAsync(id, name, contentBytes);
+        return Results.Ok(result);
+    }
+    catch (Exception ex)
+    {
+        return Results.Problem(ex.Message, statusCode: 500);
+    }
+});
+
 // ── Nonce cleanup timer ─────────────────────────────────────────────
 // WHY periodic cleanup: the nonce set grows with every authenticated request.
 // Clearing it every 5 minutes prevents unbounded memory growth.
@@ -219,3 +433,87 @@ app.Lifetime.ApplicationStopping.Register(() =>
 });
 
 await app.RunAsync();
+
+// ── Send Controls Validation ────────────────────────────────────────
+
+/// <summary>
+/// Validate send controls before sending a draft.
+///
+/// WHY VALIDATED ON THE BRIDGE (not the CLI):
+///   The CLI is untrusted — a compromised or modified CLI could skip validation.
+///   The bridge is the enforcement point. All send operations go through this check.
+///
+/// WHY VALIDATED AT SEND TIME (not at draft creation):
+///   A draft can be edited after creation. Validating at send time catches any
+///   changes made between draft creation and send.
+/// </summary>
+static string? ValidateSendControls(JsonElement draft, SendControlsConfig controls)
+{
+    // Extract recipients from the draft JSON
+    var recipients = new List<string>();
+    if (draft.TryGetProperty("to", out var to))
+        recipients.AddRange(to.GetString()?.Split(';', StringSplitOptions.RemoveEmptyEntries)
+            .Select(r => r.Trim()) ?? []);
+    if (draft.TryGetProperty("cc", out var cc) && cc.ValueKind == JsonValueKind.String)
+        recipients.AddRange(cc.GetString()?.Split(';', StringSplitOptions.RemoveEmptyEntries)
+            .Select(r => r.Trim()) ?? []);
+    if (draft.TryGetProperty("bcc", out var bcc) && bcc.ValueKind == JsonValueKind.String)
+        recipients.AddRange(bcc.GetString()?.Split(';', StringSplitOptions.RemoveEmptyEntries)
+            .Select(r => r.Trim()) ?? []);
+
+    // Check max recipients
+    if (controls.MaxRecipients > 0 && recipients.Count > controls.MaxRecipients)
+        return $"Too many recipients ({recipients.Count}). Maximum allowed: {controls.MaxRecipients}";
+
+    // Check require subject
+    if (controls.RequireSubject)
+    {
+        var subject = draft.TryGetProperty("subject", out var s) ? s.GetString() : "";
+        if (string.IsNullOrWhiteSpace(subject))
+            return "Subject is required but empty. Set requireSubject: false in bridge.json to allow empty subjects.";
+    }
+
+    // Check allowed/blocked recipients
+    foreach (var recipient in recipients)
+    {
+        // WHY allowed check first: if allowedRecipients is set, ONLY those patterns are allowed.
+        // blockedRecipients is checked after to add specific exclusions within allowed patterns.
+        if (controls.AllowedRecipients?.Count > 0)
+        {
+            bool allowed = controls.AllowedRecipients.Any(pattern =>
+                MatchesGlob(recipient, pattern));
+            if (!allowed)
+                return $"Recipient \"{recipient}\" is not in the allowed recipients list.";
+        }
+
+        if (controls.BlockedRecipients?.Count > 0)
+        {
+            bool blocked = controls.BlockedRecipients.Any(pattern =>
+                MatchesGlob(recipient, pattern));
+            if (blocked)
+                return $"Recipient \"{recipient}\" is blocked by send controls.";
+        }
+    }
+
+    return null; // All checks passed
+}
+
+/// <summary>
+/// Simple glob matching for email patterns (e.g., "*@contoso.com").
+/// WHY not full regex: globs are simpler for email domain patterns,
+/// which is the primary use case for send controls.
+/// </summary>
+static bool MatchesGlob(string value, string pattern)
+{
+    // Convert glob to simple pattern: * = any chars
+    var parts = pattern.Split('*');
+    int idx = 0;
+    foreach (var part in parts)
+    {
+        if (string.IsNullOrEmpty(part)) continue;
+        int found = value.IndexOf(part, idx, StringComparison.OrdinalIgnoreCase);
+        if (found < 0) return false;
+        idx = found + part.Length;
+    }
+    return true;
+}
