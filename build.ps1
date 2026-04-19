@@ -18,6 +18,9 @@
     Comma-separated RIDs for publish, or 'all' for all 4 targets.
     Default: current platform. Options: win-x64, win-arm64, osx-arm64, linux-x64.
 
+.PARAMETER NoDist
+    Skip creating the deployment distribution (dist\outlook-cli\).
+
 .PARAMETER TestOnly
     Skip build, run tests only.
 
@@ -45,6 +48,7 @@ param(
 
     [switch]$Publish,
     [switch]$NoPublish,
+    [switch]$NoDist,
     [string]$Runtime,
     [switch]$TestOnly,
     [switch]$NoBuild,
@@ -55,7 +59,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $script:ProjectRoot = $PSScriptRoot
 $script:DotnetProject = Join-Path $ProjectRoot 'src' 'dotnet' 'OutlookCli.csproj'
+$script:BridgeProject = Join-Path $ProjectRoot 'src' 'bridge' 'Microsoft.M365Tool.Bridge.csproj'
 $script:PublishDir = Join-Path $ProjectRoot 'publish'
+$script:BridgePublishDir = Join-Path $ProjectRoot 'publish-bridge'
+$script:DistDir = Join-Path $ProjectRoot 'dist' 'outlook-cli'
 
 # Ensure UTF-8 output so test runner symbols (✓, ○) display correctly
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -239,7 +246,146 @@ function Invoke-DotnetPublish([string[]]$Rids) {
     }
 }
 
-# ── Test comparison report ───────────────────────────────
+# ── Bridge publish ───────────────────────────────────────
+
+function Invoke-BridgePublish {
+    Write-StepHeader ".NET: Publish Bridge"
+    try {
+        dotnet publish $script:BridgeProject `
+            -c $Configuration `
+            -r win-x64 `
+            -o $script:BridgePublishDir `
+            --nologo 2>&1 | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "bridge publish failed" }
+
+        $binary = Join-Path $script:BridgePublishDir "outlook-bridge.exe"
+        if (Test-Path $binary) {
+            $sizeMB = [math]::Round((Get-Item $binary).Length / 1MB, 1)
+            Add-Result "Publish bridge" $true "${sizeMB} MB"
+        }
+        else {
+            Add-Result "Publish bridge" $true "(binary location unknown)"
+        }
+    }
+    catch {
+        Add-Result "Publish bridge" $false $_.Exception.Message
+        throw
+    }
+}
+
+# ── Distribution packaging ───────────────────────────────
+
+function Invoke-Package {
+    Write-StepHeader "Package: Create deployment distribution"
+
+    $rid = Get-CurrentRid
+    $ext = ($rid -like 'win-*') ? '.exe' : ''
+    $cliBinary = Join-Path $script:PublishDir $rid "outlook-cli$ext"
+    $bridgeBinary = Join-Path $script:BridgePublishDir "outlook-bridge$ext"
+
+    # Verify source binaries exist
+    if (-not (Test-Path $cliBinary)) {
+        Add-Result "Package dist" $false "CLI binary not found: $cliBinary"
+        return
+    }
+    if (-not (Test-Path $bridgeBinary)) {
+        Add-Result "Package dist" $false "Bridge binary not found: $bridgeBinary"
+        return
+    }
+
+    # Clean and create dist directory
+    if (Test-Path $script:DistDir) {
+        Remove-Item $script:DistDir -Recurse -Force
+    }
+    New-Item -ItemType Directory -Path $script:DistDir -Force | Out-Null
+
+    # Copy CLI binary and dependencies (exclude PDBs)
+    $cliDir = Join-Path $script:PublishDir $rid
+    Get-ChildItem $cliDir -File | Where-Object { $_.Extension -ne '.pdb' } | ForEach-Object {
+        Copy-Item $_.FullName $script:DistDir
+    }
+
+    # Copy bridge binary and dependencies (exclude PDBs, bridge.json, and static asset files)
+    # WHY exclude bridge.json: it contains the shared secret and is generated per-machine
+    # WHY exclude static assets/web.config: not needed for CLI deployment
+    $excludeFiles = @('.pdb', '.json') # exclude all JSON (bridge.json, deps.json, runtimeconfig.json are copied selectively)
+    Get-ChildItem $script:BridgePublishDir -File | Where-Object {
+        $_.Extension -ne '.pdb' -and
+        $_.Name -ne 'bridge.json' -and
+        $_.Name -ne 'web.config' -and
+        $_.Name -ne 'outlook-bridge.staticwebassets.endpoints.json'
+    } | ForEach-Object {
+        Copy-Item $_.FullName $script:DistDir
+    }
+
+    # Copy PowerShell scripts
+    foreach ($script_ in @('bridge-config.ps1', 'bridge-start.ps1', 'bridge-stop.ps1')) {
+        $scriptPath = Join-Path $ProjectRoot $script_
+        if (Test-Path $scriptPath) {
+            Copy-Item $scriptPath $script:DistDir
+        }
+    }
+
+    # Copy usage documentation
+    $docsDir = Join-Path $script:DistDir 'docs'
+    New-Item -ItemType Directory -Path $docsDir -Force | Out-Null
+    $usageDir = Join-Path $ProjectRoot 'docs' 'usage'
+    if (Test-Path $usageDir) {
+        Get-ChildItem $usageDir -File -Filter '*.md' | ForEach-Object {
+            Copy-Item $_.FullName $docsDir
+        }
+    }
+
+    # Create a README for the dist package
+    $readmePath = Join-Path $script:DistDir 'README.md'
+    @"
+# outlook-cli — Deployment Package
+
+## Contents
+
+- ``outlook-cli.exe`` — CLI for Microsoft Outlook (self-contained, no dependencies)
+- ``outlook-bridge.exe`` — COM Bridge server for Classic Outlook (**requires .NET 9 Runtime**)
+- ``bridge-config.ps1`` — Configure bridge (generate secret, register accounts)
+- ``bridge-start.ps1`` — Start the bridge server
+- ``bridge-stop.ps1`` — Stop the bridge server
+- ``docs/`` — Usage documentation
+
+## Quick Start
+
+1. Run ``.\bridge-config.ps1`` to generate a shared secret and register a bridge account
+2. Run ``.\bridge-start.ps1`` to start the bridge (Outlook must be open)
+3. Run ``.\outlook-cli.exe mail inbox --account bridge`` to read your inbox
+
+## Requirements
+
+- **Windows** with Classic Outlook (Win32) installed
+- **.NET 9 Runtime** — required for ``outlook-bridge.exe`` (download from https://dotnet.microsoft.com/download/dotnet/9.0)
+- ``outlook-cli.exe`` is fully self-contained (no runtime needed)
+
+## Adding Secondary Mailboxes
+
+``.\bridge-config.ps1 -AddAccount personal``
+
+This queries the bridge for available Outlook stores and lets you pick one.
+"@ | Set-Content -Path $readmePath -Encoding UTF8
+
+    # Validate: run outlook-cli --version from the dist directory
+    try {
+        $versionOutput = & (Join-Path $script:DistDir "outlook-cli$ext") --version 2>&1
+        if ($LASTEXITCODE -eq 0) {
+            # Count files and total size
+            $files = Get-ChildItem $script:DistDir -Recurse -File
+            $totalMB = [math]::Round(($files | Measure-Object -Property Length -Sum).Sum / 1MB, 1)
+            Add-Result "Package dist" $true "$($files.Count) files, ${totalMB} MB total"
+        }
+        else {
+            Add-Result "Package dist" $false "outlook-cli --version failed: $versionOutput"
+        }
+    }
+    catch {
+        Add-Result "Package dist" $false "Validation failed: $_"
+    }
+}
 
 function Invoke-TestComparison {
     $nodeReport = Join-Path $ProjectRoot 'test-results' 'vitest-report-node.json'
@@ -300,12 +446,12 @@ Remove-Item (Join-Path $testResultsDir 'vitest-report-dotnet.json') -ErrorAction
 
 try {
     # ── Phase 1: Build everything ────────────────────────
+    $shouldPublish = ($Publish -or ($Target -eq 'all')) -and (-not $NoPublish) -and (-not $TestOnly)
     if (-not $TestOnly) {
         if ($doNode -and -not $NoBuild) { Invoke-NodeBuild }
         if ($doDotnet -and -not $NoBuild) { Invoke-DotnetBuild }
 
         # Publish NativeAOT binaries (needed before dotnet test run)
-        $shouldPublish = ($Publish -or ($Target -eq 'all')) -and (-not $NoPublish)
         if ($shouldPublish -and $doDotnet) {
             $rids = if ($Runtime -eq 'all') {
                 $AllRuntimes
@@ -332,6 +478,15 @@ try {
                         Detail = 'NativeAOT requires C++ Desktop Development workload — install via Visual Studio Installer'
                     }
                 }
+            }
+
+            # Publish bridge (framework-dependent, always win-x64 for COM interop)
+            try {
+                Invoke-BridgePublish
+            }
+            catch {
+                # Bridge publish failure is non-fatal in default mode
+                if ($Publish) { throw }
             }
         }
     }
@@ -363,6 +518,11 @@ try {
 
     # ── Phase 3: Comparison report ───────────────────────
     Invoke-TestComparison
+
+    # ── Phase 4: Create deployment distribution ──────────
+    if (-not $NoDist -and -not $TestOnly -and $shouldPublish) {
+        Invoke-Package
+    }
 }
 catch {
     # Error already logged via Add-Result
