@@ -18,7 +18,7 @@
     "test:report": "vitest run --exclude 'test/integration/**' && node scripts/test-report.js",
     "test:report:json": "vitest run --exclude 'test/integration/**' && node scripts/test-report.js --json",
     "test:report:markdown": "vitest run --exclude 'test/integration/**' && node scripts/test-report.js --markdown",
-    "test:ci": "vitest run --exclude 'test/integration/**' --reporter=json --reporter=default --outputFile=test-results/vitest-report.json",
+    "test:ci": "vitest run --exclude 'test/integration/**' --exclude 'test/stress/soak/**' --reporter=json --reporter=default --outputFile=test-results/vitest-report.json",
     "start": "node bin/outlook-cli.js"
   },
   "engines": {
