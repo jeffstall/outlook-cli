@@ -120,8 +120,9 @@ describeE2E('calendar combinations (E2E)', () => {
     // WHAT: Create two events, verify both appear in the calendar view.
     // WHY: Agents need to see all events for scheduling decisions. Missing
     //   events or wrong ordering leads to double-booking.
-    // NOTE: Events are 2-5h from now. Late at night they cross midnight and
-    //   won't appear in "today" view, so we use "week" which covers 7 days.
+    // NOTE: Use `calendar range` with explicit bounds instead of `calendar week`
+    //   because events 2-5h from now can cross the week boundary late Saturday
+    //   night (e.g., endOfWeek = Sunday midnight, but 4h from 9 PM = 1 AM Sunday).
     const { soonStart, soonEnd, laterStart, laterEnd } = getDateStrings();
     const subject1 = uniqueSubject('cal-multi-1');
     const subject2 = uniqueSubject('cal-multi-2');
@@ -143,15 +144,19 @@ describeE2E('calendar combinations (E2E)', () => {
     ]);
     cleanupIds.push(event2.id ?? event2.eventId);
 
-    // List this week's events and verify both are present.
-    // Graph may take time to propagate new events to the calendarView.
+    // Query a range that covers all created events (now to +6h).
+    // Graph may take time to propagate new events to the calendarView index.
+    const rangeStart = new Date().toISOString();
+    const rangeEnd = new Date(Date.now() + 6 * 3600_000).toISOString();
     await pollUntil(async () => {
       await throttle();
-      const events = await runCliJson(['calendar', 'week']);
+      const events = await runCliJson([
+        'calendar', 'range', '--start', rangeStart, '--end', rangeEnd,
+      ]);
       const subjects = events.map(e => e.subject);
       if (subjects.includes(subject1) && subjects.includes(subject2)) return true;
       return null;
-    }, { initialDelay: 3000, maxTotal: 60_000 });
+    }, { initialDelay: 3000, maxTotal: 90_000 });
   }, E2E_TEST_TIMEOUT);
 
   // ── Event with long subject ─────────────────────────────────────────

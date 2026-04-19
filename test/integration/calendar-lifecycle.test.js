@@ -191,12 +191,17 @@ describeE2E('calendar lifecycle (E2E)', () => {
     cleanupEventIds.push(created.id);
 
     // Graph may take a while to make the event visible in calendarView.
-    // Use the broader "week" view to avoid timezone edge-cases at midnight.
+    // Use `calendar range` with explicit bounds instead of `calendar week`
+    // to avoid edge-cases near week boundaries (Saturday night → Sunday).
+    const rangeStart = new Date().toISOString();
+    const rangeEnd = new Date(Date.now() + 2 * 3600_000).toISOString();
     await pollUntil(async () => {
       await throttle();
-      const events = await runCliJson(['calendar', 'week']);
+      const events = await runCliJson([
+        'calendar', 'range', '--start', rangeStart, '--end', rangeEnd,
+      ]);
       return events.find((e) => e.subject === subject);
-    }, { initialDelay: 3000, maxTotal: 60_000, factor: 1.5 });
+    }, { initialDelay: 3000, maxTotal: 90_000, factor: 1.5 });
   }, E2E_TEST_TIMEOUT);
 
   // ── calendar delete ───────────────────────────────────────────────────
