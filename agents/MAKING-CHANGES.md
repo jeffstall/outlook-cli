@@ -128,6 +128,7 @@ var data = await client.GetAsync($"{client.UserPath}/messages/{id}");
 - Add unit tests in `test/node/` for the Node.js implementation
 - If adding a new command or option, add a binary test case in `test/dotnet/native-binary.test.js`
 - If changing CLI interface, update `test/shared/cli.test.js`
+- **If changing `--json` output format**: search `test/integration/` for references to the changed fields and update those tests too. Integration tests parse JSON from the published binary and will break on format changes.
 
 ### 5. Rebuild and Verify
 
@@ -138,6 +139,8 @@ dotnet build src\dotnet               # C# builds
 dotnet publish src\dotnet\OutlookCli.csproj -r win-x64 --self-contained /p:PublishAot=true -o publish\win-x64
 npm test                              # Binary tests pass with fresh build
 ```
+
+**MANDATORY**: Tests must pass before committing. If tests fail, fix them before proceeding. Never commit with broken tests.
 
 ## Step-by-Step: Adding a CLI Option
 

@@ -28,7 +28,25 @@ The test suite at `test/dotnet/native-binary.test.js` runs against `publish/win-
 
 ---
 
-## 2. Using 16-byte IV Instead of 12-byte for AES-GCM
+## 2. Changing JSON Output Formats Without Updating ALL Tests
+
+**This has caused real test failures.** When you change the structure of `--json` output (e.g., converting an array to a dictionary, renaming fields, changing nesting), you break:
+
+1. **Unit tests** in `test/unit/` and `test/node/` that assert on the JSON shape
+2. **Integration tests** in `test/integration/` that parse JSON output from the CLI binary
+3. **Shared tests** in `test/shared/` that verify cross-runtime parity
+
+**Example (real bug)**: `account list --json` was changed from `{ accounts: [...] }` (array) to `{ accounts: { alias: {...} } }` (dictionary). Integration tests called `.find()` and `.length` on the array — both broke with `TypeError: parsed.accounts.find is not a function`.
+
+**Rule**: Before changing any `--json` output format:
+1. Search ALL test files for references to the field being changed: `grep -r "accounts\." test/`
+2. Update every test that depends on the old format
+3. Run `npm test` AND verify integration tests pass if they touch the changed output
+4. Remember that integration tests run against the **published binary** — rebuild before testing
+
+---
+
+## 3. Using 16-byte IV Instead of 12-byte for AES-GCM
 
 .NET's `AesGcm` requires **exactly 12-byte** IVs. Node.js `crypto.createCipheriv` accepts 16 bytes but .NET will throw `ArgumentException`. The encrypted binary format is:
 
@@ -40,7 +58,7 @@ If you change anything in crypto, verify cross-runtime decryption works.
 
 ---
 
-## 3. Using `Environment.MachineName` in C#
+## 4. Using `Environment.MachineName` in C#
 
 `Environment.MachineName` uppercases the hostname on Windows. Node.js `os.hostname()` preserves case. Since the hostname is part of the encryption passphrase, this breaks cross-runtime cache decryption.
 
