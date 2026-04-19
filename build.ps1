@@ -304,8 +304,20 @@ function Invoke-Package {
     }
 
     # Clean and create dist directory
+    # WHY rename-then-delete: direct Remove-Item often fails because Explorer,
+    # antivirus, or indexing services hold handles on the directory. Renaming
+    # first releases the directory lock, then the old copy can be cleaned up.
     if (Test-Path $script:DistDir) {
-        Remove-Item $script:DistDir -Recurse -Force
+        $oldDir = "$($script:DistDir)-old-$(Get-Random)"
+        try {
+            Rename-Item $script:DistDir $oldDir -Force -ErrorAction SilentlyContinue
+            Remove-Item $oldDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        catch {
+            # Fallback: delete contents individually
+            Get-ChildItem $script:DistDir -Recurse -Force | Remove-Item -Force -Recurse -ErrorAction SilentlyContinue
+            Remove-Item $script:DistDir -Force -ErrorAction SilentlyContinue
+        }
     }
     New-Item -ItemType Directory -Path $script:DistDir -Force | Out-Null
 
@@ -421,11 +433,9 @@ This queries the bridge for available Outlook stores and lets you pick one.
 
 ## Account Management
 
-```powershell
-.\bridge-config.ps1 -ListAccounts             # Show configured accounts
-.\bridge-config.ps1 -AddAccount <alias>       # Add secondary mailbox
-.\bridge-config.ps1 -RemoveAccount <alias>    # Remove secondary mailbox
-```
+    .\bridge-config.ps1 -ListAccounts             # Show configured accounts
+    .\bridge-config.ps1 -AddAccount <alias>       # Add secondary mailbox
+    .\bridge-config.ps1 -RemoveAccount <alias>    # Remove secondary mailbox
 "@ | Set-Content -Path $readmePath -Encoding UTF8
 
     # Validate: run outlook-cli --version from the dist directory
