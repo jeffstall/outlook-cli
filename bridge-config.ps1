@@ -10,6 +10,9 @@
 
     The same secret is used for HMAC request authentication and AES-256-GCM payload encryption.
 
+    Use -AddAccount to add a second Outlook store/mailbox as a separate CLI account.
+    This queries the running bridge for available stores and wires everything up.
+
 .PARAMETER Alias
     Account alias for the bridge account (default: "bridge").
 
@@ -23,13 +26,19 @@
 .PARAMETER RotateSecret
     Force generation of a new secret even if bridge.json already has one.
 
+.PARAMETER AddAccount
+    Add a secondary Outlook store as a new CLI account. Provide the desired alias.
+    The bridge must be running. Queries /api/stores to discover available stores,
+    lets you pick one, updates bridge.json, and registers the CLI account.
+
 .PARAMETER OutlookCliBin
     Path to the outlook-cli binary. Default: searches publish\win-x64, then PATH.
 
 .EXAMPLE
     .\bridge-config.ps1
-    .\bridge-config.ps1 -Alias work-bridge -Port 9080
+    .\bridge-config.ps1 -Alias work -Port 9080
     .\bridge-config.ps1 -RotateSecret
+    .\bridge-config.ps1 -AddAccount personal
 #>
 param(
     [string]$Alias = "bridge",
@@ -37,6 +46,7 @@ param(
     [string]$BridgeUrl = "",
     [string]$BridgeAccount = "",
     [switch]$RotateSecret,
+    [string]$AddAccount = "",
     [string]$OutlookCliBin = ""
 )
 
@@ -68,6 +78,129 @@ if (-not (Test-Path $configDir)) {
     New-Item -ItemType Directory -Path $configDir -Force | Out-Null
 }
 
+# ── Helper: compute HMAC auth header for bridge requests ─────────────
+# WHY duplicate HMAC logic here: bridge-config.ps1 is a standalone script;
+# it cannot import the C# BridgeSecurity class or Node.js modules.
+# Format matches X-Bridge-Auth: hmac={base64},ts={unix},nonce={hex}
+# Covers: METHOD|path|ts|nonce
+function Get-BridgeAuthHeader {
+    param(
+        [string]$Method,
+        [string]$Path,
+        [string]$Secret
+    )
+    $ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds().ToString()
+    $nonceBytes = [byte[]]::new(16)
+    [System.Security.Cryptography.RandomNumberGenerator]::Fill($nonceBytes)
+    $nonce = ($nonceBytes | ForEach-Object { '{0:x2}' -f $_ }) -join ''
+    $message = "$Method|$Path|$ts|$nonce"
+    $hmac = New-Object System.Security.Cryptography.HMACSHA256
+    $hmac.Key = [System.Text.Encoding]::UTF8.GetBytes($Secret)
+    $hash = $hmac.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($message))
+    $hmacStr = [Convert]::ToBase64String($hash)
+    return "hmac=$hmacStr,ts=$ts,nonce=$nonce"
+}
+
+# ── AddAccount mode: add a secondary Outlook store ───────────────────
+if ($AddAccount) {
+    # Read existing bridge.json (required for secret and port)
+    if (-not (Test-Path $bridgeJsonPath)) {
+        Write-Error "No bridge.json found at $bridgeJsonPath. Run .\bridge-config.ps1 first."
+        exit 1
+    }
+
+    $existingConfig = Get-Content $bridgeJsonPath -Raw | ConvertFrom-Json
+    $secret = $existingConfig.bridgeSecret
+    if (-not $secret) {
+        Write-Error "No bridgeSecret in bridge.json. Run .\bridge-config.ps1 to generate one."
+        exit 1
+    }
+    $cfgPort = if ($existingConfig.port) { $existingConfig.port } else { 8465 }
+    $bridgeBaseUrl = "http://localhost:$cfgPort"
+
+    # Query the bridge for available stores
+    Write-Host "Querying bridge for available Outlook stores..." -ForegroundColor Cyan
+    $authHeader = Get-BridgeAuthHeader -Method "GET" -Path "/api/stores" -Secret $secret
+    try {
+        $stores = Invoke-RestMethod -Uri "$bridgeBaseUrl/api/stores" `
+            -Headers @{ "X-Bridge-Auth" = $authHeader } -ErrorAction Stop
+    } catch {
+        Write-Error "Failed to reach bridge at $bridgeBaseUrl. Is it running? Start with .\bridge-start.ps1"
+        exit 1
+    }
+
+    if (-not $stores -or @($stores).Count -eq 0) {
+        Write-Error "No Outlook stores found. Check that Outlook is open and connected."
+        exit 1
+    }
+
+    # Display available stores
+    Write-Host ""
+    Write-Host "Available Outlook stores:" -ForegroundColor Green
+    Write-Host ""
+    $storeList = @($stores)
+    for ($i = 0; $i -lt $storeList.Count; $i++) {
+        $s = $storeList[$i]
+        $defaultTag = if ($s.isDefault) { " (default)" } else { "" }
+        Write-Host "  $($i + 1). $($s.displayName)$defaultTag" -ForegroundColor White
+    }
+    Write-Host ""
+
+    # Let user pick
+    $choice = Read-Host "Select store number for '$AddAccount' (1-$($storeList.Count))"
+    $choiceNum = [int]$choice
+    if ($choiceNum -lt 1 -or $choiceNum -gt $storeList.Count) {
+        Write-Error "Invalid choice: $choice"
+        exit 1
+    }
+    $selectedStore = $storeList[$choiceNum - 1]
+    $selectedStoreId = $selectedStore.storeId
+    $selectedDisplayName = $selectedStore.displayName
+
+    Write-Host ""
+    Write-Host "Selected: $selectedDisplayName" -ForegroundColor Green
+
+    # Update bridge.json with the accounts mapping
+    # WHY preserve existing config: bridge.json may have other settings (sendControls, etc.)
+    # We merge the new account into the existing accounts map.
+    $configObj = Get-Content $bridgeJsonPath -Raw | ConvertFrom-Json -AsHashtable
+    if (-not $configObj.ContainsKey("accounts")) {
+        $configObj["accounts"] = @{}
+    }
+    $configObj["accounts"][$AddAccount] = @{ storeId = $selectedStoreId }
+
+    $bridgeJson = $configObj | ConvertTo-Json -Depth 4
+    Set-Content -Path $bridgeJsonPath -Value $bridgeJson -Encoding UTF8
+    Write-Host "Updated $bridgeJsonPath with account '$AddAccount' -> $selectedDisplayName" -ForegroundColor Green
+
+    # Register the CLI account with --bridge-account
+    Write-Host "`nRegistering CLI account '$AddAccount'..." -ForegroundColor Cyan
+    $addArgs = @("account", "add", $AddAccount,
+        "--client-id", "not-used",
+        "--provider", "bridge",
+        "--bridge-url", $bridgeBaseUrl,
+        "--bridge-secret", $secret,
+        "--bridge-account", $AddAccount)
+    & $OutlookCliBin @addArgs
+
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Failed to register CLI account. Exit code: $LASTEXITCODE"
+        exit 1
+    }
+
+    # Summary
+    Write-Host ""
+    Write-Host "=== Account Added ===" -ForegroundColor Green
+    Write-Host "  CLI alias:      $AddAccount"
+    Write-Host "  Outlook store:  $selectedDisplayName"
+    Write-Host "  Bridge account: $AddAccount (in bridge.json)"
+    Write-Host ""
+    Write-Host "Usage: outlook-cli mail inbox --account $AddAccount" -ForegroundColor Yellow
+    exit 0
+}
+
+# ── Default mode: initial bridge setup ───────────────────────────────
+
 # Load or generate the shared secret
 $secret = ""
 $existingConfig = $null
@@ -93,11 +226,21 @@ if (-not $secret) {
 }
 
 # Write bridge.json (bridge server config)
-$bridgeConfig = @{
+# WHY preserve existing accounts: if user already added secondary accounts,
+# we must not blow them away when reconfiguring the primary.
+$bridgeConfig = [ordered]@{
     bridgeSecret = $secret
-    port = $Port
-    bind = "localhost"
-    mode = "full"
+    port         = $Port
+    bind         = "localhost"
+    mode         = "full"
+}
+if ($existingConfig) {
+    try {
+        $existingHash = $existingConfig | ConvertTo-Json -Depth 4 | ConvertFrom-Json -AsHashtable
+        if ($existingHash.ContainsKey("accounts") -and $existingHash["accounts"].Count -gt 0) {
+            $bridgeConfig["accounts"] = $existingHash["accounts"]
+        }
+    } catch { }
 }
 $bridgeJson = $bridgeConfig | ConvertTo-Json -Depth 4
 Set-Content -Path $bridgeJsonPath -Value $bridgeJson -Encoding UTF8
@@ -128,7 +271,7 @@ Write-Host "  Bridge port:    $Port"
 Write-Host "  CLI account:    $Alias"
 Write-Host "  Bridge URL:     $BridgeUrl"
 Write-Host ""
-Write-Host "Note: The bridge account email will be auto-discovered on first `account list`" -ForegroundColor DarkGray
+Write-Host "Note: The bridge account email will be auto-discovered on first ``account list``" -ForegroundColor DarkGray
 Write-Host "      while the bridge is running." -ForegroundColor DarkGray
 Write-Host ""
 
@@ -144,3 +287,5 @@ if (Test-Path (Join-Path $publishDir "outlook-cli.exe")) {
 }
 
 Write-Host "Next: Run .\bridge-start.ps1 to start the bridge server." -ForegroundColor Yellow
+Write-Host ""
+Write-Host "To add a secondary mailbox: .\bridge-config.ps1 -AddAccount <alias>" -ForegroundColor DarkGray
