@@ -1,8 +1,8 @@
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
-using OutlookCli.Errors;
+using Microsoft.M365Tool.Common.Errors;
 
-namespace OutlookCli.Database;
+namespace Microsoft.M365Tool.Cli.Database;
 
 /// <summary>
 /// Operation logger with correlation IDs.

@@ -22,6 +22,12 @@ outlook-cli account add monitor --client-id YOUR_CLIENT_ID --read-only
 
 # Custom scopes (advanced — fine-grained permission control)
 outlook-cli account add agent --client-id YOUR_CLIENT_ID --scopes "User.Read,Mail.Read,Mail.Send,offline_access"
+
+# Bridge account (COM Bridge — no Azure/Graph required)
+outlook-cli account add bridge --client-id not-used --provider bridge --bridge-url http://localhost:8465 --bridge-secret SECRET
+
+# Bridge with multi-account routing (targets a specific Outlook store)
+outlook-cli account add shared --client-id not-used --provider bridge --bridge-url http://localhost:8465 --bridge-secret SECRET --bridge-account shared
 ```
 
 | Option | Description | Default |
@@ -30,6 +36,10 @@ outlook-cli account add agent --client-id YOUR_CLIENT_ID --scopes "User.Read,Mai
 | `--tenant <id>` | Azure AD / Entra ID tenant. Use `common` for personal accounts. For work/school, use the tenant domain or GUID. | `common` |
 | `--read-only` | Create the account in read-only mode. At login, only read scopes are requested (`Mail.Read`, `Calendars.Read`, `Contacts.Read`). All write commands are blocked before they reach the Graph API. | `false` |
 | `--scopes <list>` | Comma-separated list of custom MSAL scopes to request at login. Overrides the default scope set. For advanced use — most users should use `--read-only` instead. | Full default scopes |
+| `--provider <type>` | Backend provider: `graph` (default) or `bridge`. Bridge routes through a COM Bridge server instead of Microsoft Graph API. | `graph` |
+| `--bridge-url <url>` | COM Bridge server URL. Required when `--provider bridge`. | — |
+| `--bridge-secret <secret>` | Shared HMAC-SHA256 secret for bridge authentication. | — |
+| `--bridge-account <name>` | Bridge account name for multi-store routing. Maps to an account entry in the bridge server's `bridge.json`. Omit to use the default Outlook store. | — |
 
 **Arguments:**
 - `<alias>` — A short name for the account (e.g., `personal`, `work`, `monitor`). Used with `--account` on all commands. Must be unique.
@@ -81,6 +91,26 @@ The account is removed from `~/.outlook-cli/accounts.json` and its token cache i
 
 ---
 
+## `account rename <old-alias> <new-alias>`
+
+Rename an account alias without losing any configuration or cached tokens.
+
+```bash
+# Rename "bridge" to "work"
+outlook-cli account rename bridge work
+
+# Now use the new name
+outlook-cli mail inbox --account work
+```
+
+**Arguments:**
+- `<old-alias>` — The current account alias.
+- `<new-alias>` — The new alias. Must not already exist.
+
+If the renamed account was the default, the new alias becomes the new default automatically.
+
+---
+
 ## `account list`
 
 List all configured accounts with their email addresses, default status, and mode.
@@ -92,13 +122,13 @@ outlook-cli account list --json
 
 **Example output (text):**
 ```
-  personal  (default)           john@outlook.com
-  work                          john@contoso.com
-  monitor              [read-only]  monitor@outlook.com
-  agent                         (not authenticated)
+Accounts:
+  default (default) — ac-jstall-ms@outlook.com [common]
+  work — http://localhost:8465 [bridge: ✓ healthy]
+  shared — http://localhost:8465 → shared-mailbox [bridge: ✓ healthy]
 ```
 
-The `(default)` marker indicates which account is used when you don't pass `--account`. The `[read-only]` tag shows accounts that are restricted from write operations. Accounts that haven't been authenticated yet show `(not authenticated)` instead of an email address.
+Bridge accounts show the bridge URL and a live health status (`✓ healthy` or `offline`) instead of an email address and tenant. If the account has a `bridgeAccount` mapping, it's shown with `→`.
 
 **Example output (JSON):**
 ```json
@@ -150,6 +180,10 @@ outlook-cli account set work --client-id NEW_CLIENT_ID
 | `--scopes <list>` | Comma-separated custom MSAL scopes |
 | `--client-id <id>` | Change the Azure app client ID |
 | `--tenant <id>` | Change the Azure AD tenant ID |
+| `--provider <type>` | Backend provider: `graph` or `bridge` |
+| `--bridge-url <url>` | COM Bridge server URL |
+| `--bridge-secret <secret>` | Shared HMAC-SHA256 secret for bridge authentication |
+| `--bridge-account <name>` | Bridge account name for multi-store routing |
 
 **After changing:** Run `outlook-cli auth login --account <alias>` to re-authenticate with the new settings. The old token continues to work until it expires, but it was issued with the previous scopes.
 

@@ -439,6 +439,7 @@ export function registerMailCommands(program) {
     .option('--bcc <addresses>', 'BCC recipients (comma-separated)')
     .option('--importance <level>', 'importance: low, normal, high', 'normal')
     .option('--attach <file...>', 'attach file(s) to the draft')
+    .option('--send', 'send the draft immediately after creating it')
     .option('--yes', 'skip confirmation')
     .action(async (options) => {
       const globalOpts = program.opts();
@@ -447,7 +448,7 @@ export function registerMailCommands(program) {
         to: options.to, subject: options.subject, body: options.body,
         bodyFile: options.bodyFile, bodyContentType: options.bodyContentType,
         cc: options.cc, bcc: options.bcc, importance: options.importance,
-        attach: options.attach, yes: options.yes,
+        attach: options.attach, send: options.send, yes: options.yes,
       });
 
       if (!opts.to) {
@@ -460,7 +461,7 @@ export function registerMailCommands(program) {
       }
 
       const { client, accountEmail, accountAlias } = await buildClient(globalOpts);
-      assertWriteAllowed(accountAlias, 'create draft');
+      assertWriteAllowed(accountAlias, opts.send ? 'compose and send' : 'create draft');
 
       const bodyResult = await resolveBody(opts);
 
@@ -477,7 +478,7 @@ export function registerMailCommands(program) {
       const toDisplay = Array.isArray(opts.to) ? opts.to.join(', ') : opts.to;
 
       if (needsConfirmation(globalOpts, opts)) {
-        console.log('\n📧 CREATE DRAFT');
+        console.log(opts.send ? '\n📤 COMPOSE & SEND' : '\n📧 CREATE DRAFT');
         console.log('─'.repeat(40));
         console.log(`To:      ${toDisplay}`);
         if (opts.cc) console.log(`Cc:      ${Array.isArray(opts.cc) ? opts.cc.join(', ') : opts.cc}`);
@@ -486,8 +487,12 @@ export function registerMailCommands(program) {
         console.log(`Type:    ${bodyResult.contentType}`);
         console.log(`Body:    ${bodyResult.content.substring(0, 200)}${bodyResult.content.length > 200 ? '...' : ''}`);
         console.log('─'.repeat(40));
-        console.log('This creates a DRAFT. It will NOT be sent.');
-        const ok = await confirm('\nCreate this draft?');
+        if (opts.send) {
+          console.log('⚠️  This will compose and SEND the message immediately. It cannot be undone.');
+        } else {
+          console.log('This creates a DRAFT. It will NOT be sent.');
+        }
+        const ok = await confirm(opts.send ? '\nCompose and send?' : '\nCreate this draft?');
         if (!ok) {
           console.log('Cancelled.');
           return;
@@ -530,6 +535,13 @@ export function registerMailCommands(program) {
             console.error(`Error attaching ${filePath}: ${err.message}`);
           }
         }
+      }
+
+      // Send immediately if --send was specified
+      if (opts.send) {
+        const draftId = result.id;
+        await mailApi.sendDraft(client, draftId);
+        result.sent = true;
       }
 
       await output(result, 'generic', globalOpts);

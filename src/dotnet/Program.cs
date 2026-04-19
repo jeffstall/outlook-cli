@@ -24,16 +24,18 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Identity.Client;
-using OutlookCli;
-using OutlookCli.Accounts;
-using OutlookCli.Auth;
-using OutlookCli.Contacts;
-using OutlookCli.Database;
-using OutlookCli.Errors;
-using OutlookCli.Graph;
-using OutlookCli.Output;
-using OutlookCli.Security;
-using OutlookCli.Watch;
+using Microsoft.M365Tool.Cli;
+using Microsoft.M365Tool.Cli.Accounts;
+using Microsoft.M365Tool.Cli.Auth;
+using Microsoft.M365Tool.Cli.Contacts;
+using Microsoft.M365Tool.Cli.Database;
+using Microsoft.M365Tool.Common.Errors;
+using Microsoft.M365Tool.Cli.Graph;
+using Microsoft.M365Tool.Cli.Output;
+using Microsoft.M365Tool.Cli.Providers;
+using Microsoft.M365Tool.Common.Security;
+using Microsoft.M365Tool.Cli.Security;
+using Microsoft.M365Tool.Cli.Watch;
 
 // ── Version stamp (staleness detection) ────────────────
 VersionInfo.StampVersion();
@@ -91,6 +93,53 @@ static void AssertWriteAllowed(string? accountAlias, string operation)
         Environment.ExitCode = 1;
         throw new InvalidOperationException($"Account \"{resolvedAlias}\" is read-only.");
     }
+}
+
+/// <summary>
+/// Build a provider-agnostic mail provider for the given account.
+///
+/// WHY THIS EXISTS (in addition to BuildClient):
+///   BuildClient always returns a GraphClient. BuildMailProvider returns an IMailProvider
+///   which could be backed by Graph API or COM Bridge depending on account.Provider.
+///   Command handlers can use either — BuildClient for Graph-specific operations (drive, watch),
+///   BuildMailProvider for mail operations that should work with any backend.
+///
+/// MIGRATION PLAN:
+///   Today all command handlers use BuildClient + static service methods.
+///   When the bridge provider is implemented, handlers will migrate to BuildMailProvider
+///   so they work with both Graph and Bridge accounts. The migration is one handler at a time,
+///   tested individually — no big-bang refactor needed.
+/// </summary>
+static IMailProvider BuildMailProvider(string? accountAlias, string? asEmail)
+{
+    var (account, alias) = AccountManager.ResolveAccount(accountAlias);
+    // Bridge provider talks directly to the bridge HTTP server — no GraphClient needed.
+    // Creating a GraphClient would fail because bridge accounts have no Azure AD client ID.
+    if (account.Provider == "bridge")
+        return ProviderFactory.CreateMailProvider(account);
+    var delegateFor = !string.IsNullOrEmpty(asEmail) ? AliasManager.ResolveAlias(asEmail) : null;
+    var client = GraphClient.CreateGraphClient(alias, account, delegateFor);
+    return ProviderFactory.CreateMailProvider(account, client);
+}
+
+static ICalendarProvider BuildCalendarProvider(string? accountAlias, string? asEmail)
+{
+    var (account, alias) = AccountManager.ResolveAccount(accountAlias);
+    if (account.Provider == "bridge")
+        return ProviderFactory.CreateCalendarProvider(account);
+    var delegateFor = !string.IsNullOrEmpty(asEmail) ? AliasManager.ResolveAlias(asEmail) : null;
+    var client = GraphClient.CreateGraphClient(alias, account, delegateFor);
+    return ProviderFactory.CreateCalendarProvider(account, client);
+}
+
+static IContactsProvider BuildContactsProvider(string? accountAlias, string? asEmail)
+{
+    var (account, alias) = AccountManager.ResolveAccount(accountAlias);
+    if (account.Provider == "bridge")
+        return ProviderFactory.CreateContactsProvider(account);
+    var delegateFor = !string.IsNullOrEmpty(asEmail) ? AliasManager.ResolveAlias(asEmail) : null;
+    var client = GraphClient.CreateGraphClient(alias, account, delegateFor);
+    return ProviderFactory.CreateContactsProvider(account, client);
 }
 
 /// <summary>Render and output a JsonElement using the formatter.</summary>
@@ -359,11 +408,19 @@ var addClientIdOption = new Option<string?>("--client-id") { Description = "Azur
 var addTenantOption = new Option<string?>("--tenant") { Description = "Azure AD tenant ID (default: \"common\")" };
 var addReadOnlyOption = new Option<bool>("--read-only") { Description = "Restrict to read-only mode (no send, draft, move, delete)" };
 var addScopesOption = new Option<string?>("--scopes") { Description = "Custom MSAL scopes (comma-separated, advanced)" };
+var addProviderOption = new Option<string?>("--provider") { Description = "Backend provider: \"graph\" (default) or \"bridge\"" };
+var addBridgeUrlOption = new Option<string?>("--bridge-url") { Description = "COM Bridge server URL (only for provider: bridge)" };
+var addBridgeSecretOption = new Option<string?>("--bridge-secret") { Description = "Shared secret for bridge authentication" };
+var addBridgeAccountOption = new Option<string?>("--bridge-account") { Description = "Bridge account name for multi-store routing (maps to accounts in bridge.json)" };
 addCommand.Arguments.Add(addAliasArg);
 addCommand.Options.Add(addClientIdOption);
 addCommand.Options.Add(addTenantOption);
 addCommand.Options.Add(addReadOnlyOption);
 addCommand.Options.Add(addScopesOption);
+addCommand.Options.Add(addProviderOption);
+addCommand.Options.Add(addBridgeUrlOption);
+addCommand.Options.Add(addBridgeSecretOption);
+addCommand.Options.Add(addBridgeAccountOption);
 
 addCommand.SetAction((parseResult) =>
 {
@@ -374,12 +431,56 @@ addCommand.SetAction((parseResult) =>
     var tenantVal = parseResult.GetValue(addTenantOption) ?? "common";
     var readOnly = parseResult.GetValue(addReadOnlyOption);
     var scopesVal = parseResult.GetValue(addScopesOption);
+    var providerVal = parseResult.GetValue(addProviderOption);
+    var bridgeUrlVal = parseResult.GetValue(addBridgeUrlOption);
+    var bridgeSecretVal = parseResult.GetValue(addBridgeSecretOption);
+    var bridgeAccountVal = parseResult.GetValue(addBridgeAccountOption);
 
-    if (string.IsNullOrEmpty(clientIdVal))
+    if (string.IsNullOrEmpty(alias))
     {
-        Console.Error.WriteLine("Error: --client-id is required (or set OUTLOOK_CLI_CLIENT_ID env var)");
+        Console.Error.WriteLine("Error: Account alias is required.");
         Environment.ExitCode = 1;
         return;
+    }
+
+    var isBridge = string.Equals(providerVal, "bridge", StringComparison.OrdinalIgnoreCase);
+
+    // Validate provider value if specified
+    if (!string.IsNullOrEmpty(providerVal) && !isBridge
+        && !string.Equals(providerVal, "graph", StringComparison.OrdinalIgnoreCase))
+    {
+        Console.Error.WriteLine($"Error: Unknown provider \"{providerVal}\". Valid providers: \"graph\", \"bridge\".");
+        Environment.ExitCode = 1;
+        return;
+    }
+
+    // Bridge provider requires a bridge URL but not a client ID.
+    // Graph provider requires a client ID but not a bridge URL.
+    if (isBridge)
+    {
+        if (string.IsNullOrEmpty(bridgeUrlVal))
+        {
+            Console.Error.WriteLine("Error: --bridge-url is required when --provider is \"bridge\".");
+            Environment.ExitCode = 1;
+            return;
+        }
+    }
+    else
+    {
+        // Reject bridge-specific options when using graph provider
+        if (!string.IsNullOrEmpty(bridgeUrlVal) || !string.IsNullOrEmpty(bridgeSecretVal))
+        {
+            Console.Error.WriteLine("Error: --bridge-url and --bridge-secret are only valid with --provider bridge.");
+            Environment.ExitCode = 1;
+            return;
+        }
+
+        if (string.IsNullOrEmpty(clientIdVal))
+        {
+            Console.Error.WriteLine("Error: --client-id is required (or set OUTLOOK_CLI_CLIENT_ID env var)");
+            Environment.ExitCode = 1;
+            return;
+        }
     }
 
     var manager = AccountManager.Instance;
@@ -390,8 +491,13 @@ addCommand.SetAction((parseResult) =>
         customScopes = scopesVal.Split(',').Select(s => s.Trim()).Where(s => s.Length > 0).ToList();
     }
 
-    manager.AddAccount(alias, clientIdVal, tenantVal, email: "(not yet authenticated)",
-        mode: mode, scopes: customScopes);
+    // WHY null for bridge: bridge accounts discover email from the health endpoint.
+    // Setting a placeholder like "(not yet authenticated)" would display incorrectly.
+    var emailVal = isBridge ? null : "(not yet authenticated)";
+    manager.AddAccount(alias, clientIdVal ?? "", tenantVal, email: emailVal,
+        mode: mode, scopes: customScopes,
+        provider: providerVal, bridgeUrl: bridgeUrlVal, bridgeSecret: bridgeSecretVal,
+        bridgeAccount: bridgeAccountVal);
 
     var modeLabel = readOnly ? " (read-only)" : "";
     if (isJson)
@@ -400,15 +506,24 @@ addCommand.SetAction((parseResult) =>
         {
             ["success"] = true,
             ["alias"] = alias,
-            ["clientId"] = clientIdVal,
+            ["clientId"] = clientIdVal ?? "",
             ["tenantId"] = tenantVal,
-            ["mode"] = mode
+            ["mode"] = mode,
+            ["provider"] = providerVal ?? "graph"
         };
         Console.WriteLine(result.ToJsonString(OutlookCliJsonContext.Default.Options));
     }
     else
     {
-        Console.WriteLine($"✓ Account \"{alias}\" added{modeLabel}. Run `outlook-cli auth login --account {alias}` to authenticate.");
+        if (isBridge)
+        {
+            // Bridge accounts authenticate through the bridge server, not Azure AD
+            Console.WriteLine($"✓ Account \"{alias}\" added{modeLabel} (provider: bridge → {bridgeUrlVal}).");
+        }
+        else
+        {
+            Console.WriteLine($"✓ Account \"{alias}\" added{modeLabel}. Run `outlook-cli auth login --account {alias}` to authenticate.");
+        }
     }
 });
 accountCommand.Subcommands.Add(addCommand);
@@ -422,6 +537,13 @@ removeCommand.SetAction((parseResult) =>
     var alias = parseResult.GetValue(removeAliasArg);
     var isJson = parseResult.GetValue(jsonOption);
     var manager = AccountManager.Instance;
+
+    if (string.IsNullOrEmpty(alias))
+    {
+        Console.Error.WriteLine("Error: Account alias is required.");
+        Environment.ExitCode = 1;
+        return;
+    }
 
     if (manager.GetAccount(alias) == null)
     {
@@ -447,9 +569,61 @@ removeCommand.SetAction((parseResult) =>
 });
 accountCommand.Subcommands.Add(removeCommand);
 
+// account rename
+var renameOldArg = new Argument<string>("old-alias") { Description = "Current account alias" };
+var renameNewArg = new Argument<string>("new-alias") { Description = "New account alias" };
+var renameCommand = new Command("rename", "Rename an account alias");
+renameCommand.Arguments.Add(renameOldArg);
+renameCommand.Arguments.Add(renameNewArg);
+renameCommand.SetAction((parseResult) =>
+{
+    var oldAlias = parseResult.GetValue(renameOldArg);
+    var newAlias = parseResult.GetValue(renameNewArg);
+    var isJson = parseResult.GetValue(jsonOption);
+    var manager = AccountManager.Instance;
+
+    if (string.IsNullOrEmpty(oldAlias) || string.IsNullOrEmpty(newAlias))
+    {
+        Console.Error.WriteLine("Error: Both old and new aliases are required.");
+        Environment.ExitCode = 1;
+        return;
+    }
+
+    if (manager.GetAccount(oldAlias) == null)
+    {
+        Console.Error.WriteLine($"Account \"{oldAlias}\" not found.");
+        Environment.ExitCode = 1;
+        return;
+    }
+
+    if (manager.GetAccount(newAlias) != null)
+    {
+        Console.Error.WriteLine($"Account \"{newAlias}\" already exists.");
+        Environment.ExitCode = 1;
+        return;
+    }
+
+    manager.RenameAccount(oldAlias, newAlias);
+
+    if (isJson)
+    {
+        Console.WriteLine(new JsonObject
+        {
+            ["success"] = true,
+            ["oldAlias"] = oldAlias,
+            ["newAlias"] = newAlias
+        }.ToJsonString(OutlookCliJsonContext.Default.Options));
+    }
+    else
+    {
+        Console.WriteLine($"✓ Account \"{oldAlias}\" renamed to \"{newAlias}\".");
+    }
+});
+accountCommand.Subcommands.Add(renameCommand);
+
 // account list
 var listAccountsCommand = new Command("list", "List all accounts");
-listAccountsCommand.SetAction((parseResult) =>
+listAccountsCommand.SetAction(async (parseResult) =>
 {
     var isJson = parseResult.GetValue(jsonOption);
     var manager = AccountManager.Instance;
@@ -458,12 +632,14 @@ listAccountsCommand.SetAction((parseResult) =>
 
     if (isJson)
     {
-        var acctArray = new JsonArray();
+        // WHY dictionary (not array): allows direct access like accounts.test.email
+        // without searching through an array. Keyed by alias for easy lookup.
+        var acctDict = new JsonObject();
         foreach (var acct in accounts)
-            acctArray.Add(JsonNode.Parse(JsonSerializer.Serialize(acct, OutlookCliJsonContext.Default.AccountConfig)));
+            acctDict[acct.Alias] = JsonNode.Parse(JsonSerializer.Serialize(acct, OutlookCliJsonContext.Default.AccountConfig));
         Console.WriteLine(new JsonObject
         {
-            ["accounts"] = acctArray,
+            ["accounts"] = acctDict,
             ["defaultAccount"] = defaultAlias
         }.ToJsonString(OutlookCliJsonContext.Default.Options));
     }
@@ -474,12 +650,89 @@ listAccountsCommand.SetAction((parseResult) =>
             Console.WriteLine("No accounts configured. Run `outlook-cli account add <alias> --client-id <id>` to add one.");
             return;
         }
-        Console.WriteLine("Accounts:");
+
+        // WHY table format: the old format didn't show bridge account emails or
+        // make the provider/health status clear at a glance. A columnar layout
+        // lets users quickly see alias, email, and connection status.
+
+        // First pass: resolve bridge health + email so we can compute column widths.
+        // WHY first pass: we need to know the max width of each column to align them.
+        var rows = new List<(string marker, string alias, string email, string provider)>();
         foreach (var acct in accounts)
         {
-            var marker = acct.Alias == defaultAlias ? " (default)" : "";
-            var modeTag = acct.IsReadOnly ? " [read-only]" : "";
-            Console.WriteLine($"  {acct.Alias}{marker}{modeTag} — {acct.Email} [{acct.TenantId}]");
+            var marker = acct.Alias == defaultAlias ? "*" : " ";
+            var modeTag = acct.IsReadOnly ? " [ro]" : "";
+            var alias = acct.Alias + modeTag;
+
+            if (string.Equals(acct.Provider, "bridge", StringComparison.OrdinalIgnoreCase))
+            {
+                var bridgeStatus = "offline";
+                string? email = null;
+                if (!string.IsNullOrEmpty(acct.BridgeUrl))
+                {
+                    try
+                    {
+                        using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+                        var healthUrl = acct.BridgeUrl.TrimEnd('/') + "/health";
+                        var response = await httpClient.GetAsync(healthUrl);
+                        if (response.IsSuccessStatusCode)
+                        {
+                            bridgeStatus = "✓ healthy";
+                            // WHY parse health JSON: the bridge returns the Outlook user's email
+                            // in the health response so we can display it without separate auth.
+                            var json = await response.Content.ReadAsStringAsync();
+                            var doc = JsonDocument.Parse(json);
+                            if (doc.RootElement.TryGetProperty("email", out var emailProp) && emailProp.ValueKind == JsonValueKind.String)
+                                email = emailProp.GetString();
+
+                            // WHY cache email: so it displays correctly even when bridge is offline.
+                            // Only update if we got a new, non-empty email from the bridge.
+                            if (!string.IsNullOrEmpty(email) && email != acct.Email)
+                                manager.UpdateAccountEmail(acct.Alias, email);
+                        }
+                        else
+                        {
+                            bridgeStatus = $"error ({(int)response.StatusCode})";
+                        }
+                    }
+                    catch
+                    {
+                        bridgeStatus = "offline";
+                    }
+                }
+                // WHY fallback chain: live email → cached email → "(bridge)"
+                // WHY filter "(not yet authenticated)": legacy bridge accounts stored this
+                // placeholder before we started caching real emails from the health endpoint.
+                var cachedEmail = acct.Email;
+                if (cachedEmail == "(not yet authenticated)") cachedEmail = null;
+                var displayEmail = email ?? cachedEmail ?? "(bridge)";
+                var accountTag = !string.IsNullOrEmpty(acct.BridgeAccount)
+                    ? $" → {acct.BridgeAccount}" : "";
+                // WHY show host:port (not full URL): keeps the provider column compact.
+                var hostPort = "";
+                if (!string.IsNullOrEmpty(acct.BridgeUrl))
+                {
+                    try { hostPort = new Uri(acct.BridgeUrl).Authority; } catch { hostPort = acct.BridgeUrl; }
+                }
+                rows.Add((marker, alias, displayEmail, $"bridge: {bridgeStatus} ({hostPort}{accountTag})"));
+            }
+            else
+            {
+                var email = acct.Email ?? "(not yet authenticated)";
+                rows.Add((marker, alias, email, "M365"));
+            }
+        }
+
+        // Compute column widths
+        var aliasWidth = Math.Max(5, rows.Max(r => r.alias.Length));
+        var emailWidth = Math.Max(5, rows.Max(r => r.email.Length));
+
+        // Print table
+        Console.WriteLine($"  {"Alias".PadRight(aliasWidth)}   {"Email".PadRight(emailWidth)}   Provider");
+        Console.WriteLine($"  {new string('─', aliasWidth)}   {new string('─', emailWidth)}   {new string('─', 40)}");
+        foreach (var (marker, alias, email, provider) in rows)
+        {
+            Console.WriteLine($"{marker} {alias.PadRight(aliasWidth)}   {email.PadRight(emailWidth)}   {provider}");
         }
     }
 });
@@ -494,6 +747,13 @@ setDefaultCommand.SetAction((parseResult) =>
     var alias = parseResult.GetValue(setDefaultAliasArg);
     var isJson = parseResult.GetValue(jsonOption);
     var manager = AccountManager.Instance;
+
+    if (string.IsNullOrEmpty(alias))
+    {
+        Console.Error.WriteLine("Error: Account alias is required.");
+        Environment.ExitCode = 1;
+        return;
+    }
 
     if (manager.GetAccount(alias) == null)
     {
@@ -527,18 +787,34 @@ var setModeOption = new Option<string?>("--mode") { Description = "Account mode:
 var setScopesOption = new Option<string?>("--scopes") { Description = "Custom MSAL scopes (comma-separated)" };
 var setClientIdOption = new Option<string?>("--client-id") { Description = "Change Azure app client ID" };
 var setTenantOption = new Option<string?>("--tenant") { Description = "Change Azure AD tenant ID" };
+var setProviderOption = new Option<string?>("--provider") { Description = "Backend provider: \"graph\" or \"bridge\"" };
+var setBridgeUrlOption = new Option<string?>("--bridge-url") { Description = "COM Bridge server URL" };
+var setBridgeSecretOption = new Option<string?>("--bridge-secret") { Description = "Shared secret for bridge authentication" };
+var setBridgeAccountOption = new Option<string?>("--bridge-account") { Description = "Bridge account name for multi-store routing" };
 setCommand.Arguments.Add(setAliasArg);
 setCommand.Options.Add(setReadOnlyOption);
 setCommand.Options.Add(setModeOption);
 setCommand.Options.Add(setScopesOption);
 setCommand.Options.Add(setClientIdOption);
 setCommand.Options.Add(setTenantOption);
+setCommand.Options.Add(setProviderOption);
+setCommand.Options.Add(setBridgeUrlOption);
+setCommand.Options.Add(setBridgeSecretOption);
+setCommand.Options.Add(setBridgeAccountOption);
 
 setCommand.SetAction((parseResult) =>
 {
     var alias = parseResult.GetValue(setAliasArg);
     var isJson = parseResult.GetValue(jsonOption);
     var manager = AccountManager.Instance;
+
+    if (string.IsNullOrEmpty(alias))
+    {
+        Console.Error.WriteLine("Error: Account alias is required.");
+        Environment.ExitCode = 1;
+        return;
+    }
+
     var account = manager.GetAccount(alias);
 
     if (account == null)
@@ -554,6 +830,20 @@ setCommand.SetAction((parseResult) =>
     var scopesVal = parseResult.GetValue(setScopesOption);
     var clientIdVal = parseResult.GetValue(setClientIdOption);
     var tenantVal = parseResult.GetValue(setTenantOption);
+    var providerVal = parseResult.GetValue(setProviderOption);
+    var bridgeUrlVal = parseResult.GetValue(setBridgeUrlOption);
+    var bridgeSecretVal = parseResult.GetValue(setBridgeSecretOption);
+    var bridgeAccountVal = parseResult.GetValue(setBridgeAccountOption);
+
+    // Validate provider value if specified
+    if (!string.IsNullOrEmpty(providerVal)
+        && !string.Equals(providerVal, "graph", StringComparison.OrdinalIgnoreCase)
+        && !string.Equals(providerVal, "bridge", StringComparison.OrdinalIgnoreCase))
+    {
+        Console.Error.WriteLine($"Error: Unknown provider \"{providerVal}\". Valid providers: \"graph\", \"bridge\".");
+        Environment.ExitCode = 1;
+        return;
+    }
 
     if (readOnly)
     {
@@ -590,10 +880,32 @@ setCommand.SetAction((parseResult) =>
         needsRelogin = true;
     }
 
-    if (!readOnly && string.IsNullOrEmpty(modeVal) && string.IsNullOrEmpty(scopesVal)
-        && string.IsNullOrEmpty(clientIdVal) && string.IsNullOrEmpty(tenantVal))
+    if (!string.IsNullOrEmpty(providerVal))
     {
-        Console.Error.WriteLine("Error: No settings to update. Use --read-only, --mode, --scopes, --client-id, or --tenant.");
+        account.Provider = providerVal;
+    }
+
+    if (!string.IsNullOrEmpty(bridgeUrlVal))
+    {
+        account.BridgeUrl = bridgeUrlVal;
+    }
+
+    if (!string.IsNullOrEmpty(bridgeSecretVal))
+    {
+        account.BridgeSecret = bridgeSecretVal;
+    }
+
+    if (!string.IsNullOrEmpty(bridgeAccountVal))
+    {
+        account.BridgeAccount = bridgeAccountVal;
+    }
+
+    if (!readOnly && string.IsNullOrEmpty(modeVal) && string.IsNullOrEmpty(scopesVal)
+        && string.IsNullOrEmpty(clientIdVal) && string.IsNullOrEmpty(tenantVal)
+        && string.IsNullOrEmpty(providerVal) && string.IsNullOrEmpty(bridgeUrlVal)
+        && string.IsNullOrEmpty(bridgeSecretVal) && string.IsNullOrEmpty(bridgeAccountVal))
+    {
+        Console.Error.WriteLine("Error: No settings to update. Use --read-only, --mode, --scopes, --client-id, --tenant, --provider, --bridge-url, --bridge-secret, or --bridge-account.");
         Environment.ExitCode = 1;
         return;
     }
@@ -689,8 +1001,12 @@ inboxCommand.SetAction(async (parseResult) =>
 
     try
     {
-        var client = BuildClient(acct, asEmail);
-        var (messages, hasNextLink) = await MailService.ListMessagesAsync(client, folder, top, unread, skip);
+        // WHY BuildMailProvider instead of BuildClient + MailService:
+        //   BuildMailProvider returns an IMailProvider which could be backed by Graph API or
+        //   COM Bridge depending on account.Provider config. This is the provider abstraction
+        //   pattern — the command handler doesn't know which backend is active.
+        var mail = BuildMailProvider(acct, asEmail);
+        var (messages, hasNextLink) = await mail.ListMessagesAsync(folder, top, unread, skip);
 
         if (messages.HasValue) LastResults.SaveResultIds(messages.Value);
         PageState.Save("mail-inbox", skip, top,
@@ -748,8 +1064,8 @@ readCommand.SetAction(async (parseResult) =>
 
     try
     {
-        var client = BuildClient(acct, asEmail);
-        var message = await MailService.GetMessageAsync(client, msgId, plain);
+        var mail = BuildMailProvider(acct, asEmail);
+        var message = await mail.GetMessageAsync(msgId, plain);
 
         // Apply body transformations for large email handling
         if (message.HasValue && message.Value.ValueKind == JsonValueKind.Object)
@@ -769,7 +1085,7 @@ readCommand.SetAction(async (parseResult) =>
         {
             try
             {
-                var attachments = await MailService.ListAttachmentsAsync(client, msgId);
+                var attachments = await mail.ListAttachmentsAsync(msgId);
                 if (attachments.HasValue)
                 {
                     var obj = JsonNode.Parse(message.Value.GetRawText())?.AsObject();
@@ -789,7 +1105,7 @@ readCommand.SetAction(async (parseResult) =>
         // Redact PII if requested
         if (redactPii && message.HasValue)
         {
-            var redactor = new OutlookCli.Security.Redactor();
+            var redactor = new Microsoft.M365Tool.Common.Security.Redactor();
             var obj = JsonNode.Parse(message.Value.GetRawText())?.AsObject();
             if (obj != null)
             {
@@ -1313,6 +1629,13 @@ attachmentsCommand.SetAction(async (parseResult) =>
     var outFile = parseResult.GetValue(outputOption);
     var msgId = LastResults.ResolveId(parseResult.GetValue(attMsgIdArg));
 
+    if (string.IsNullOrEmpty(msgId))
+    {
+        Console.Error.WriteLine("Error: Message ID is required.");
+        Environment.ExitCode = 1;
+        return;
+    }
+
     try
     {
         var client = BuildClient(acct, asEmail);
@@ -1338,6 +1661,13 @@ downloadAttachmentCommand.SetAction(async (parseResult) =>
     var msgId = LastResults.ResolveId(parseResult.GetValue(dlMsgIdArg));
     var attId = parseResult.GetValue(dlAttIdArg)!;
     var dir = parseResult.GetValue(outputDirOption)!;
+
+    if (string.IsNullOrEmpty(msgId))
+    {
+        Console.Error.WriteLine("Error: Message ID is required.");
+        Environment.ExitCode = 1;
+        return;
+    }
 
     try
     {
@@ -1393,8 +1723,8 @@ todayCommand.SetAction(async (parseResult) =>
 
     try
     {
-        var client = BuildClient(acct, asEmail);
-        var events = await CalendarService.GetTodayEventsAsync(client, tz);
+        var cal = BuildCalendarProvider(acct, asEmail);
+        var events = await cal.GetTodayEventsAsync(tz);
         await RenderOutput(events, "eventList", fmt, isJson, outFile, "Today");
     }
     catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
@@ -1683,8 +2013,8 @@ contactSearchCommand.SetAction(async (parseResult) =>
 
     try
     {
-        var client = BuildClient(acct, asEmail);
-        var results = await ContactsService.SearchContactsAsync(client, query, top);
+        var contacts = BuildContactsProvider(acct, asEmail);
+        var results = await contacts.SearchContactsAsync(query, top);
 
         // Convert List<JsonElement> to a JSON array for output
         var jsonArray = JsonSerializer.Serialize(results, OutlookCliJsonContext.Default.ListJsonElement);
@@ -1713,6 +2043,13 @@ aliasSetCommand.SetAction(async (parseResult) =>
     var name = parseResult.GetValue(aliasNameArg);
     var email = parseResult.GetValue(aliasEmailArg);
 
+    if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(email))
+    {
+        Console.Error.WriteLine("Error: Both alias name and email are required.");
+        Environment.ExitCode = 1;
+        return;
+    }
+
     try
     {
         var (resolvedName, resolvedEmail) = AliasManager.SetAlias(name, email);
@@ -1739,6 +2076,13 @@ aliasRemoveCommand.SetAction(async (parseResult) =>
     var isJson = parseResult.GetValue(jsonOption);
     var outFile = parseResult.GetValue(outputOption);
     var name = parseResult.GetValue(aliasRemoveNameArg);
+
+    if (string.IsNullOrEmpty(name))
+    {
+        Console.Error.WriteLine("Error: Alias name is required.");
+        Environment.ExitCode = 1;
+        return;
+    }
 
     try
     {

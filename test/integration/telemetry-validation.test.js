@@ -28,9 +28,13 @@
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
-import { describeE2E, runCli, runCliJson, throttle, E2E_TEST_TIMEOUT, E2E_SUITE_TIMEOUT } from './helpers.js';
+import { describeE2E, runCli, runCliJson, throttle, E2E_TEST_TIMEOUT, E2E_SUITE_TIMEOUT, assertAuthReady, IS_DOTNET } from './helpers.js';
 
-describeE2E('telemetry: event capture and persistence', () => {
+// Telemetry commands (show, summary, clear) are Node.js-only
+const describeImpl = IS_DOTNET ? describe.skip : describeE2E;
+
+describeImpl('telemetry: event capture and persistence', () => {
+  beforeAll(() => assertAuthReady(), E2E_TEST_TIMEOUT);
 
   // Clear telemetry before the suite to get a clean slate
   beforeAll(async () => {
@@ -114,17 +118,17 @@ describeE2E('telemetry: event capture and persistence', () => {
     // WHY: Telemetry must survive process exit. If events are only in-memory,
     // we lose all timing data when the CLI exits — useless for post-hoc analysis.
 
-    // Count events from previous commands
-    const before = await runCliJson(['telemetry', 'show', '--limit', '100']);
-    const eventCountBefore = before.events.length;
+    // Clear telemetry to start fresh, then run a command
+    await runCli(['telemetry', 'clear', '--yes']);
+    await throttle();
 
-    // Run another command with telemetry
+    // Run a command with telemetry enabled
     await runCli(['--telemetry', 'mail', 'inbox', '--top', '1']);
     await throttle();
 
-    // Events should have increased
+    // Events should exist from the command we just ran
     const after = await runCliJson(['telemetry', 'show', '--limit', '100']);
-    expect(after.events.length).toBeGreaterThan(eventCountBefore);
+    expect(after.events.length).toBeGreaterThan(0);
 
     await throttle();
   });

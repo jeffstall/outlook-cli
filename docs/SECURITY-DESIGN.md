@@ -37,12 +37,15 @@ token cache.
 - Standalone CLI tool on a developer or administrator workstation
 - Gateway process inside OpenClaw/NanoClaw AI agent environments
 - Automated CI/CD pipeline for email-driven workflows
+- **COM Bridge proxy** — CLI communicates with Outlook Desktop via HMAC-authenticated HTTP bridge (enterprise environments where Graph API is unavailable)
 
 **Security posture: defense-in-depth** with four enforcement layers:
-1. **Azure App Registration** — defines the maximum possible permissions
-2. **MSAL token acquisition** — requests only the scopes configured per account
-3. **JWT scope validation** — inspects every token before use, rejects forbidden scopes
+1. **Azure App Registration** — defines the maximum possible permissions (Graph API provider)
+2. **MSAL token acquisition** — requests only the scopes configured per account (Graph API provider)
+3. **JWT scope validation** — inspects every token before use, rejects forbidden scopes (Graph API provider)
 4. **CLI write-guard** — blocks write operations for read-only accounts at the command level
+5. **Bridge HMAC authentication** — validates every request with HMAC-SHA256 + timestamp + nonce (COM Bridge provider)
+6. **Bridge send controls** — recipient whitelists/blocklists, max recipients, require-subject enforcement (COM Bridge provider)
 
 **Key cryptographic properties:**
 - Token cache encrypted with AES-256-GCM (NIST SP 800-38D)
@@ -65,10 +68,10 @@ User / Agent
     │
     ▼
 ┌─────────────────────────────────────────────────────────────┐
-│ CLI Layer (Commander.js / System.CommandLine)                │
+│ CLI Layer (Commander.js / System.CommandLine)               │
 │  • Parse flags, validate input, resolve short IDs           │
 │  • Write-guard: block writes for read-only accounts         │
-│  • Confirmation prompts (--yes bypasses for agents)          │
+│  • Confirmation prompts (--yes bypasses for agents)         │
 └────────────────┬────────────────────────────────────────────┘
                  │
                  ▼
@@ -243,22 +246,22 @@ This flow is recommended for OpenClaw/NanoClaw containers that lack a browser.
                     │  • Refresh(90d) │
                     └────────┬────────┘
                              │
-              ┌──────────────▼──────────────┐
+              ┌──────────────▼───────────────┐
               │  MSAL Token Cache            │
               │  (in-memory + encrypted disk)│
-              └──────────────┬──────────────┘
+              └──────────────┬───────────────┘
                              │
-               ┌─────────────▼─────────────┐
+               ┌─────────────▼──────────────┐
                │  Each CLI invocation:      │
                │  1. Decrypt cache from disk│
                │  2. acquireTokenSilent()   │
                │     → access token valid?  │
                │       Yes → use it         │
-               │       No → use refresh tok │
+               │       No  → use refresh tok│
                │  3. validateTokenScopes()  │
                │  4. Make Graph API call    │
                │  5. Re-encrypt if changed  │
-               └───────────────────────────┘
+               └────────────────────────────┘
 ```
 
 **Token expiration handling**:
@@ -730,6 +733,49 @@ The planned PII redaction module (§6 of the implementation plan) will:
 - Maintain an in-memory mapping for reconstruction (never persisted to disk)
 - Support custom recognizer patterns via `--redact-config`
 
+### 9.5 COM Bridge Security Model
+
+When the CLI is configured with `provider: "bridge"`, requests are routed through an HTTP bridge server instead of the Graph API. The bridge has its own security model distinct from the MSAL/OAuth flow:
+
+**Authentication: HMAC-SHA256**
+- Every HTTP request includes an `Authorization` header with a timestamp, nonce, and HMAC signature
+- The HMAC is computed over `timestamp:nonce:method:path:body` using the shared secret
+- Implementation: `src/bridge/Security/BridgeSecurity.cs`
+
+**Replay protection:**
+- Timestamp window: ±60 seconds (rejects requests with stale timestamps)
+- Nonce tracking: bridge maintains a `HashSet<string>` of seen nonces and rejects duplicates
+- Periodic cleanup: nonces older than 2 minutes are evicted to bound memory
+
+**HMAC comparison:**
+- Uses `CryptographicOperations.FixedTimeEquals()` — constant-time comparison to prevent timing attacks
+
+**Access mode:**
+- `read-only` mode is enforced in HTTP middleware — blocks all non-GET requests (POST/PATCH/DELETE return 403)
+- This is separate from the CLI's own read-only account enforcement
+
+**Send controls:**
+- `allowedRecipients` / `blockedRecipients`: glob patterns matched against all recipient addresses
+- `maxRecipients`: hard limit on total recipients per message
+- `requireSubject`: blocks sends without a subject line
+- Validation happens at send time (not draft creation) so drafts can be edited freely
+
+**Threat model differences from Graph API:**
+
+| Threat | Graph API Mitigation | Bridge Mitigation |
+|---|---|---|
+| Unauthorized access | OAuth 2.0 + Azure AD | HMAC shared secret |
+| Token theft | Short-lived access tokens (1 hr) | No tokens — HMAC per-request |
+| Replay attacks | OAuth nonce in PKCE | Timestamp + nonce tracking |
+| Privilege escalation | Azure App Registration limits | Send controls + access mode |
+| Data in transit | TLS to `graph.microsoft.com` | HTTP (deploy behind reverse proxy for TLS) |
+| Compromised bridge host | N/A (no bridge) | Full access to Outlook — restrict network access |
+
+**Residual risks specific to bridge:**
+- The bridge host has full access to the Outlook mailbox via COM. A compromised bridge host exposes all email.
+- HTTP transport (not HTTPS by default). Production deployments should use TLS via reverse proxy.
+- The shared secret is symmetric — both parties hold the same key. Rotate periodically.
+
 ---
 
 ## 10. Supply Chain & Dependencies
@@ -970,3 +1016,8 @@ read this file can likely also read the (more valuable) encrypted cache file.
 | `src/dotnet/Auth/MsalClientFactory.cs` | 1-175 | C# MSAL configuration and scopes |
 | `src/dotnet/Graph/GraphClient.cs` | 1-300+ | C# Graph API client with retry logic |
 | `src/dotnet/Accounts/AccountManager.cs` | 1-266 | C# account management |
+| `src/bridge/Security/BridgeSecurity.cs` | 1-200+ | HMAC-SHA256 signing, nonce tracking, replay protection |
+| `src/bridge/Program.cs` | 1-400+ | Bridge HTTP server, security middleware, send controls validation |
+| `src/bridge/Com/OutlookWrapper.cs` | 1-500+ | Outlook COM automation wrapper — all operations |
+| `src/dotnet/Providers/BridgeMailProvider.cs` | 1-250+ | CLI bridge HTTP client for mail operations |
+| `src/dotnet/Providers/ProviderFactory.cs` | 1-100+ | Provider routing (graph vs bridge) |

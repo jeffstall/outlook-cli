@@ -2,17 +2,37 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace OutlookCli.Watch;
+namespace Microsoft.M365Tool.Cli.Watch;
 
 /// <summary>
-/// Executes watch rule actions sequentially. If any action fails,
-/// remaining actions in that rule are skipped (fail-fast per rule).
+/// Executes watch rule actions sequentially.
+///
+/// WHY SEQUENTIAL (not parallel):
+///   Actions within a rule may depend on each other's effects. For example, "move" then
+///   "mark-read" — if we move first, the message is in the right folder; if we ran them
+///   in parallel, "mark-read" might fail because the message ID changed during the move.
+///
+/// WHY FAIL-FAST PER RULE:
+///   If one action fails (e.g., "move" to a non-existent folder), remaining actions in
+///   that rule are skipped. This prevents cascading errors — e.g., don't flag a message
+///   that failed to move, because the user's intent was a sequence, not independent actions.
+///   Other rules for the same event still execute independently.
+///
+/// WHY 30-SECOND DEFAULT TIMEOUT FOR "run" ACTIONS:
+///   External commands (shell scripts, webhooks) could hang indefinitely. 30 seconds is long
+///   enough for most notification scripts but short enough to not block the watch poll loop.
+///   Users can override per-action in the watch config JSON.
+///
+/// WHY SHELL ESCAPING:
+///   Template variables ({{subject}}, {{from}}) come from untrusted email data. Without
+///   escaping, a subject line like "; rm -rf /" would execute arbitrary commands. The
+///   single-quote wrapping prevents shell interpretation of special characters.
 /// </summary>
 public class ActionExecutor
 {
-    private readonly OutlookCli.Graph.GraphClient _client;
+    private readonly Microsoft.M365Tool.Cli.Graph.GraphClient _client;
 
-    public ActionExecutor(OutlookCli.Graph.GraphClient client)
+    public ActionExecutor(Microsoft.M365Tool.Cli.Graph.GraphClient client)
     {
         _client = client;
     }

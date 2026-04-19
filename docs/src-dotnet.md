@@ -105,11 +105,48 @@ src/dotnet/
 ├── Contacts/                  # Contact search and alias management
 ├── Graph/                     # Microsoft Graph API HTTP client
 ├── Output/                    # Output formatters (text, json, markdown, html)
+├── Providers/                 # Provider abstraction (Graph API vs COM Bridge)
+│   ├── IMailProvider.cs       # Mail operations interface
+│   ├── ICalendarProvider.cs   # Calendar operations interface
+│   ├── IContactsProvider.cs   # Contacts operations interface
+│   ├── ProviderFactory.cs     # Routes "graph"/"bridge" to correct provider
+│   ├── Graph*Provider.cs      # Graph API implementations
+│   └── Bridge*Provider.cs     # COM Bridge HTTP client implementations
 ├── Security/                  # Permission validation, forbidden scopes
 ├── Program.cs                 # Entry point, System.CommandLine setup
 ├── OutlookCli.csproj          # Project file with NativeAOT configuration
 └── OutlookCliJsonContext.cs   # JSON source generators for NativeAOT
 ```
+
+## Provider Architecture
+
+The .NET implementation uses a provider abstraction to support multiple backends:
+
+| Provider | Backend | Use Case |
+|---|---|---|
+| `graph` (default) | Microsoft Graph API via MSAL/OAuth | Standard M365 environments |
+| `bridge` | COM Bridge HTTP server | Enterprise environments where Graph API is blocked |
+
+`ProviderFactory.cs` reads the `provider` field from account configuration and creates the appropriate provider. Bridge providers communicate with the COM Bridge server via HMAC-authenticated HTTP requests.
+
+### Bridge Provider Notes
+
+- Bridge providers are in `src/dotnet/Providers/Bridge*.cs`
+- They use `JsonObject` (not anonymous types) for POST bodies — required for NativeAOT safety
+- HMAC signing is duplicated between the CLI (BridgeMailProvider) and the bridge server (BridgeSecurity.cs) because they are separate executables with no shared project reference
+- `BridgeCalendarProvider.ListCalendarsAsync()` returns a hardcoded "default" calendar because Outlook COM has no API to enumerate calendars
+
+## COM Bridge Server
+
+The bridge is a separate project (`src/bridge/`) — see [self-hosting.md](self-hosting.md#18-enterprise-com-bridge-deployment) for deployment instructions.
+
+```bash
+# Build the bridge (Windows-only, NOT NativeAOT)
+dotnet build src/bridge
+dotnet publish src/bridge -c Release -o publish-bridge
+```
+
+The bridge is intentionally NOT NativeAOT because COM interop requires runtime reflection.
 
 ## Key Dependencies
 

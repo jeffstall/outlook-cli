@@ -32,9 +32,9 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace OutlookCli.Accounts;
+using Microsoft.M365Tool.Common;
 
-// Note: OutlookCliJsonContext is in the OutlookCli namespace (same assembly)
+namespace Microsoft.M365Tool.Cli.Accounts;
 
 /// <summary>
 /// Represents a single account configuration entry in accounts.json.
@@ -69,6 +69,42 @@ public class AccountConfig
     /// </summary>
     [JsonPropertyName("scopes")]
     public List<string>? Scopes { get; set; }
+
+    /// <summary>
+    /// Backend provider for this account: "graph" (default) or "bridge".
+    ///
+    /// WHY A PROVIDER FIELD:
+    ///   Enterprise environments often can't use Graph API (requires Azure AD app registration
+    ///   + admin consent). The "bridge" provider routes operations through a COM Bridge server
+    ///   running on a machine with Outlook Desktop, bypassing Graph API entirely.
+    ///   Default is "graph" for backward compatibility — existing accounts work unchanged.
+    /// </summary>
+    [JsonPropertyName("provider")]
+    public string? Provider { get; set; }
+
+    /// <summary>
+    /// URL of the COM Bridge server. Only used when provider is "bridge".
+    /// Example: "http://machine-a:8465" or "http://localhost:8465" (via SSH tunnel).
+    /// </summary>
+    [JsonPropertyName("bridgeUrl")]
+    public string? BridgeUrl { get; set; }
+
+    /// <summary>
+    /// Shared secret for authenticating with the COM Bridge server.
+    /// Used for HMAC request signing and AES-256-GCM payload encryption.
+    /// Only used when provider is "bridge".
+    /// </summary>
+    [JsonPropertyName("bridgeSecret")]
+    public string? BridgeSecret { get; set; }
+
+    /// <summary>
+    /// Account name for multi-store routing on the bridge.
+    /// Maps to the `accounts` map in bridge.json. When set, the CLI passes
+    /// ?account={bridgeAccount} on all bridge requests, routing them to a
+    /// specific Outlook store.
+    /// </summary>
+    [JsonPropertyName("bridgeAccount")]
+    public string? BridgeAccount { get; set; }
 
     /// <summary>Returns true if this account is configured as read-only.</summary>
     [JsonIgnore]
@@ -125,11 +161,19 @@ public class AccountManager
 
         try
         {
-            var json = File.ReadAllText(_accountsFile);
+            // WHY AtomicFileHelper.ReadAllTextSafe instead of File.ReadAllText:
+            //   File.ReadAllText opens with FileShare.Read only, which blocks concurrent
+            //   atomic writers (File.Replace needs delete access). During integration tests,
+            //   back-to-back CLI processes may overlap on this file. ReadAllTextSafe uses
+            //   FileShare.ReadWrite|Delete to avoid blocking. See AtomicFileHelper.cs for details.
+            var json = AtomicFileHelper.ReadAllTextSafe(_accountsFile);
             return JsonSerializer.Deserialize(json, OutlookCliJsonContext.Default.AccountsData) ?? new AccountsData();
         }
         catch
         {
+            // WHY swallow all exceptions: If accounts.json is corrupted (partial write,
+            // manual edit error), starting fresh is better than crashing. The user can
+            // re-add accounts with `outlook-cli account add`.
             return new AccountsData();
         }
     }
@@ -138,7 +182,13 @@ public class AccountManager
     {
         EnsureConfigDir();
         var json = JsonSerializer.Serialize(_data, OutlookCliJsonContext.Default.AccountsData);
-        File.WriteAllText(_accountsFile, json);
+        // WHY AtomicFileHelper.WriteAllTextAtomic instead of File.WriteAllText:
+        //   accounts.json is read by every CLI invocation (to resolve --account).
+        //   File.WriteAllText holds an exclusive lock during the write, which blocks
+        //   concurrent readers. WriteAllTextAtomic writes to a temp file first, then
+        //   atomically replaces, so readers always see a complete file. This prevents
+        //   "file in use" errors during integration tests with overlapping processes.
+        AtomicFileHelper.WriteAllTextAtomic(_accountsFile, json);
     }
 
     /// <summary>Re-read accounts.json from disk (useful if edited externally).</summary>
@@ -159,7 +209,9 @@ public class AccountManager
     /// Auto-promotes the first account added to be the default.
     /// </summary>
     public void AddAccount(string alias, string clientId, string tenantId = "common",
-        string? email = null, string? homeAccountId = null, string? mode = null, List<string>? scopes = null)
+        string? email = null, string? homeAccountId = null, string? mode = null, List<string>? scopes = null,
+        string? provider = null, string? bridgeUrl = null, string? bridgeSecret = null,
+        string? bridgeAccount = null)
     {
         if (_data.Accounts.TryGetValue(alias, out var existing))
         {
@@ -169,6 +221,13 @@ public class AccountManager
             if (homeAccountId != null) existing.HomeAccountId = homeAccountId;
             if (mode != null) existing.Mode = mode;
             if (scopes != null) existing.Scopes = scopes;
+            // WHY null-check before overwriting: auth login calls AddAccount() without bridge
+            // fields. Without null guards, re-authenticating would clear the bridge config,
+            // forcing users to re-run account add with bridge flags after every login.
+            if (provider != null) existing.Provider = provider;
+            if (bridgeUrl != null) existing.BridgeUrl = bridgeUrl;
+            if (bridgeSecret != null) existing.BridgeSecret = bridgeSecret;
+            if (bridgeAccount != null) existing.BridgeAccount = bridgeAccount;
         }
         else
         {
@@ -180,7 +239,11 @@ public class AccountManager
                 Email = email,
                 HomeAccountId = homeAccountId,
                 Mode = mode ?? "full",
-                Scopes = scopes
+                Scopes = scopes,
+                Provider = provider,
+                BridgeUrl = bridgeUrl,
+                BridgeSecret = bridgeSecret,
+                BridgeAccount = bridgeAccount
             };
         }
 
@@ -205,6 +268,46 @@ public class AccountManager
         }
 
         Save();
+    }
+
+    /// <summary>
+    /// Rename an account alias. Moves all config data to the new key.
+    /// Updates the default alias if the renamed account was the default.
+    /// </summary>
+    public void RenameAccount(string oldAlias, string newAlias)
+    {
+        if (!_data.Accounts.TryGetValue(oldAlias, out var account))
+            throw new KeyNotFoundException($"Account \"{oldAlias}\" not found.");
+
+        if (_data.Accounts.ContainsKey(newAlias))
+            throw new InvalidOperationException($"Account \"{newAlias}\" already exists.");
+
+        // Move config to new key
+        account.Alias = newAlias;
+        _data.Accounts[newAlias] = account;
+        _data.Accounts.Remove(oldAlias);
+
+        // Update default if the renamed account was the default
+        if (_data.DefaultAccount == oldAlias)
+            _data.DefaultAccount = newAlias;
+
+        Save();
+    }
+
+    /// <summary>
+    /// Update just the email field of an existing account.
+    ///
+    /// WHY a dedicated method: bridge accounts discover their email from the
+    /// bridge health endpoint. We cache it in accounts.json so it displays
+    /// correctly even when the bridge is offline.
+    /// </summary>
+    public void UpdateAccountEmail(string alias, string email)
+    {
+        if (_data.Accounts.TryGetValue(alias, out var account))
+        {
+            account.Email = email;
+            Save();
+        }
     }
 
     /// <summary>List all configured accounts.</summary>

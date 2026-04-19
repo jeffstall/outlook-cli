@@ -31,6 +31,15 @@ const GRAPH_BASE = 'https://graph.microsoft.com/v1.0';
  *   Requires the mailbox owner to have granted delegate permissions.
  */
 export async function createGraphClient(accountAlias, accountConfig, options = {}) {
+  // Bridge accounts route through a COM Bridge server, not Graph API.
+  // Node.js doesn't implement the bridge provider — only the C# runtime does.
+  if (accountConfig.provider === 'bridge') {
+    throw new Error(
+      `Account "${accountAlias}" uses provider: "bridge", which is only supported by the C# runtime (publish/win-x64/outlook-cli.exe). ` +
+      'The Node.js runtime only supports the "graph" provider.'
+    );
+  }
+
   const msalClient = await createMsalClient(
     accountAlias,
     accountConfig.clientId,

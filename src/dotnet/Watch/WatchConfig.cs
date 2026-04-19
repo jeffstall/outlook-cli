@@ -1,11 +1,26 @@
 using System.Text.Json;
 
-namespace OutlookCli.Watch;
+namespace Microsoft.M365Tool.Cli.Watch;
 
 /// <summary>
 /// Loads and validates watch configuration JSON files.
-/// Configuration defines multiple watch jobs, each with an account, resource type,
-/// polling schedule, and optional automation rules.
+///
+/// WHY SEPARATE CONFIG FILE (not CLI flags):
+///   Multi-job watch mode requires defining multiple watchers with different accounts,
+///   resources, schedules, and automation rules. This is too complex for CLI flags.
+///   The JSON config file (--config watches.json) lets users define complex automations
+///   that persist across sessions and can be version-controlled.
+///
+/// WHY UNIQUE IDs ARE REQUIRED:
+///   Each watch entry has a unique ID for two reasons:
+///   1. Delta tokens are keyed by watch ID — duplicate IDs would share delta state,
+///      causing missed events or duplicate processing.
+///   2. Log messages reference watch IDs for debugging — duplicates make logs ambiguous.
+///
+/// WHY RESOURCE LIMITED TO "mail" AND "calendar":
+///   Graph delta queries only support these two resource types. Contacts, tasks, and
+///   OneDrive have different change-tracking mechanisms. Validating here gives a clear
+///   error message instead of a cryptic Graph API 400 at runtime.
 /// </summary>
 public static class WatchConfig
 {

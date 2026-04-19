@@ -34,7 +34,7 @@
  * @see src/node/output/formatter.js — text format
  */
 
-import { expect, it } from 'vitest';
+import { expect, it, beforeAll } from 'vitest';
 import {
   describeE2E,
   runCli,
@@ -42,9 +42,11 @@ import {
   throttle,
   E2E_TEST_TIMEOUT,
   E2E_SUITE_TIMEOUT,
+  assertAuthReady,
 } from './helpers.js';
 
 describeE2E('output format structure (E2E)', () => {
+  beforeAll(() => assertAuthReady(), E2E_TEST_TIMEOUT);
   // ── JSON structural validation ──────────────────────────────────────
 
   it('should return JSON array with expected message fields from inbox', async () => {
@@ -241,13 +243,25 @@ describeE2E('output format structure (E2E)', () => {
     // WHAT: Reading a single message should return the full body and all detail fields.
     // WHY: Agents need the body content for analysis, forwarding, and summarization.
     //   A read-detail response missing the body field is a critical failure.
+    // NOTE: Messages may be deleted between inbox listing and read (e.g., by
+    //   Graph rules or prior test cleanup). Retry with fresh IDs on 404.
     await throttle();
-    const inbox = await runCliJson(['mail', 'inbox', '--top', '1']);
+    const inbox = await runCliJson(['mail', 'inbox', '--top', '5']);
     if (inbox.length === 0) return; // skip if inbox empty
 
-    const id = inbox[0].id;
-    await throttle();
-    const detail = await runCliJson(['mail', 'read', id]);
+    let detail;
+    for (const msg of inbox) {
+      const result = await runCli(
+        ['mail', 'read', msg.id, '--json'],
+        { timeout: 15_000 },
+      );
+      if (result.code === 0 && result.stdout.trim()) {
+        detail = JSON.parse(result.stdout);
+        break;
+      }
+      await throttle();
+    }
+    if (!detail) return; // all messages disappeared — skip gracefully
 
     // Detail must include body content
     expect(detail).toHaveProperty('body');

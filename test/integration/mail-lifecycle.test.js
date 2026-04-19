@@ -53,7 +53,7 @@
  * @see https://learn.microsoft.com/en-us/graph/api/message-delete — delete
  */
 
-import { expect, it } from 'vitest';
+import { expect, it, beforeAll } from 'vitest';
 import {
   describeE2E,
   runCliJson,
@@ -63,9 +63,12 @@ import {
   uniqueSubject,
   E2E_TEST_TIMEOUT,
   E2E_SUITE_TIMEOUT,
+  assertAuthReady,
 } from './helpers.js';
 
 describeE2E('mail lifecycle (E2E)', () => {
+  beforeAll(() => assertAuthReady(), E2E_TEST_TIMEOUT);
+
   // Shared state across ordered tests
   let subject;
   let draftId;
@@ -168,7 +171,7 @@ describeE2E('mail lifecycle (E2E)', () => {
   it('reads the received message and verifies the body', async () => {
     await throttle();
 
-    const detail = await runCliJson(['mail', 'read', receivedId]);
+    const detail = await runCliJson(['mail', 'read', receivedId], { retry404: true });
     expect(detail.subject).toBe(subject);
     expect(detail.body?.content ?? detail.body ?? '').toContain('E2E lifecycle test body');
   }, E2E_TEST_TIMEOUT);

@@ -232,6 +232,87 @@ Graph delta → Watch rules engine → Normalize to channel message
 
 This allows the agent to receive a stream of normalized events without polling.
 
+## COM Bridge Provider (Enterprise)
+
+For enterprise environments where Microsoft Graph API is blocked or unavailable (e.g., Exchange on-premises with no Graph API access, or corporate policies that prevent Azure App Registrations), outlook-cli can route requests through a **COM Bridge server** running on a Windows machine with Outlook Desktop installed.
+
+### Dual-Provider Architecture
+
+The .NET implementation supports two providers — the Graph API (default) and the COM Bridge:
+
+```
+┌───────────────────────────────────────────────────────────────┐
+│                       outlook-cli                             │
+│                                                               │
+│  ProviderFactory → provider = "graph"?                        │
+│                    ├── Yes → GraphMailProvider → Graph API     │
+│                    └── No  → BridgeMailProvider → HTTP+HMAC   │
+│                                                    │          │
+│                              ┌─────────────────────▼────────┐ │
+│                              │    COM Bridge Server         │ │
+│                              │    (separate Windows host)   │ │
+│                              │    ASP.NET Core + COM interop│ │
+│                              │    → Outlook Desktop (COM)   │ │
+│                              └──────────────────────────────┘ │
+└───────────────────────────────────────────────────────────────┘
+```
+
+| Provider | Use Case | Auth | Transport |
+|---|---|---|---|
+| **Graph API** (default) | Cloud-connected, standard M365 environments | OAuth 2.0 via MSAL | HTTPS to `graph.microsoft.com` |
+| **COM Bridge** | Enterprise with Graph API blocked, on-premises Exchange | HMAC-SHA256 shared secret | HTTP to bridge server |
+
+### Bridge Configuration
+
+Set `provider: "bridge"` in `accounts.json` to route an account through the COM Bridge:
+
+```json
+{
+  "accounts": {
+    "work-bridge": {
+      "clientId": "not-used-for-bridge",
+      "provider": "bridge",
+      "bridgeUrl": "http://bridge-machine:9080",
+      "bridgeSecret": "your-shared-hmac-secret"
+    },
+    "shared-mailbox": {
+      "clientId": "not-used-for-bridge",
+      "provider": "bridge",
+      "bridgeUrl": "http://bridge-machine:9080",
+      "bridgeSecret": "your-shared-hmac-secret",
+      "bridgeAccount": "shared"
+    }
+  }
+}
+```
+
+The `bridgeAccount` field maps to an account entry in the bridge server's `bridge.json`, routing requests to a specific Outlook store (mailbox). Omit it to use the default store.
+
+### Bridge Implementation
+
+- **Bridge server**: `src/bridge/` — C# ASP.NET Core, Windows-only. Wraps Outlook Desktop via COM automation (`OutlookWrapper.cs`). Not NativeAOT (COM requires reflection).
+- **CLI providers**: `src/dotnet/Providers/BridgeMailProvider.cs`, `BridgeCalendarProvider.cs`, `BridgeContactsProvider.cs` — HTTP clients that call the bridge server with HMAC-signed requests.
+- **Provider routing**: `src/dotnet/Providers/ProviderFactory.cs` — reads `provider` field from account config and creates the appropriate provider.
+- **Security**: `src/bridge/Security/BridgeSecurity.cs` — HMAC-SHA256 request signing, nonce-based replay protection (60s window), read-only mode support.
+
+### Bridge Capabilities
+
+| Feature | Graph API | COM Bridge | Notes |
+|---|---|---|---|
+| Mail list/read/search | ✅ | ✅ | Bridge uses Outlook's MAPI search |
+| Mail draft/send/reply/forward | ✅ | ✅ | Bridge validates send controls |
+| Mail move/flag/mark-read/delete | ✅ | ✅ | |
+| Mail folders | ✅ | ✅ | |
+| Calendar events/create/delete | ✅ | ✅ | |
+| Calendar list calendars | ✅ | ⚠️ | Bridge returns hardcoded "default" — COM has no equivalent |
+| Contacts search | ✅ | ✅ | Bridge searches GAL via `CreateRecipient`+`Resolve` and `AddressEntries` iteration, plus personal contacts folder. Graph uses People API. |
+| Delegate access (`--as`) | ✅ | ❌ | Not supported via COM — use multi-account instead |
+| Multi-account (store routing) | ✅ | ✅ | Bridge routes via `?account=` param to specific Outlook stores |
+| Watch mode (delta queries) | ✅ | ❌ | Bridge uses poll-based checking |
+| Attachments | ✅ | ✅ | |
+
+See [self-hosting.md](self-hosting.md#18-enterprise-com-bridge-deployment) for deployment instructions.
+
 ## Related Documentation
 
 - [src-node.md](src-node.md) — Node.js build and development

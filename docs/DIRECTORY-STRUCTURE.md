@@ -114,6 +114,16 @@ outlook-cli/
 │       └── Errors/                # Typed exceptions
 │           └── OutlookCliException.cs
 │
+│   └── bridge/                    # COM Bridge server (Windows-only)
+│       ├── Microsoft.M365Tool.Bridge.csproj # ASP.NET Core, NOT NativeAOT
+│       ├── Program.cs             # HTTP server, API routes, security middleware
+│       ├── BridgeConfig.cs        # Configuration (port, secret, access mode)
+│       ├── Com/                   # Outlook COM automation
+│       │   ├── OutlookWrapper.cs  # All Outlook operations via COM
+│       │   └── StaDispatcher.cs   # STA thread dispatcher for COM interop
+│       └── Security/
+│           └── BridgeSecurity.cs  # HMAC-SHA256 signing, replay protection
+│
 ├── test/                          # All tests (vitest)
 │   ├── node/                      # Unit tests (mirrors src/node/ structure)
 │   │   ├── accounts/              # AccountManager tests
@@ -124,6 +134,12 @@ outlook-cli/
 │   │   ├── security/              # Crypto, permissions, token-validator
 │   │   ├── telemetry/             # Collector tests
 │   │   └── watch/                 # Watcher, webhook, subscription, rules, fast-poll
+│   ├── unit/
+│   │   └── bridge/                # COM Bridge tests (108 tests)
+│   │       ├── security.test.js   # HMAC, auth headers, access mode, send controls
+│   │       ├── api-contract.test.js # JSON shape contracts for all operations
+│   │       ├── mock-server.test.js  # Mock bridge HTTP server tests
+│   │       └── provider-config.test.js # Provider config validation
 │   ├── dotnet/
 │   │   └── native-binary.test.js  # NativeAOT binary feature parity tests
 │   ├── shared/
