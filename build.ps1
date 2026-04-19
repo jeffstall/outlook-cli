@@ -326,14 +326,49 @@ function Invoke-Package {
         }
     }
 
-    # Copy usage documentation
-    $docsDir = Join-Path $script:DistDir 'docs'
-    New-Item -ItemType Directory -Path $docsDir -Force | Out-Null
+    # Copy usage documentation into organized subdirectories
+    # WHY separate dirs: CLI usage, bridge usage, security, and architecture
+    # serve different audiences and should be independently navigable.
+    $docsBase = Join-Path $script:DistDir 'docs'
+
+    # usage-cli: CLI command reference (mail, calendar, auth, etc.)
+    $usageCliDir = Join-Path $docsBase 'usage-cli'
+    New-Item -ItemType Directory -Path $usageCliDir -Force | Out-Null
     $usageDir = Join-Path $ProjectRoot 'docs' 'usage'
     if (Test-Path $usageDir) {
         Get-ChildItem $usageDir -File -Filter '*.md' | ForEach-Object {
-            Copy-Item $_.FullName $docsDir
+            Copy-Item $_.FullName $usageCliDir
         }
+    }
+    # Also include CLI-relevant docs from the main docs folder
+    foreach ($f in @('DELEGATE-ACCESS.md', 'JSON-INPUT.md', 'MULTI-ACCOUNT.md',
+                     'WATCH-MODE.md', 'DIAGNOSTICS.md', 'troubleshooting.md')) {
+        $src = Join-Path $ProjectRoot 'docs' $f
+        if (Test-Path $src) { Copy-Item $src $usageCliDir }
+    }
+
+    # usage-bridge: bridge setup and operations
+    $usageBridgeDir = Join-Path $docsBase 'usage-bridge'
+    New-Item -ItemType Directory -Path $usageBridgeDir -Force | Out-Null
+    foreach ($f in @('self-hosting.md', 'AZURE-SETUP.md', 'operations.md')) {
+        $src = Join-Path $ProjectRoot 'docs' $f
+        if (Test-Path $src) { Copy-Item $src $usageBridgeDir }
+    }
+
+    # security: security docs (common to both CLI and bridge)
+    $securityDir = Join-Path $docsBase 'security'
+    New-Item -ItemType Directory -Path $securityDir -Force | Out-Null
+    foreach ($f in @('SECURITY.md', 'SECURITY-DESIGN.md')) {
+        $src = Join-Path $ProjectRoot 'docs' $f
+        if (Test-Path $src) { Copy-Item $src $securityDir }
+    }
+
+    # architecture: architecture docs (common to both)
+    $archDir = Join-Path $docsBase 'architecture'
+    New-Item -ItemType Directory -Path $archDir -Force | Out-Null
+    foreach ($f in @('architecture.md', 'DIRECTORY-STRUCTURE.md', 'src-dotnet.md', 'src-node.md')) {
+        $src = Join-Path $ProjectRoot 'docs' $f
+        if (Test-Path $src) { Copy-Item $src $archDir }
     }
 
     # Create a README for the dist package
@@ -348,7 +383,13 @@ function Invoke-Package {
 - ``bridge-config.ps1`` — Configure bridge (generate secret, register accounts)
 - ``bridge-start.ps1`` — Start the bridge server
 - ``bridge-stop.ps1`` — Stop the bridge server
-- ``docs/`` — Usage documentation
+
+### Documentation
+
+- ``docs/usage-cli/`` — CLI command reference (mail, calendar, contacts, auth, watch)
+- ``docs/usage-bridge/`` — Bridge setup, self-hosting, and operations
+- ``docs/security/`` — Security model and design
+- ``docs/architecture/`` — System architecture and directory structure
 
 ## Quick Start
 
@@ -367,6 +408,14 @@ function Invoke-Package {
 ``.\bridge-config.ps1 -AddAccount personal``
 
 This queries the bridge for available Outlook stores and lets you pick one.
+
+## Account Management
+
+```powershell
+.\bridge-config.ps1 -ListAccounts             # Show configured accounts
+.\bridge-config.ps1 -AddAccount <alias>       # Add secondary mailbox
+.\bridge-config.ps1 -RemoveAccount <alias>    # Remove secondary mailbox
+```
 "@ | Set-Content -Path $readmePath -Encoding UTF8
 
     # Validate: run outlook-cli --version from the dist directory
