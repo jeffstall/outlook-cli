@@ -39,8 +39,15 @@ if ($existingBridge) {
 }
 
 # Resolve bridge executable path
+# WHY two-step lookup: in the dist package, outlook-bridge.exe is in the same
+# directory as this script. In the repo, it's in publish-bridge/.
 if (-not $BridgePath) {
-    $BridgePath = Join-Path $PSScriptRoot "publish-bridge"
+    $localBridge = Join-Path $PSScriptRoot "outlook-bridge.exe"
+    if (Test-Path $localBridge) {
+        $BridgePath = $PSScriptRoot
+    } else {
+        $BridgePath = Join-Path $PSScriptRoot "publish-bridge"
+    }
 }
 $bridgeExe = Join-Path $BridgePath "outlook-bridge.exe"
 

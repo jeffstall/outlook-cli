@@ -71,12 +71,16 @@ $bridgeJsonPath = Join-Path $configDir "bridge.json"
 $repoRoot = $PSScriptRoot
 
 # Find outlook-cli binary
+# WHY three-step lookup: in the dist package, outlook-cli.exe is in the same
+# directory as this script. In the repo, it's in publish/win-x64/. Fall back to PATH.
 if (-not $OutlookCliBin) {
+    $localCli = Join-Path $repoRoot "outlook-cli.exe"
     $publishPath = Join-Path $repoRoot "publish\win-x64\outlook-cli.exe"
-    if (Test-Path $publishPath) {
+    if (Test-Path $localCli) {
+        $OutlookCliBin = $localCli
+    } elseif (Test-Path $publishPath) {
         $OutlookCliBin = $publishPath
     } else {
-        # Fall back to PATH
         $OutlookCliBin = "outlook-cli"
     }
 }
@@ -407,15 +411,19 @@ Write-Host "Note: The bridge account email will be auto-discovered on first ``ac
 Write-Host "      while the bridge is running." -ForegroundColor DarkGray
 Write-Host ""
 
-# Ensure the C# binary is on PATH (bridge provider requires the C# runtime)
+# Ensure the script's directory is on PATH so outlook-cli and outlook-bridge are findable.
+# WHY check both layouts: in the repo, binaries are in publish/win-x64/; in the dist
+# package, they're in the same directory as this script.
+$binDir = $repoRoot
 $publishDir = Join-Path $repoRoot "publish\win-x64"
 if (Test-Path (Join-Path $publishDir "outlook-cli.exe")) {
-    $userPath = [Environment]::GetEnvironmentVariable("PATH", "User")
-    if ($userPath -notlike "*$publishDir*") {
-        [Environment]::SetEnvironmentVariable("PATH", "$publishDir;$userPath", "User")
-        $env:PATH = "$publishDir;$env:PATH"
-        Write-Host "Added $publishDir to PATH (bridge requires the C# runtime)." -ForegroundColor Cyan
-    }
+    $binDir = $publishDir
+}
+$userPath = [Environment]::GetEnvironmentVariable("PATH", "User")
+if ($userPath -notlike "*$binDir*") {
+    [Environment]::SetEnvironmentVariable("PATH", "$binDir;$userPath", "User")
+    $env:PATH = "$binDir;$env:PATH"
+    Write-Host "Added $binDir to PATH." -ForegroundColor Cyan
 }
 
 Write-Host "Next: Run .\bridge-start.ps1 to start the bridge server." -ForegroundColor Yellow
