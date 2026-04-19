@@ -34,6 +34,21 @@ Before coding, understand what files need to change in both implementations:
 | `src/node/config.js` | `src/dotnet/Config/ConfigManager.cs` |
 | `src/node/watch/watcher.js` | `src/dotnet/Program.cs` (watch command section) |
 
+### Bridge-Specific Files
+
+When modifying bridge providers or bridge server behavior, keep these files in sync:
+
+| CLI Provider (src/dotnet/Providers/) | Bridge Server (src/bridge/) |
+|---|---|
+| `BridgeMailProvider.cs` — HTTP client for mail | `Program.cs` — mail API routes |
+| `BridgeCalendarProvider.cs` — HTTP client for calendar | `Program.cs` — calendar API routes |
+| `BridgeContactsProvider.cs` — HTTP client for contacts | `Program.cs` — contacts API routes |
+| HMAC signing in each provider | `Security/BridgeSecurity.cs` — HMAC verification |
+
+**Important:** HMAC signing logic is duplicated between CLI providers and bridge server because they are separate executables with no shared project reference. If you change the signing scheme, update both sides.
+
+When adding a new Graph provider method (e.g., `GraphMailProvider.FlagMessageAsync`), also add the corresponding bridge method in `BridgeMailProvider` + the bridge HTTP endpoint in `Program.cs` + the COM operation in `OutlookWrapper.cs`.
+
 ### 2. Implement in Node.js First
 
 Node.js is the reference implementation. Implement and test there first:
@@ -113,6 +128,7 @@ var data = await client.GetAsync($"{client.UserPath}/messages/{id}");
 - Add unit tests in `test/node/` for the Node.js implementation
 - If adding a new command or option, add a binary test case in `test/dotnet/native-binary.test.js`
 - If changing CLI interface, update `test/shared/cli.test.js`
+- **If changing `--json` output format**: search `test/integration/` for references to the changed fields and update those tests too. Integration tests parse JSON from the published binary and will break on format changes.
 
 ### 5. Rebuild and Verify
 
@@ -123,6 +139,8 @@ dotnet build src\dotnet               # C# builds
 dotnet publish src\dotnet\OutlookCli.csproj -r win-x64 --self-contained /p:PublishAot=true -o publish\win-x64
 npm test                              # Binary tests pass with fresh build
 ```
+
+**MANDATORY**: Tests must pass before committing. If tests fail, fix them before proceeding. Never commit with broken tests.
 
 ## Step-by-Step: Adding a CLI Option
 
@@ -504,6 +522,93 @@ The only reliable defense is discipline: every PR that touches a paired file mus
 
 ## Step-by-Step: Fixing a Bug
 
+---
+
+## WHY Comments Standard
+
+### The Rule
+
+Every non-trivial code block must explain WHY, not just WHAT. This is especially important in a dual-implementation project where design decisions affect both Node.js and C# implementations.
+
+### What Good WHY Comments Look Like
+
+**Gold standard reference**: `src/dotnet/AtomicFileHelper.cs` — every constant, method, and design decision has a WHY comment explaining the rationale.
+
+Comments should answer:
+1. **WHY does this code exist?** What problem does it solve?
+2. **WHY this approach?** What alternatives were considered and rejected?
+3. **WHY was this not obvious initially?** If a fix was needed, what was the original misunderstanding?
+4. **WHY does this interact with the other runtime?** Cross-runtime parity notes.
+
+### Examples
+
+```csharp
+// BAD — describes WHAT (obvious from the code)
+// Write content to temp file
+File.WriteAllText(tempFile, content);
+
+// GOOD — explains WHY
+// WHY write to temp file first: File.WriteAllText holds an exclusive lock on the
+// target during the write. Concurrent readers would be blocked or see partial data.
+// Writing to a temp file first ensures the target is only updated atomically.
+File.WriteAllText(tempFile, content);
+```
+
+```javascript
+// BAD — describes WHAT
+// Check if the scope is forbidden
+if (FORBIDDEN_SCOPES.includes(scope)) { ... }
+
+// GOOD — explains WHY
+// WHY this check: Mail.ReadWrite.All grants application-level access to ALL mailboxes
+// in the organization — a catastrophic security risk. This defense-in-depth check runs
+// on every token acquisition, not just at login, in case scopes change server-side.
+if (FORBIDDEN_SCOPES.includes(scope)) { ... }
+```
+
+### When to Skip Comments
+
+- Trivial getters/setters that are self-explanatory
+- Standard language patterns (null checks, for loops)
+- Code that is literally described by its function/variable name
+
+---
+
+## Atomic File I/O for Shared State
+
+### The Problem
+
+Both Node.js and C# read/write shared state files in `~/.outlook-cli/`. On Windows, file handles linger after process exit, causing:
+- **Write corruption**: Readers see partial files during non-atomic writes
+- **File locking**: Readers with default `FileShare.Read` block writers doing `File.Replace`
+
+### The Rule
+
+**Node.js**: Use `writeFileSync(tmpFile, data)` + `renameSync(tmpFile, targetFile)` for all shared state writes. See `src/node/auth/token-cache.js:101-106`.
+
+**C#**: Use `AtomicFileHelper.WriteAllTextAtomic()` or `WriteAllBytesAtomicAsync()` for writes, and `ReadAllTextSafe()` or `ReadAllBytesSafeAsync()` for reads. Never use `File.WriteAllText` or `File.ReadAllText` for shared state files.
+
+### Shared State Files (both runtimes must use atomic I/O)
+
+| File | Updated By | Sensitivity |
+|------|-----------|-------------|
+| `cache-{alias}.enc` | Token acquisition (every command) | **CRITICAL** — corruption causes auth cascade failure |
+| `last-results.json` | Every mail list/search command | HIGH — corruption breaks short IDs |
+| `accounts.json` | Account add/remove/set-default | MEDIUM — corruption loses account config |
+| `aliases.json` | Alias set/remove | MEDIUM — corruption loses aliases |
+| `page-state.json` | Every paginated command | LOW — corruption just resets pagination |
+| `delta-{alias}.json` | Every watch poll cycle | LOW — corruption causes full re-sync |
+| `.last-version.json` | Every CLI invocation | LOW — corruption causes false version warning |
+
+### Cross-Runtime Compatibility
+
+Both implementations must produce identical file formats. The encrypted cache format is:
+```
+[salt:32 bytes] [iv:12 bytes] [authTag:16 bytes] [ciphertext:variable]
+```
+
+Key derivation uses PBKDF2-SHA512 with 310,000 iterations (OWASP 2023 recommendation). A cache encrypted by Node.js decrypts in C# and vice versa.
+
 1. **Reproduce** — Write a failing test that demonstrates the bug. This is the most important step — if you can't reproduce it in a test, you may not understand the root cause.
 2. **Fix in Node.js** — Make the test pass. Node.js is the reference implementation; fix it there first.
 3. **Check if C# has the same bug** — It almost always does. Both implementations share the same architecture, so architectural bugs (wrong API endpoint, incorrect error handling, missing retry logic) appear in both.
@@ -517,9 +622,11 @@ Use this checklist for every commit that changes behavior:
 
 ```
 □ All npm test pass (~750 tests)
-□ If C# changed: dotnet build succeeds
-□ If C# changed: NativeAOT binary republished
+□ If C# changed: dotnet build succeeds (CLI and bridge)
+□ If C# changed: NativeAOT CLI binary republished
+□ If bridge changed: COM Bridge binary republished (stop bridge first!)
 □ If C# changed: npm test passes AGAIN with fresh binary
+□ Published binaries verified with --version or --help
 □ New behavior has tests (both unit and binary if applicable)
 □ Error messages are actionable ("Run `outlook-cli X` to fix" not just "Error")
 □ No secrets, tokens, or personal data in code or test fixtures
@@ -615,7 +722,10 @@ Run through this checklist before pushing any change. Not every item applies to 
 - [ ] If Node.js code changed: relevant unit tests added/updated in `test/node/`
 - [ ] If C# code changed: `dotnet build src\dotnet` succeeds with 0 errors
 - [ ] If C# code changed: NativeAOT binary republished (`dotnet publish ... -o publish\win-x64`)
+- [ ] If bridge changed: bridge binary republished (`dotnet publish src\bridge -c Release -r win-x64 -o publish-bridge`)
+- [ ] If bridge changed: stop running bridge FIRST (`.\bridge-stop.ps1`) — file locks prevent overwrite
 - [ ] If C# code changed: `npm test` passes again (binary tests run against fresh publish)
+- [ ] Published binaries verified (`publish\win-x64\outlook-cli.exe --version`)
 - [ ] If new type added in C#: registered in `OutlookCliJsonContext.cs`
 - [ ] If CLI interface changed: both Node.js and C# implementations updated
 - [ ] If CLI interface changed: `test/shared/cli.test.js` updated

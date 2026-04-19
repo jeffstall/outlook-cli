@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace OutlookCli.Security;
+namespace Microsoft.M365Tool.Common.Security;
 
 /// <summary>
 /// PII redaction engine for outlook-cli.

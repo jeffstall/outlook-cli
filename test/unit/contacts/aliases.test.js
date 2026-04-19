@@ -7,6 +7,12 @@ import { tmpdir } from 'os';
 // Since the module uses homedir(), we'll mock it
 let testDir;
 
+// vi.mock must be at the module top level — vitest hoists it regardless of nesting
+vi.mock('os', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, homedir: () => testDir };
+});
+
 describe('Contact Aliases', () => {
   let aliasModule;
 
@@ -14,13 +20,7 @@ describe('Contact Aliases', () => {
     testDir = join(tmpdir(), `outlook-cli-test-aliases-${Date.now()}`);
     mkdirSync(join(testDir, '.outlook-cli'), { recursive: true });
 
-    // Mock homedir to use our test directory
-    vi.mock('os', async (importOriginal) => {
-      const actual = await importOriginal();
-      return { ...actual, homedir: () => testDir };
-    });
-
-    // Clear module cache so the mock takes effect
+    // Clear module cache so the mock takes effect with the new testDir
     vi.resetModules();
     aliasModule = await import('../../../src/node/contacts/aliases.js');
   });
@@ -94,11 +94,6 @@ describe('Alias Resolution', () => {
   beforeEach(async () => {
     testDir = join(tmpdir(), `outlook-cli-test-resolve-${Date.now()}`);
     mkdirSync(join(testDir, '.outlook-cli'), { recursive: true });
-
-    vi.mock('os', async (importOriginal) => {
-      const actual = await importOriginal();
-      return { ...actual, homedir: () => testDir };
-    });
 
     vi.resetModules();
     aliasModule = await import('../../../src/node/contacts/aliases.js');

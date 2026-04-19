@@ -2,6 +2,8 @@
 
 This guide walks you through registering an application in **Microsoft Entra ID** (formerly Azure Active Directory) for `outlook-cli`. The app registration is **free** and lets the CLI authenticate with Microsoft accounts.
 
+> **Enterprise alternative:** If your organization blocks Azure App Registrations or Microsoft Graph API access, you can use the **COM Bridge** instead — it connects directly to Outlook Desktop without needing Azure setup. See [self-hosting.md](self-hosting.md#18-enterprise-com-bridge-deployment) for bridge deployment instructions.
+
 ## Prerequisites
 
 - A Microsoft account (personal, work, or school)

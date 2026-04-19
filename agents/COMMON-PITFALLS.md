@@ -14,13 +14,39 @@ After changing any file in `src/dotnet/`, you must republish:
 dotnet publish src\dotnet\OutlookCli.csproj -r win-x64 --self-contained /p:PublishAot=true -o publish\win-x64
 ```
 
-The test suite at `test/dotnet/native-binary.test.js` runs against `publish/win-x64/outlook-cli.exe`. If you forget to republish, you're testing old code and your changes appear to work — but they don't ship.
+After changing any file in `src/bridge/` or `src/common/`, you must also republish the bridge:
 
-**Rule**: After any C# change, always: build → publish → test.
+```powershell
+# IMPORTANT: Stop any running bridge first — file locks prevent overwrite
+.\bridge-stop.ps1
+dotnet publish src\bridge\Microsoft.M365Tool.Bridge.csproj -c Release -r win-x64 -o publish-bridge
+```
+
+The test suite at `test/dotnet/native-binary.test.js` runs against `publish/win-x64/outlook-cli.exe`. The user's PATH resolves to published binaries — not debug builds or `dotnet run`. If you forget to republish, you're testing old code and the user runs stale binaries. **This has caused real debugging sessions where "your fix" appeared broken because the published binary was outdated.**
+
+**Rule**: After any C# or bridge change, always: build → publish both → test → verify published binaries.
 
 ---
 
-## 2. Using 16-byte IV Instead of 12-byte for AES-GCM
+## 2. Changing JSON Output Formats Without Updating ALL Tests
+
+**This has caused real test failures.** When you change the structure of `--json` output (e.g., converting an array to a dictionary, renaming fields, changing nesting), you break:
+
+1. **Unit tests** in `test/unit/` and `test/node/` that assert on the JSON shape
+2. **Integration tests** in `test/integration/` that parse JSON output from the CLI binary
+3. **Shared tests** in `test/shared/` that verify cross-runtime parity
+
+**Example (real bug)**: `account list --json` was changed from `{ accounts: [...] }` (array) to `{ accounts: { alias: {...} } }` (dictionary). Integration tests called `.find()` and `.length` on the array — both broke with `TypeError: parsed.accounts.find is not a function`.
+
+**Rule**: Before changing any `--json` output format:
+1. Search ALL test files for references to the field being changed: `grep -r "accounts\." test/`
+2. Update every test that depends on the old format
+3. Run `npm test` AND verify integration tests pass if they touch the changed output
+4. Remember that integration tests run against the **published binary** — rebuild before testing
+
+---
+
+## 3. Using 16-byte IV Instead of 12-byte for AES-GCM
 
 .NET's `AesGcm` requires **exactly 12-byte** IVs. Node.js `crypto.createCipheriv` accepts 16 bytes but .NET will throw `ArgumentException`. The encrypted binary format is:
 
@@ -32,7 +58,7 @@ If you change anything in crypto, verify cross-runtime decryption works.
 
 ---
 
-## 3. Using `Environment.MachineName` in C#
+## 4. Using `Environment.MachineName` in C#
 
 `Environment.MachineName` uppercases the hostname on Windows. Node.js `os.hostname()` preserves case. Since the hostname is part of the encryption passphrase, this breaks cross-runtime cache decryption.
 
@@ -389,6 +415,102 @@ Without this, commands that set `Environment.ExitCode = 1` for Graph API errors 
 
 ---
 
+## 26. Windows File I/O — AtomicFileHelper Is Mandatory for Shared State Files
+
+**The #2 most common cause of .NET test failures (after forgetting to republish).**
+
+On Windows, `File.WriteAllText` and `File.WriteAllBytesAsync` hold exclusive file locks during writes. When integration tests run CLI commands back-to-back, process handles are not released instantly after exit. This causes:
+
+1. **"File in use" errors**: The next CLI process can't read a file the previous process just wrote.
+2. **Partial reads**: A reader arrives mid-write and sees incomplete JSON → parse error → corrupted state.
+
+**Rule**: All shared state files in `~/.outlook-cli/` must use `AtomicFileHelper` for reads AND writes. This includes:
+- `cache-{alias}.enc` (token cache — MOST CRITICAL)
+- `last-results.json` (short ID mapping)
+- `accounts.json`, `aliases.json`, `page-state.json`, `delta-{alias}.json`, `.last-version.json`
+
+**Never use** `File.WriteAllText`, `File.WriteAllBytesAsync`, or `File.ReadAllText` for these files. See `AtomicFileHelper.cs` for the full rationale and implementation.
+
+---
+
+## 27. Token Cache Corruption Cascade — The Silent Killer
+
+If `cache-{alias}.enc` is corrupted (partial write, locked file, truncated content), MSAL reads an empty/invalid cache, silently starts fresh, and `GetAccountsAsync()` returns nothing. This causes:
+
+1. `AcquireTokenSilently` returns null (no cached account)
+2. GraphClient throws `AUTH_NO_TOKEN`
+3. **Every subsequent test fails** because the cache no longer contains valid tokens
+
+This is a cascade failure — one corrupted write takes out ALL remaining tests in the suite. The fix is atomic writes (write to temp file, then `File.Replace`) so readers never see a partial file.
+
+**Symptom**: Tests pass individually but fail in bulk. First 5-10 tests pass, then everything after fails with `AUTH_NO_TOKEN`.
+
+**Root cause**: Always a non-atomic write to the token cache file.
+
+---
+
+## 28. File.Replace vs File.Move — NTFS Atomic Write Patterns
+
+- `File.Replace(source, dest, backup)` is the preferred atomic swap on NTFS when the target already exists. It atomically replaces the target file with the source.
+- `File.Move(source, dest)` is atomic for first-write scenarios (target doesn't exist yet).
+- `File.Move(source, dest, overwrite: true)` is NOT guaranteed atomic — it may delete-then-move as two operations.
+
+**Rule**: Use `File.Replace` when the target exists, `File.Move` when it doesn't. This is exactly what `AtomicFileHelper.ReplaceWithRetry` does. Don't roll your own.
+
+---
+
+## 29. FileShare.ReadWrite|Delete — Safe Reads of Shared State Files
+
+`File.ReadAllText` opens files with `FileShare.Read` only — it does NOT share delete access. This means a concurrent writer doing `File.Replace` (which needs to delete/rename the old file) is BLOCKED by the reader.
+
+**Fix**: Open files with `FileShare.ReadWrite | FileShare.Delete`:
+```csharp
+// WRONG — blocks concurrent atomic writers
+var text = File.ReadAllText(path);
+
+// RIGHT — allows concurrent File.Replace to proceed
+using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+    FileShare.ReadWrite | FileShare.Delete);
+using var reader = new StreamReader(stream);
+var text = reader.ReadToEnd();
+```
+
+This is what `AtomicFileHelper.ReadAllTextSafe` does. Use it for all shared state file reads.
+
+---
+
+## 30. WHY Comments Standard — Document Intent, Not Just Behavior
+
+Every non-trivial code block must explain WHY it exists, WHY a specific approach was chosen, and WHY alternatives were rejected. Comments should answer these questions:
+
+1. **WHY does this code exist?** What problem does it solve?
+2. **WHY this approach?** What alternatives were considered and rejected?
+3. **WHY was this not obvious initially?** If a fix was needed, what was the original misunderstanding?
+
+**Gold standard**: See `AtomicFileHelper.cs` — every constant, method, and design decision has a WHY comment.
+
+**Bad**: `// Write to file` (describes WHAT, which is already obvious from the code)
+**Good**: `// WHY AtomicFileHelper instead of File.WriteAllText: exclusive locks during writes block concurrent readers during integration tests. See AtomicFileHelper.cs for the full rationale.`
+
+---
+
+## 31. Vitest 4 Configuration — fileParallelism Replaces poolOptions
+
+Vitest 4 removed `poolOptions.forks.singleFork`. Using it produces `DEPRECATED` warnings and may be ignored:
+
+```javascript
+// WRONG — deprecated in Vitest 4, silently ignored
+poolOptions: { forks: { singleFork: true } }
+
+// RIGHT — Vitest 4 replacement
+fileParallelism: false   // runs test files sequentially
+pool: 'forks'            // still needed for process isolation between files
+```
+
+Both Node.js and .NET tests require sequential execution because they share state files (`last-results.json`, `page-state.json`, `accounts.json`). Parallel file execution causes intermittent failures.
+
+---
+
 ## 26. Graph Eventual Consistency in Integration Tests
 
 After a write operation (send, create event), the item may NOT be immediately visible in queries:
@@ -600,3 +722,48 @@ Rapid repeated token requests (e.g., calling `acquireTokenSilent` in a tight loo
 - In scripts, add delays between CLI calls or batch operations into a single invocation
 
 See: `src/node/auth/msal-client.js` — `rate_limited` reason, `src/node/graph/client.js` — `AUTH_RATE_LIMITED` error code
+
+---
+
+## COM Bridge Pitfalls
+
+### Pitfall: Bridge not running when CLI connects
+
+**Symptoms:** `ECONNREFUSED` errors when running CLI commands with a bridge account.
+
+**Why it happens:** Unlike Graph API (always available), the bridge is a local process that must be manually started on the host machine. If Outlook isn't running or the bridge process crashed, connections fail.
+
+**Prevention:**
+- Set up the bridge as a Task Scheduler task (at logon) — see `docs/self-hosting.md` §18
+- Use the `/health` endpoint for monitoring
+- Bridge must run in an interactive user session (COM requires a desktop)
+
+### Pitfall: Mismatched bridge secrets
+
+**Symptoms:** `401 Unauthorized` on every request. HMAC verification fails silently.
+
+**Why it happens:** The `bridgeSecret` in the CLI's `accounts.json` must exactly match the `bridgeSecret` in the bridge's `bridge.json`. A single character difference causes all HMAC signatures to fail.
+
+**Prevention:**
+- Generate the secret once and copy it to both configurations
+- Test with `curl` to the bridge's `/health` endpoint (no auth required) to verify the bridge is reachable before debugging auth
+
+### Pitfall: NativeAOT warnings in bridge providers
+
+**Symptoms:** IL2026/IL3050 warnings when building the CLI project.
+
+**Why it happens:** Bridge provider code in `src/dotnet/Providers/Bridge*.cs` runs inside the NativeAOT CLI binary. Using `JsonSerializer.Serialize<T>()` with anonymous types or reflection-based serialization triggers AOT warnings.
+
+**Fix:** Use `JsonObject` + `ToJsonString()` instead of anonymous objects for all POST bodies in bridge providers. Cast `JsonObject` to `JsonNode` when adding to `JsonArray`.
+
+See: `src/dotnet/Providers/BridgeMailProvider.cs` — all POST body construction uses JsonObject
+
+### Pitfall: COM route ordering in mock bridge server
+
+**Symptoms:** Bridge mock server tests fail with "data is not an array" or "data.value is undefined".
+
+**Why it happens:** The mock bridge server uses `path.match(/^\/api\/mail\/[^/]+$/)` for single-message reads. If this pattern is checked BEFORE specific paths like `/api/mail/folders` or `/api/mail/search`, it matches "folders" and "search" as message IDs.
+
+**Fix:** Always check explicit path matches (`path === '/api/mail/folders'`) before regex patterns in the mock server router.
+
+See: `test/unit/bridge/mock-server.test.js` — route ordering comments

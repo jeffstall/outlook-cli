@@ -25,7 +25,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Identity.Client;
 
-namespace OutlookCli.Security;
+namespace Microsoft.M365Tool.Cli.Security;
 
 /// <summary>
 /// Result of a scope check operation.

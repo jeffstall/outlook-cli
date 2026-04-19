@@ -1,6 +1,8 @@
 using System.Text.Json;
 
-namespace OutlookCli.Watch;
+using Microsoft.M365Tool.Common;
+
+namespace Microsoft.M365Tool.Cli.Watch;
 
 /// <summary>
 /// Delta query engine for Microsoft Graph API.
@@ -10,10 +12,10 @@ namespace OutlookCli.Watch;
 /// </summary>
 public class DeltaService
 {
-    private readonly OutlookCli.Graph.GraphClient _client;
+    private readonly Microsoft.M365Tool.Cli.Graph.GraphClient _client;
     private readonly DeltaStore _store;
 
-    public DeltaService(OutlookCli.Graph.GraphClient client, DeltaStore store)
+    public DeltaService(Microsoft.M365Tool.Cli.Graph.GraphClient client, DeltaStore store)
     {
         _client = client;
         _store = store;
@@ -200,12 +202,19 @@ public class DeltaStore
 
         try
         {
-            var json = File.ReadAllText(_filePath);
+            // WHY AtomicFileHelper.ReadAllTextSafe instead of File.ReadAllText:
+            //   Delta token files (delta-{alias}.json) are written after every watch poll cycle.
+            //   In multi-job watch mode, multiple watchers may run concurrently, each updating
+            //   their own delta tokens. ReadAllTextSafe uses FileShare.ReadWrite|Delete to
+            //   avoid blocking concurrent atomic writers. See AtomicFileHelper.cs.
+            var json = AtomicFileHelper.ReadAllTextSafe(_filePath);
             return JsonSerializer.Deserialize(json, OutlookCliJsonContext.Default.DictionaryStringString)
                 ?? new Dictionary<string, string>();
         }
         catch
         {
+            // WHY swallow: Corrupted delta file just means we do a full re-sync on next poll.
+            // This is safe — delta queries are idempotent, and a full sync just returns more data.
             return new Dictionary<string, string>();
         }
     }
@@ -213,7 +222,11 @@ public class DeltaStore
     private void Save()
     {
         var json = JsonSerializer.Serialize(_tokens, OutlookCliJsonContext.Default.DictionaryStringString);
-        File.WriteAllText(_filePath, json);
+        // WHY AtomicFileHelper: Delta tokens are the #2 most frequently written shared file
+        // (after last-results.json). Watch mode polls every 30-60s and writes the new delta
+        // link after each cycle. Without atomic writes, a crash mid-write loses the delta
+        // token, forcing an expensive full re-sync on next startup.
+        AtomicFileHelper.WriteAllTextAtomic(_filePath, json);
     }
 }
 

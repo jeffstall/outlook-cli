@@ -32,7 +32,7 @@
  * @see src/node/graph/mail.js — createDraft with contentType parameter
  */
 
-import { expect, it, afterAll } from 'vitest';
+import { expect, it, afterAll, beforeAll } from 'vitest';
 import { writeFileSync, mkdtempSync, unlinkSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -43,6 +43,7 @@ import {
   throttle,
   pollUntil,
   uniqueSubject,
+  assertAuthReady,
   E2E_TEST_TIMEOUT,
   E2E_SUITE_TIMEOUT,
 } from './helpers.js';
@@ -50,6 +51,8 @@ import {
 describeE2E('mail content types (E2E)', () => {
   const cleanupIds = [];
   let tempDir;
+
+  beforeAll(() => assertAuthReady(), E2E_TEST_TIMEOUT);
 
   afterAll(async () => {
     // Clean up test messages

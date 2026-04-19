@@ -137,7 +137,7 @@ describe('CLI Integration Tests', () => {
     it('should show watch help', async () => {
       const result = await runCli('watch', '--help');
       expect(result.exitCode).toBe(0);
-      expect(result.stdout).toContain('delta');
+      expect(result.stdout).toMatch(/watch|delta/i);
       expect(result.stdout).toContain('--interval');
       expect(result.stdout).toContain('--jsonl');
     });

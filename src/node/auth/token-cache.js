@@ -15,9 +15,10 @@
  * This is NOT a general-purpose key-value cache — it stores the serialized
  * MSAL token cache which includes access tokens, refresh tokens, and account metadata.
  */
-import { readFileSync, writeFileSync, existsSync, chmodSync, mkdirSync, statSync } from 'fs';
-import { join } from 'path';
+import { readFileSync, writeFileSync, existsSync, chmodSync, mkdirSync, statSync, renameSync, unlinkSync } from 'fs';
+import { join, dirname } from 'path';
 import { platform } from 'os';
+import { randomBytes } from 'crypto';
 import { encrypt, decrypt, getPassphrase } from '../security/crypto.js';
 import { getAccountManager } from '../accounts/manager.js';
 
@@ -97,9 +98,18 @@ export function createCachePlugin(accountAlias) {
       if (cacheContext.cacheHasChanged) {
         const serialized = cacheContext.tokenCache.serialize();
         const encryptedData = encrypt(serialized, passphrase);
-        // Each write uses a fresh random salt + IV (from crypto.js), so the
-        // ciphertext is different even if the content hasn't changed.
-        writeFileSync(cacheFile, encryptedData);
+        // Atomic write: write to a unique temp file then rename to prevent
+        // corruption when multiple CLI processes access the cache concurrently.
+        const tmpFile = cacheFile + `.tmp.${process.pid}.${randomBytes(4).toString('hex')}`;
+        writeFileSync(tmpFile, encryptedData);
+        try {
+          renameSync(tmpFile, cacheFile);
+        } catch {
+          // Rename can fail on Windows if another process holds a handle.
+          // Fall back to direct write — better than losing the cache entirely.
+          writeFileSync(cacheFile, encryptedData);
+          try { unlinkSync(tmpFile); } catch { /* ignore */ }
+        }
         setRestrictivePermissions(cacheFile);
       }
     },

@@ -59,7 +59,7 @@ describeE2E('local-only commands (E2E)', () => {
 
   // WHAT: List all configured accounts and verify JSON structure.
   // WHY: This is how users and agents discover available accounts.
-  //   The response must have an "accounts" array (possibly empty for fresh installs).
+  //   The response must have an "accounts" object (dictionary keyed by alias).
   it('should list accounts in JSON format', async () => {
     const result = await runCli(
       ['account', 'list', '--json'],
@@ -68,7 +68,7 @@ describeE2E('local-only commands (E2E)', () => {
     expect(result.code).toBe(0);
     const parsed = JSON.parse(result.stdout);
     expect(parsed).toHaveProperty('accounts');
-    expect(Array.isArray(parsed.accounts)).toBe(true);
+    expect(typeof parsed.accounts).toBe('object');
   }, E2E_TEST_TIMEOUT);
 
   // WHAT: Verify at least one account is configured (the test account).
@@ -80,7 +80,7 @@ describeE2E('local-only commands (E2E)', () => {
       { timeout: 15_000 },
     );
     const parsed = JSON.parse(result.stdout);
-    expect(parsed.accounts.length).toBeGreaterThan(0);
+    expect(Object.keys(parsed.accounts).length).toBeGreaterThan(0);
   }, E2E_TEST_TIMEOUT);
 
   // ── auth status ───────────────────────────────────────────────────────

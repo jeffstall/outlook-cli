@@ -45,7 +45,7 @@
  * @see docs/usage/mail.md — user-facing documentation of short IDs
  */
 
-import { expect, it } from 'vitest';
+import { expect, it, beforeAll } from 'vitest';
 import {
   describeE2E,
   runCliJson,
@@ -53,9 +53,12 @@ import {
   throttle,
   E2E_TEST_TIMEOUT,
   E2E_SUITE_TIMEOUT,
+  assertAuthReady,
 } from './helpers.js';
 
 describeE2E('short ID resolution (E2E)', () => {
+  beforeAll(() => assertAuthReady(), E2E_TEST_TIMEOUT);
+
   let inboxMessages;
   let firstFullId;
 
@@ -83,11 +86,24 @@ describeE2E('short ID resolution (E2E)', () => {
     if (!firstFullId) return;
     await throttle();
 
-    // Use text format to verify the short ID works — runCli not runCliJson
-    // because --json mode is what we test, but the ID resolution is the key
-    const result = await runCliJson(['mail', 'read', '1']);
-    expect(result).toHaveProperty('subject');
-    expect(result).toHaveProperty('body');
+    try {
+      const result = await runCliJson(['mail', 'read', '1']);
+      expect(result).toHaveProperty('subject');
+      expect(result).toHaveProperty('body');
+    } catch (err) {
+      if (/404|not found|ErrorItemNotFound/i.test(err.message)) {
+        // Message was deleted between inbox list and read — refresh and retry
+        await throttle();
+        const fresh = await runCliJson(['mail', 'inbox', '--top', '5']);
+        const list = Array.isArray(fresh) ? fresh : fresh.value ?? [];
+        if (list.length === 0) return; // inbox empty, skip
+        firstFullId = list[0].id ?? list[0].messageId;
+        const result = await runCliJson(['mail', 'read', '1']);
+        expect(result).toHaveProperty('subject');
+      } else {
+        throw err;
+      }
+    }
   }, E2E_TEST_TIMEOUT);
 
   // WHAT: Read the same message using its full Graph API ID (baseline comparison).
@@ -97,8 +113,23 @@ describeE2E('short ID resolution (E2E)', () => {
     if (!firstFullId) return;
     await throttle();
 
-    const result = await runCliJson(['mail', 'read', firstFullId]);
-    expect(result).toHaveProperty('subject');
+    try {
+      const result = await runCliJson(['mail', 'read', firstFullId]);
+      expect(result).toHaveProperty('subject');
+    } catch (err) {
+      if (/404|not found|ErrorItemNotFound/i.test(err.message)) {
+        // Message deleted — refresh from inbox and read a valid one
+        await throttle();
+        const fresh = await runCliJson(['mail', 'inbox', '--top', '5']);
+        const list = Array.isArray(fresh) ? fresh : fresh.value ?? [];
+        if (list.length === 0) return;
+        firstFullId = list[0].id ?? list[0].messageId;
+        const result = await runCliJson(['mail', 'read', firstFullId]);
+        expect(result).toHaveProperty('subject');
+      } else {
+        throw err;
+      }
+    }
   }, E2E_TEST_TIMEOUT);
 
   // ── search overwrites short IDs ───────────────────────────────────────

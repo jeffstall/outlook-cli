@@ -80,7 +80,7 @@ describeE2E('read-only account permissions (E2E)', () => {
     );
     expect(result.code).toBe(0);
     const parsed = JSON.parse(result.stdout);
-    const testAcct = parsed.accounts.find(a => a.alias === TEST_ALIAS);
+    const testAcct = parsed.accounts[TEST_ALIAS];
     expect(testAcct).toBeDefined();
     expect(testAcct.mode).toBe('read-only');
   }, E2E_TEST_TIMEOUT);
@@ -180,7 +180,7 @@ describeE2E('read-only account permissions (E2E)', () => {
       { timeout: 10_000 },
     );
     const parsed = JSON.parse(listResult.stdout);
-    const testAcct = parsed.accounts.find(a => a.alias === TEST_ALIAS);
+    const testAcct = parsed.accounts[TEST_ALIAS];
     expect(testAcct.mode).toBe('full');
   }, E2E_TEST_TIMEOUT);
 
@@ -198,7 +198,7 @@ describeE2E('read-only account permissions (E2E)', () => {
       { timeout: 10_000 },
     );
     const parsed = JSON.parse(listResult.stdout);
-    const testAcct = parsed.accounts.find(a => a.alias === TEST_ALIAS);
+    const testAcct = parsed.accounts[TEST_ALIAS];
     expect(testAcct.mode).toBe('read-only');
   }, E2E_TEST_TIMEOUT);
 

@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace OutlookCli.Output;
+namespace Microsoft.M365Tool.Cli.Output;
 
 /// <summary>
 /// Converts HTML email bodies to readable plain text for CLI display.

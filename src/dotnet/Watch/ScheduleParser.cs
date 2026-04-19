@@ -1,4 +1,4 @@
-namespace OutlookCli.Watch;
+namespace Microsoft.M365Tool.Cli.Watch;
 
 /// <summary>
 /// Parses schedule strings into polling intervals.

@@ -23,7 +23,9 @@
 
 using System.Text.Json;
 
-namespace OutlookCli.Contacts;
+using Microsoft.M365Tool.Common;
+
+namespace Microsoft.M365Tool.Cli.Contacts;
 
 public static class AliasManager
 {
@@ -41,14 +43,21 @@ public static class AliasManager
         {
             if (File.Exists(AliasesFile))
             {
-                var json = File.ReadAllText(AliasesFile);
+                // WHY AtomicFileHelper.ReadAllTextSafe instead of File.ReadAllText:
+                //   aliases.json can be written by `contacts alias set` while another CLI
+                //   process reads it (e.g., resolving --to aliases). ReadAllTextSafe opens
+                //   with FileShare.ReadWrite|Delete to avoid blocking concurrent atomic writers.
+                //   See AtomicFileHelper.cs for the full rationale on Windows file locking.
+                var json = AtomicFileHelper.ReadAllTextSafe(AliasesFile);
                 return JsonSerializer.Deserialize(json, OutlookCliJsonContext.Default.DictionaryStringString)
                     ?? new Dictionary<string, string>();
             }
         }
         catch
         {
-            // Corrupted file — start fresh rather than crashing
+            // WHY swallow: Corrupted aliases.json (manual edit, partial write) shouldn't crash
+            // the CLI. Starting fresh means aliases aren't resolved until re-added, which is
+            // better than a hard failure that blocks all commands.
         }
         return new Dictionary<string, string>();
     }
@@ -60,7 +69,10 @@ public static class AliasManager
     {
         Directory.CreateDirectory(ConfigDir);
         var json = JsonSerializer.Serialize(aliases, OutlookCliJsonContext.Default.DictionaryStringString);
-        File.WriteAllText(AliasesFile, json);
+        // WHY AtomicFileHelper: aliases.json is read during recipient resolution in every
+        // mail send/draft command. Concurrent CLI processes must not see partial writes.
+        // See AtomicFileHelper.cs for the temp-file-then-replace pattern details.
+        AtomicFileHelper.WriteAllTextAtomic(AliasesFile, json);
     }
 
     /// <summary>

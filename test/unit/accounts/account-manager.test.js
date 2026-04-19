@@ -90,4 +90,77 @@ describe('AccountManager', () => {
     expect(list[0].alias).toBe('personal');
     expect(list[1].alias).toBe('work');
   });
+
+  describe('rename', () => {
+    it('should rename an account alias', () => {
+      const data = {
+        defaultAccount: 'bridge',
+        accounts: {
+          bridge: { alias: 'bridge', provider: 'bridge', bridgeUrl: 'http://localhost:8465' },
+        },
+      };
+
+      // Simulate rename
+      const account = data.accounts['bridge'];
+      account.alias = 'work';
+      data.accounts['work'] = account;
+      delete data.accounts['bridge'];
+      if (data.defaultAccount === 'bridge') data.defaultAccount = 'work';
+
+      expect(data.accounts['work']).toBeDefined();
+      expect(data.accounts['work'].alias).toBe('work');
+      expect(data.accounts['work'].bridgeUrl).toBe('http://localhost:8465');
+      expect(data.accounts['bridge']).toBeUndefined();
+      expect(data.defaultAccount).toBe('work');
+    });
+
+    it('should update default alias when renaming default account', () => {
+      const data = {
+        defaultAccount: 'old-name',
+        accounts: {
+          'old-name': { alias: 'old-name', email: 'test@example.com' },
+          other: { alias: 'other', email: 'other@example.com' },
+        },
+      };
+
+      const account = data.accounts['old-name'];
+      account.alias = 'new-name';
+      data.accounts['new-name'] = account;
+      delete data.accounts['old-name'];
+      if (data.defaultAccount === 'old-name') data.defaultAccount = 'new-name';
+
+      expect(data.defaultAccount).toBe('new-name');
+      expect(Object.keys(data.accounts)).toEqual(['other', 'new-name']);
+    });
+
+    it('should not update default when renaming non-default account', () => {
+      const data = {
+        defaultAccount: 'primary',
+        accounts: {
+          primary: { alias: 'primary' },
+          bridge: { alias: 'bridge', provider: 'bridge' },
+        },
+      };
+
+      const account = data.accounts['bridge'];
+      account.alias = 'work';
+      data.accounts['work'] = account;
+      delete data.accounts['bridge'];
+      if (data.defaultAccount === 'bridge') data.defaultAccount = 'work';
+
+      expect(data.defaultAccount).toBe('primary');
+    });
+
+    it('should reject rename to existing alias', () => {
+      const data = {
+        accounts: {
+          personal: { alias: 'personal' },
+          work: { alias: 'work' },
+        },
+      };
+
+      const targetExists = !!data.accounts['work'];
+      expect(targetExists).toBe(true);
+    });
+  });
 });

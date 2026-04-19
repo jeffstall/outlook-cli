@@ -128,6 +128,29 @@ class AccountManager {
     this.save();
   }
 
+  /**
+   * Rename an account alias. Moves all config data to the new key.
+   * Updates the default alias if the renamed account was the default.
+   */
+  renameAccount(oldAlias, newAlias) {
+    if (!this.data.accounts[oldAlias]) {
+      throw new Error(`Account "${oldAlias}" not found.`);
+    }
+    if (this.data.accounts[newAlias]) {
+      throw new Error(`Account "${newAlias}" already exists.`);
+    }
+
+    const account = this.data.accounts[oldAlias];
+    account.alias = newAlias;
+    this.data.accounts[newAlias] = account;
+    delete this.data.accounts[oldAlias];
+
+    if (this.data.defaultAccount === oldAlias) {
+      this.data.defaultAccount = newAlias;
+    }
+    this.save();
+  }
+
   listAccounts() {
     return Object.entries(this.data.accounts).map(([alias, info]) => ({
       alias,

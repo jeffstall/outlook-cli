@@ -47,6 +47,15 @@ bin/outlook-cli.js                           ← Entry point (shebang, parseAsyn
 
 ```
 src/dotnet/Program.cs                        ← Entry point + ALL command handlers
+     ├─ src/dotnet/Providers/ProviderFactory.cs  ← Routes "graph" or "bridge" provider
+     │   ├─ provider = "graph" (default):
+     │   │   ├─ GraphMailProvider.cs          ← Mail via Graph API
+     │   │   ├─ GraphCalendarProvider.cs      ← Calendar via Graph API
+     │   │   └─ GraphContactsProvider.cs      ← Contacts via Graph API
+     │   └─ provider = "bridge":
+     │       ├─ BridgeMailProvider.cs         ← Mail via COM Bridge HTTP API
+     │       ├─ BridgeCalendarProvider.cs     ← Calendar via COM Bridge
+     │       └─ BridgeContactsProvider.cs     ← Contacts via COM Bridge
      ├─ src/dotnet/Graph/GraphClient.cs      ← HTTP client, token, retry, pagination
      │   ├─ src/dotnet/Auth/MsalClientFactory.cs  ← MSAL.NET PublicClientApplication
      │   │   └─ src/dotnet/Auth/TokenCacheHelper.cs ← Encrypted cache plugin
@@ -58,6 +67,31 @@ src/dotnet/Program.cs                        ← Entry point + ALL command handl
      ├─ src/dotnet/Accounts/AccountManager.cs ← Account registry
      ├─ src/dotnet/Contacts/AliasManager.cs   ← Alias management
      └─ src/dotnet/Output/OutputFormatter.cs  ← All format rendering
+```
+
+## Request Flow — COM Bridge
+
+When the account is configured with `provider: "bridge"`, the CLI sends
+HMAC-authenticated HTTP requests to a bridge server instead of the Graph API:
+
+```
+CLI (any OS)                              Bridge Host (Windows)
+─────────────                             ─────────────────────
+BridgeMailProvider.cs                     src/bridge/Program.cs
+  │ POST /api/mail/draft                    │ Security middleware
+  │ Authorization: HMAC ts:nonce:sig        │   ├─ Verify HMAC signature
+  │────────────────────────────────────────>│   ├─ Check timestamp (±60s)
+  │                                         │   ├─ Check nonce (replay)
+  │                                         │   └─ Enforce access mode
+  │                                         │
+  │                                         │ src/bridge/Com/OutlookWrapper.cs
+  │                                         │   ├─ STA thread dispatch
+  │                                         │   ├─ COM → Outlook.Application
+  │                                         │   ├─ MailItem.Subject = ...
+  │                                         │   ├─ MailItem.Save()
+  │                                         │   └─ Return JSON response
+  │   200 { id, subject, ... }              │
+  │<────────────────────────────────────────│
 ```
 
 ## Detailed Flow Diagrams

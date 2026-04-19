@@ -31,18 +31,22 @@
  * @see https://learn.microsoft.com/en-us/graph/api/user-list-calendarview
  */
 
-import { expect, it, afterAll } from 'vitest';
+import { expect, it, afterAll, beforeAll } from 'vitest';
 import {
   describeE2E,
   runCli,
   runCliJson,
   throttle,
+  pollUntil,
   uniqueSubject,
   E2E_TEST_TIMEOUT,
   E2E_SUITE_TIMEOUT,
+  assertAuthReady,
 } from './helpers.js';
 
 describeE2E('calendar combinations (E2E)', () => {
+  beforeAll(() => assertAuthReady(), E2E_TEST_TIMEOUT);
+
   const cleanupIds = [];
 
   afterAll(async () => {
@@ -113,9 +117,12 @@ describeE2E('calendar combinations (E2E)', () => {
   // ── Multiple events same day ────────────────────────────────────────
 
   it('should show multiple events in chronological order in today view', async () => {
-    // WHAT: Create two events today, verify both appear in today view.
+    // WHAT: Create two events, verify both appear in the calendar view.
     // WHY: Agents need to see all events for scheduling decisions. Missing
     //   events or wrong ordering leads to double-booking.
+    // NOTE: Use `calendar range` with explicit bounds instead of `calendar week`
+    //   because events 2-5h from now can cross the week boundary late Saturday
+    //   night (e.g., endOfWeek = Sunday midnight, but 4h from 9 PM = 1 AM Sunday).
     const { soonStart, soonEnd, laterStart, laterEnd } = getDateStrings();
     const subject1 = uniqueSubject('cal-multi-1');
     const subject2 = uniqueSubject('cal-multi-2');
@@ -137,12 +144,19 @@ describeE2E('calendar combinations (E2E)', () => {
     ]);
     cleanupIds.push(event2.id ?? event2.eventId);
 
-    // List today's events and verify both are present
-    await throttle();
-    const today = await runCliJson(['calendar', 'today']);
-    const subjects = today.map(e => e.subject);
-    expect(subjects).toContain(subject1);
-    expect(subjects).toContain(subject2);
+    // Query a range that covers all created events (now to +6h).
+    // Graph may take time to propagate new events to the calendarView index.
+    const rangeStart = new Date().toISOString();
+    const rangeEnd = new Date(Date.now() + 6 * 3600_000).toISOString();
+    await pollUntil(async () => {
+      await throttle();
+      const events = await runCliJson([
+        'calendar', 'range', '--start', rangeStart, '--end', rangeEnd,
+      ]);
+      const subjects = events.map(e => e.subject);
+      if (subjects.includes(subject1) && subjects.includes(subject2)) return true;
+      return null;
+    }, { initialDelay: 3000, maxTotal: 90_000 });
   }, E2E_TEST_TIMEOUT);
 
   // ── Event with long subject ─────────────────────────────────────────

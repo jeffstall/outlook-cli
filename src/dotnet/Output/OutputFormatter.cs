@@ -24,7 +24,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 
-namespace OutlookCli.Output;
+namespace Microsoft.M365Tool.Cli.Output;
 
 public static class OutputFormatter
 {

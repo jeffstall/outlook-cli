@@ -6,6 +6,10 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{B41BF331-FCC
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OutlookCli", "src\dotnet\OutlookCli.csproj", "{2BF4FD30-E53D-E7E3-82BD-56E404D7BDD6}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Microsoft.M365Tool.Common", "src\common\Microsoft.M365Tool.Common.csproj", "{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Microsoft.M365Tool.Bridge", "src\bridge\Microsoft.M365Tool.Bridge.csproj", "{B2C3D4E5-F6A7-8901-BCDE-F12345678901}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -16,12 +20,22 @@ Global
 		{2BF4FD30-E53D-E7E3-82BD-56E404D7BDD6}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{2BF4FD30-E53D-E7E3-82BD-56E404D7BDD6}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{2BF4FD30-E53D-E7E3-82BD-56E404D7BDD6}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B2C3D4E5-F6A7-8901-BCDE-F12345678901}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B2C3D4E5-F6A7-8901-BCDE-F12345678901}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B2C3D4E5-F6A7-8901-BCDE-F12345678901}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B2C3D4E5-F6A7-8901-BCDE-F12345678901}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{2BF4FD30-E53D-E7E3-82BD-56E404D7BDD6} = {B41BF331-FCCB-2ADF-CDB6-767964B34647}
+		{A1B2C3D4-E5F6-7890-ABCD-EF1234567890} = {B41BF331-FCCB-2ADF-CDB6-767964B34647}
+		{B2C3D4E5-F6A7-8901-BCDE-F12345678901} = {B41BF331-FCCB-2ADF-CDB6-767964B34647}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {8EBAB243-33AE-4F83-9F67-CB0030A67038}

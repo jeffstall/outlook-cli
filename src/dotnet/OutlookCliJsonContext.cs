@@ -1,9 +1,22 @@
 /// <summary>
 /// JSON source generator context for NativeAOT compatibility.
 ///
-/// Replaces reflection-based System.Text.Json serialization with compile-time
-/// generated serializers. Every type that goes through JsonSerializer must be
-/// registered here via [JsonSerializable(typeof(T))].
+/// WHY THIS IS REQUIRED:
+///   NativeAOT (ahead-of-time compilation) strips unused code, including reflection metadata.
+///   System.Text.Json normally uses reflection to discover properties at runtime, but in a
+///   NativeAOT binary, that metadata is gone. The [JsonSerializable] attributes tell the
+///   compiler to generate serialization code AT COMPILE TIME for each listed type.
+///
+/// WHY EVERY TYPE MUST BE REGISTERED:
+///   If a type is not listed here, JsonSerializer.Serialize/Deserialize will throw
+///   "Serialization and deserialization of X are not supported" at runtime. This ONLY
+///   manifests in the published NativeAOT binary — `dotnet run` uses reflection and works
+///   fine, masking the bug. Always test with the published binary after adding types.
+///
+/// WHY RESPONSE DTOs INSTEAD OF ANONYMOUS TYPES:
+///   C# anonymous types (new { Success = true, ... }) cannot be registered in JsonSerializerContext
+///   because they have compiler-generated names that vary across builds. The record types below
+///   (SuccessResponse, ErrorResponse, etc.) are named replacements that can be registered.
 ///
 /// Usage: JsonSerializer.Serialize(obj, OutlookCliJsonContext.Default.TypeName)
 ///        JsonSerializer.Deserialize(json, OutlookCliJsonContext.Default.TypeName)
@@ -11,12 +24,13 @@
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using OutlookCli.Accounts;
-using OutlookCli.Database;
-using OutlookCli.Security;
-using OutlookCli.Watch;
+using Microsoft.M365Tool.Cli.Accounts;
+using Microsoft.M365Tool.Cli.Database;
+using Microsoft.M365Tool.Common.Security;
+using Microsoft.M365Tool.Cli.Security;
+using Microsoft.M365Tool.Cli.Watch;
 
-namespace OutlookCli;
+namespace Microsoft.M365Tool.Cli;
 
 // Account management types (accounts.json)
 [JsonSerializable(typeof(AccountConfig))]
@@ -67,6 +81,11 @@ namespace OutlookCli;
 [JsonSerializable(typeof(AliasListResponse))]
 [JsonSerializable(typeof(ErrorResponse))]
 
+// WHY CamelCase: Graph API uses camelCase JSON, and our CLI output must match Node.js output
+// exactly (camelCase keys). Without this, C# PascalCase properties serialize as "Success" not "success".
+// WHY WriteIndented: Human-readable JSON output for --json mode and config files.
+// WHY WhenWritingNull: Keeps JSON output clean — omits optional fields (like DraftId on a send
+// response) rather than including "draftId": null. Matches Node.js behavior which skips undefined keys.
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     WriteIndented = true,

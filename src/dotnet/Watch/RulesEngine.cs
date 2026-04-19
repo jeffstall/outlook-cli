@@ -1,10 +1,24 @@
 using System.Text.Json;
 
-namespace OutlookCli.Watch;
+namespace Microsoft.M365Tool.Cli.Watch;
 
 /// <summary>
 /// Evaluates watch rules against incoming mail or calendar events.
-/// All conditions in a rule must match (AND logic). Empty conditions match all events.
+///
+/// WHY AND LOGIC (not OR):
+///   All conditions in a rule must match for the rule to fire. This is the safer default —
+///   OR logic would cause unexpected action execution when only one condition matches.
+///   Users who want OR behavior can create multiple rules with one condition each.
+///
+/// WHY EMPTY CONDITIONS MATCH ALL:
+///   A rule with no conditions is a "catch-all" — useful for default actions like
+///   "mark all new messages as read" or "log all calendar changes". This is intentional,
+///   not a bug, and matches the Node.js implementation behavior.
+///
+/// WHY UNKNOWN CONDITIONS SILENTLY PASS (return true):
+///   Forward compatibility. If a newer version of the config format adds new condition types,
+///   an older binary won't reject the entire rule. Instead, it evaluates the conditions it
+///   knows about and ignores the rest. This prevents watch configs from breaking on downgrade.
 /// </summary>
 public static class RulesEngine
 {

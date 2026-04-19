@@ -20,7 +20,12 @@ const IS_WINDOWS = process.platform === 'win32';
 const BINARY_EXISTS = existsSync(BINARY);
 
 // Skip if not on Windows or binary hasn't been built
-const describeNative = IS_WINDOWS && BINARY_EXISTS ? describe : describe.skip;
+const skipReason = !IS_WINDOWS
+  ? 'NativeAOT binary tests require Windows'
+  : !BINARY_EXISTS
+    ? `NativeAOT binary not found at ${BINARY} — run: .\\build.ps1 all`
+    : null;
+const describeNative = skipReason ? describe.skip : describe;
 
 /**
  * Run the NativeAOT binary with the given arguments.
@@ -41,6 +46,10 @@ function runNative(...args) {
         });
       });
   });
+}
+
+if (skipReason) {
+  console.log(`⊘ NativeAOT binary tests: ${skipReason}`);
 }
 
 describeNative('NativeAOT Binary Tests', () => {

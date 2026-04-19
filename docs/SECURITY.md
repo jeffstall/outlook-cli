@@ -68,7 +68,8 @@ read-only Graph API scopes at login time. Write operations are blocked at two le
 
 ```bash
 # Configure a read-only account
-outlook-cli account add monitoring --client-id YOUR_ID --mode read-only
+outlook-cli account add monitoring --client-id YOUR_ID --read-only
+outlook-cli auth login --account monitoring
 ```
 
 ### 4. Write Confirmation
@@ -191,6 +192,25 @@ On Windows, the directory inherits user-level ACLs from the home directory.
 8. **Enable telemetry** (`OUTLOOK_CLI_TELEMETRY=1`) for production monitoring of Graph API
    latency, error rates, and throttling events.
 9. **Run `outlook-cli doctor`** periodically to validate configuration health.
+
+## COM Bridge Security
+
+When using the COM Bridge provider (`provider: "bridge"` in accounts.json), the security model
+differs from the Graph API path:
+
+- **Authentication:** HMAC-SHA256 shared secret (not OAuth). Every request is signed with a
+  timestamp and nonce. The bridge verifies the signature and rejects replays (60s window).
+- **Access mode:** The bridge supports `read-only` mode, blocking all write operations at the
+  HTTP middleware level regardless of what the CLI requests.
+- **Send controls:** Even in read-write mode, the bridge enforces recipient whitelists/blocklists,
+  maximum recipient counts, and optional subject requirements.
+- **No tokens stored:** The bridge relies on Outlook Desktop's existing authentication — no
+  OAuth tokens or credentials are stored by the bridge itself.
+- **Transport:** The bridge uses HTTP (not HTTPS) by default. For production, use a reverse
+  proxy with TLS or restrict network access to trusted hosts.
+
+See [Security Design Document](SECURITY-DESIGN.md#95-com-bridge-security-model) for the full
+bridge threat model and comparison with Graph API security.
 
 ## Further Reading
 

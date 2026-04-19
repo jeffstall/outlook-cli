@@ -48,9 +48,12 @@ import {
   uniqueSubject,
   E2E_TEST_TIMEOUT,
   E2E_SUITE_TIMEOUT,
+  assertAuthReady,
 } from './helpers.js';
 
 describeE2E('mail reply and forward (E2E)', () => {
+  beforeAll(() => assertAuthReady(), E2E_TEST_TIMEOUT);
+
   const cleanupIds = [];
   let sourceMessageId;
   const sourceSubject = uniqueSubject('reply-fwd-source');
