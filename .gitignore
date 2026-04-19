@@ -15,7 +15,7 @@ Thumbs.db
 *.swp
 *.swo
 *~
-package-lock.json
+# package-lock.json is tracked — required for npm ci in CI pipelines
 
 # .NET / C# build artifacts
 src/dotnet/**/bin/

@@ -44,10 +44,19 @@ jobs:
 
       - name: Run unit tests
         run: npm run test:ci
+        continue-on-error: true
+        id: tests
 
       - name: Generate test report
         if: always()
-        run: npm run test:report:markdown > test-results/report.md 2>&1 || true
+        run: |
+          mkdir -p test-results 2>/dev/null || mkdir test-results 2>nul || true
+          node scripts/test-report.js --markdown > test-results/report.md 2>&1 || true
+        shell: bash
+
+      - name: Fail if tests failed
+        if: steps.tests.outcome == 'failure'
+        run: exit 1
 
       - name: Upload test results
         if: always()
@@ -82,7 +91,7 @@ jobs:
         run: dotnet restore src/dotnet/OutlookCli.csproj
 
       - name: Build (Debug)
-        run: dotnet build src/dotnet/OutlookCli.csproj --no-restore -warnaserror-
+        run: dotnet build src/dotnet/OutlookCli.csproj --no-restore /p:TreatWarningsAsErrors=false
 
       - name: Verify CLI help
         run: dotnet run --project src/dotnet -- --help
