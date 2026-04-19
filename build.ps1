@@ -27,6 +27,10 @@
 .PARAMETER NoBuild
     Skip build step (useful with -Publish to skip rebuild).
 
+.PARAMETER Integration
+    Include integration tests (requires live auth for the "agent" account).
+    Without this flag, only unit/shared/stress tests run.
+
 .PARAMETER Configuration
     Build configuration. Default: Release.
 
@@ -39,6 +43,7 @@
     .\build.ps1 dotnet -Publish -Runtime all            # All 4 targets
     .\build.ps1 dotnet -Publish -Runtime win-x64,osx-arm64
     .\build.ps1 node -TestOnly    # Run Node.js tests only
+    .\build.ps1 all -Integration  # Include integration tests (requires auth)
 #>
 
 param(
@@ -52,6 +57,7 @@ param(
     [string]$Runtime,
     [switch]$TestOnly,
     [switch]$NoBuild,
+    [switch]$Integration,
     [ValidateSet('Debug', 'Release')]
     [string]$Configuration = 'Release'
 )
@@ -165,10 +171,11 @@ function Invoke-VitestRun([string]$Label, [string]$ReportFile, [string]$BinOverr
             Remove-Item Env:\OUTLOOK_CLI_BIN -ErrorAction SilentlyContinue
         }
 
-        # Exclude integration tests — they require live auth (oauth tokens for the
-        # "agent" account) and are meant for explicit `npm run test:integration` runs.
-        # This matches what `npm test` does: --exclude 'test/integration/**'
-        npx vitest run --exclude 'test/integration/**' --outputFile.json="$ReportFile" 2>&1 | Out-Host
+        # By default, exclude integration tests — they require live auth (oauth tokens
+        # for the "agent" account). Use -Integration to include them.
+        # This default matches what `npm test` does: --exclude 'test/integration/**'
+        $excludeArgs = if ($Integration) { @() } else { @('--exclude', 'test/integration/**') }
+        npx vitest run @excludeArgs --outputFile.json="$ReportFile" 2>&1 | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "$Label tests failed" }
         Add-Result "$Label tests" $true
     }
