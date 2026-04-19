@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Configure the COM Bridge — generate a shared secret, write bridge.json, and register a bridge account.
+    Configure the COM Bridge — manage shared secrets, accounts, and CLI registration.
 
 .DESCRIPTION
     Sets up both sides of the bridge connection:
@@ -10,8 +10,10 @@
 
     The same secret is used for HMAC request authentication and AES-256-GCM payload encryption.
 
-    Use -AddAccount to add a second Outlook store/mailbox as a separate CLI account.
-    This queries the running bridge for available stores and wires everything up.
+    Account management:
+      -AddAccount <alias>      Add a secondary Outlook store as a bridge account
+      -RemoveAccount <alias>   Remove a secondary bridge account
+      -ListAccounts            Show all configured bridge accounts and available stores
 
 .PARAMETER Alias
     Account alias for the bridge account (default: "bridge").
@@ -31,6 +33,13 @@
     The bridge must be running. Queries /api/stores to discover available stores,
     lets you pick one, updates bridge.json, and registers the CLI account.
 
+.PARAMETER RemoveAccount
+    Remove a secondary bridge account. Removes from bridge.json's accounts map
+    and unregisters the CLI account.
+
+.PARAMETER ListAccounts
+    List all configured bridge accounts from bridge.json and available Outlook stores.
+
 .PARAMETER OutlookCliBin
     Path to the outlook-cli binary. Default: searches publish\win-x64, then PATH.
 
@@ -39,6 +48,8 @@
     .\bridge-config.ps1 -Alias work -Port 9080
     .\bridge-config.ps1 -RotateSecret
     .\bridge-config.ps1 -AddAccount personal
+    .\bridge-config.ps1 -RemoveAccount personal
+    .\bridge-config.ps1 -ListAccounts
 #>
 param(
     [string]$Alias = "bridge",
@@ -47,6 +58,8 @@ param(
     [string]$BridgeAccount = "",
     [switch]$RotateSecret,
     [string]$AddAccount = "",
+    [string]$RemoveAccount = "",
+    [switch]$ListAccounts,
     [string]$OutlookCliBin = ""
 )
 
@@ -99,6 +112,125 @@ function Get-BridgeAuthHeader {
     $hash = $hmac.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($message))
     $hmacStr = [Convert]::ToBase64String($hash)
     return "hmac=$hmacStr,ts=$ts,nonce=$nonce"
+}
+
+# ── Helper: read bridge.json config ──────────────────────────────────
+function Get-BridgeConfig {
+    if (-not (Test-Path $bridgeJsonPath)) {
+        return $null
+    }
+    try {
+        return Get-Content $bridgeJsonPath -Raw | ConvertFrom-Json
+    } catch {
+        return $null
+    }
+}
+
+# ── ListAccounts mode ────────────────────────────────────────────────
+if ($ListAccounts) {
+    $config = Get-BridgeConfig
+    if (-not $config) {
+        Write-Host "No bridge.json found. Run .\bridge-config.ps1 to set up the bridge." -ForegroundColor Yellow
+        exit 0
+    }
+
+    $cfgPort = if ($config.port) { $config.port } else { 8465 }
+
+    # Show configured accounts from bridge.json
+    Write-Host ""
+    Write-Host "Bridge Configuration ($bridgeJsonPath)" -ForegroundColor Cyan
+    Write-Host "  Port: $cfgPort"
+    Write-Host "  Mode: $($config.mode)"
+    Write-Host ""
+
+    # Configured secondary accounts
+    $configHash = $config | ConvertTo-Json -Depth 4 | ConvertFrom-Json -AsHashtable
+    $accounts = if ($configHash.ContainsKey("accounts")) { $configHash["accounts"] } else { $null }
+
+    Write-Host "Configured Bridge Accounts:" -ForegroundColor Green
+    if (-not $accounts -or $accounts.Count -eq 0) {
+        Write-Host "  (none — only the default Outlook store is used)" -ForegroundColor DarkGray
+        Write-Host "  Use -AddAccount <alias> to add a secondary mailbox." -ForegroundColor DarkGray
+    } else {
+        foreach ($name in $accounts.Keys) {
+            $storeId = $accounts[$name].storeId
+            # Show truncated storeId for readability
+            $shortId = if ($storeId.Length -gt 20) { $storeId.Substring(0, 20) + "..." } else { $storeId }
+            Write-Host "  $name -> storeId: $shortId" -ForegroundColor White
+        }
+    }
+
+    # Try to query live stores from the bridge
+    $secret = $config.bridgeSecret
+    if ($secret) {
+        $bridgeBaseUrl = "http://localhost:$cfgPort"
+        Write-Host ""
+        Write-Host "Available Outlook Stores:" -ForegroundColor Green
+        $authHeader = Get-BridgeAuthHeader -Method "GET" -Path "/api/stores" -Secret $secret
+        try {
+            $stores = Invoke-RestMethod -Uri "$bridgeBaseUrl/api/stores" `
+                -Headers @{ "X-Bridge-Auth" = $authHeader } -TimeoutSec 3 -ErrorAction Stop
+            $storeList = @($stores)
+            for ($i = 0; $i -lt $storeList.Count; $i++) {
+                $s = $storeList[$i]
+                $defaultTag = if ($s.isDefault) { " (default)" } else { "" }
+                # Check if this store is already mapped
+                $mapped = ""
+                if ($accounts) {
+                    foreach ($name in $accounts.Keys) {
+                        if ($accounts[$name].storeId -eq $s.storeId) {
+                            $mapped = " [mapped as '$name']"
+                        }
+                    }
+                }
+                Write-Host "  $($i + 1). $($s.displayName)$defaultTag$mapped" -ForegroundColor White
+            }
+        } catch {
+            Write-Host "  (bridge not running — start with .\bridge-start.ps1 to see available stores)" -ForegroundColor DarkGray
+        }
+    }
+
+    Write-Host ""
+    exit 0
+}
+
+# ── RemoveAccount mode ───────────────────────────────────────────────
+if ($RemoveAccount) {
+    $config = Get-BridgeConfig
+    if (-not $config) {
+        Write-Error "No bridge.json found at $bridgeJsonPath."
+        exit 1
+    }
+
+    $configHash = $config | ConvertTo-Json -Depth 4 | ConvertFrom-Json -AsHashtable
+    $accounts = if ($configHash.ContainsKey("accounts")) { $configHash["accounts"] } else { @{} }
+
+    # Remove from bridge.json accounts map
+    if ($accounts.ContainsKey($RemoveAccount)) {
+        $accounts.Remove($RemoveAccount)
+        $configHash["accounts"] = $accounts
+        $bridgeJson = $configHash | ConvertTo-Json -Depth 4
+        Set-Content -Path $bridgeJsonPath -Value $bridgeJson -Encoding UTF8
+        Write-Host "Removed '$RemoveAccount' from bridge.json accounts map." -ForegroundColor Green
+    } else {
+        Write-Host "Account '$RemoveAccount' not found in bridge.json accounts map (may be the default store)." -ForegroundColor Yellow
+    }
+
+    # Remove the CLI account
+    Write-Host "Removing CLI account '$RemoveAccount'..." -ForegroundColor Cyan
+    & $OutlookCliBin account remove $RemoveAccount 2>&1 | Out-Host
+
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "CLI account '$RemoveAccount' may not exist or was already removed."
+    } else {
+        Write-Host "Removed CLI account '$RemoveAccount'." -ForegroundColor Green
+    }
+
+    Write-Host ""
+    Write-Host "=== Account Removed ===" -ForegroundColor Green
+    Write-Host "  Alias: $RemoveAccount"
+    Write-Host ""
+    exit 0
 }
 
 # ── AddAccount mode: add a secondary Outlook store ───────────────────
@@ -288,4 +420,7 @@ if (Test-Path (Join-Path $publishDir "outlook-cli.exe")) {
 
 Write-Host "Next: Run .\bridge-start.ps1 to start the bridge server." -ForegroundColor Yellow
 Write-Host ""
-Write-Host "To add a secondary mailbox: .\bridge-config.ps1 -AddAccount <alias>" -ForegroundColor DarkGray
+Write-Host "Account management:" -ForegroundColor DarkGray
+Write-Host "  .\bridge-config.ps1 -ListAccounts             # Show configured accounts" -ForegroundColor DarkGray
+Write-Host "  .\bridge-config.ps1 -AddAccount <alias>       # Add secondary mailbox" -ForegroundColor DarkGray
+Write-Host "  .\bridge-config.ps1 -RemoveAccount <alias>    # Remove secondary mailbox" -ForegroundColor DarkGray
