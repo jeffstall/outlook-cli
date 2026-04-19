@@ -165,7 +165,10 @@ function Invoke-VitestRun([string]$Label, [string]$ReportFile, [string]$BinOverr
             Remove-Item Env:\OUTLOOK_CLI_BIN -ErrorAction SilentlyContinue
         }
 
-        npx vitest run --outputFile.json="$ReportFile" 2>&1 | Out-Host
+        # Exclude integration tests — they require live auth (oauth tokens for the
+        # "agent" account) and are meant for explicit `npm run test:integration` runs.
+        # This matches what `npm test` does: --exclude 'test/integration/**'
+        npx vitest run --exclude 'test/integration/**' --outputFile.json="$ReportFile" 2>&1 | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "$Label tests failed" }
         Add-Result "$Label tests" $true
     }
