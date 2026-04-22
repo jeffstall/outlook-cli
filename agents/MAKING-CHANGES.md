@@ -574,6 +574,44 @@ if (FORBIDDEN_SCOPES.includes(scope)) { ... }
 
 ---
 
+## Test Commenting Standard
+
+### The Rule
+
+Every test must be self-documenting. If a test fails in CI, the developer looking at the failure should understand:
+1. **WHAT** is being tested (describe block comment)
+2. **WHY** this test exists — what bug or requirement it validates (it block comment or inline)
+3. **HOW** to debug if it fails (expected vs actual, common causes)
+
+### What Good Test Comments Look Like
+
+```javascript
+/**
+ * Tests the HMAC-SHA256 authentication flow between CLI and bridge.
+ * WHY: Bridge security is the trust boundary between untrusted CLI
+ * and trusted Outlook COM access. HMAC verification must reject
+ * expired timestamps, replayed nonces, and tampered signatures.
+ * See: agents/ARCHITECTURE.md §Request Flow — COM Bridge
+ */
+describe('Bridge HMAC Security', () => {
+    // WHY: Timestamps older than 60s indicate replay attacks or clock skew.
+    // The 60s window balances security (tighter = harder to replay) against
+    // operational reality (NTP skew, slow networks).
+    it('should reject requests with expired timestamps', () => {
+        // ...
+    });
+});
+```
+
+### When to Comment Tests
+
+- **Always**: describe() block — explain what subsystem is being tested and why
+- **Always**: it() block for non-obvious tests — explain what regression or bug this catches
+- **Skip if obvious**: Simple validation tests like "should return null for empty input"
+- **Always**: Skip reasons — `it.skip('Requires OUTLOOK_CLI_E2E=1 — see TESTING.md §Integration')`
+
+---
+
 ## Atomic File I/O for Shared State
 
 ### The Problem
@@ -621,7 +659,7 @@ Key derivation uses PBKDF2-SHA512 with 310,000 iterations (OWASP 2023 recommenda
 Use this checklist for every commit that changes behavior:
 
 ```
-□ All npm test pass (~750 tests)
+□ All npm test pass (~1277 tests)
 □ If C# changed: dotnet build succeeds (CLI and bridge)
 □ If C# changed: NativeAOT CLI binary republished
 □ If bridge changed: COM Bridge binary republished (stop bridge first!)
@@ -713,12 +751,24 @@ catch (MsalUiRequiredException) {
 - **Never log or display tokens** — not even in verbose mode
 - **AES-256-GCM IV must be 12 bytes** (not 16) for .NET AesGcm compatibility
 
+### Security Review Checklist
+
+Before any PR that touches security-sensitive code, verify:
+
+- [ ] **New MSAL scopes**: Document re-auth requirement. Users must run `auth login` again after scope changes (→ COMMON-PITFALLS.md §43)
+- [ ] **New Graph API endpoints**: Verify `userPath` is prepended for delegate access support
+- [ ] **File I/O on shared state**: Uses AtomicFileHelper (C#) or temp+rename (Node.js) — never direct writes (→ COMMON-PITFALLS.md §26)
+- [ ] **Bridge changes**: HMAC auth still works, read-only mode enforced, send controls respected
+- [ ] **Error messages**: No tokens, credentials, or internal paths exposed. Check both runtimes
+- [ ] **Token validation**: `validateTokenScopes()` / `TokenValidator` still runs on every acquisition
+- [ ] **Crypto changes**: IV is 12 bytes, PBKDF2 iterations unchanged, hostname normalized to lowercase
+
 ## Before-You-Commit Checklist
 
 Run through this checklist before pushing any change. Not every item applies to every PR — check the ones relevant to your change.
 
 ```
-- [ ] All `npm test` tests pass (~750 tests)
+- [ ] All `npm test` tests pass (~1277 tests)
 - [ ] If Node.js code changed: relevant unit tests added/updated in `test/node/`
 - [ ] If C# code changed: `dotnet build src\dotnet` succeeds with 0 errors
 - [ ] If C# code changed: NativeAOT binary republished (`dotnet publish ... -o publish\win-x64`)
