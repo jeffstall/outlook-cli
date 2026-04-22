@@ -64,6 +64,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $script:ProjectRoot = $PSScriptRoot
+$script:BridgeStarted = $false
 $script:DotnetProject = Join-Path $ProjectRoot 'src' 'dotnet' 'OutlookCli.csproj'
 $script:BridgeProject = Join-Path $ProjectRoot 'src' 'bridge' 'Microsoft.M365Tool.Bridge.csproj'
 $script:PublishDir = Join-Path $ProjectRoot 'publish'
@@ -280,6 +281,45 @@ function Invoke-BridgePublish {
     catch {
         Add-Result "Publish bridge" $false $_.Exception.Message
         throw
+    }
+}
+
+# ── Bridge lifecycle for integration tests ────────────────
+
+function Start-BridgeForIntegration {
+    Write-StepHeader "Starting Outlook Bridge"
+    try {
+        # The bridge-start.ps1 script handles: finding the bridge exe,
+        # launching Outlook Classic minimized if not running, starting
+        # the bridge process, and verifying the health endpoint.
+        $bridgeScript = Join-Path $ProjectRoot 'bridge-start.ps1'
+        if (-not (Test-Path $bridgeScript)) {
+            Write-Warning "bridge-start.ps1 not found — skipping bridge startup"
+            Add-Result "Bridge start" $false "bridge-start.ps1 not found"
+            return
+        }
+        & $bridgeScript
+        if ($LASTEXITCODE -ne 0) { throw "bridge-start.ps1 failed" }
+        $script:BridgeStarted = $true
+        Add-Result "Bridge start" $true
+    }
+    catch {
+        Add-Result "Bridge start" $false $_.Exception.Message
+        Write-Warning ("Bridge failed to start — integration tests" +
+            " may fail for COM-dependent features")
+    }
+}
+
+function Stop-BridgeForIntegration {
+    if (-not $script:BridgeStarted) { return }
+    try {
+        $bridgeStopScript = Join-Path $ProjectRoot 'bridge-stop.ps1'
+        if (Test-Path $bridgeStopScript) {
+            & $bridgeStopScript
+        }
+    }
+    catch {
+        Write-Warning "Bridge stop failed: $_"
     }
 }
 
@@ -664,6 +704,11 @@ try {
         }
     }
 
+    # ── Phase 1.5: Start bridge for integration tests ────
+    if ($Integration) {
+        Start-BridgeForIntegration
+    }
+
     # ── Phase 2: Run tests ───────────────────────────────
     $nodeReport = Join-Path $testResultsDir 'vitest-report-node.json'
     $dotnetReport = Join-Path $testResultsDir 'vitest-report-dotnet.json'
@@ -701,5 +746,6 @@ catch {
     # Error already logged via Add-Result
 }
 finally {
+    Stop-BridgeForIntegration
     Show-Summary
 }
