@@ -1274,6 +1274,7 @@ var draftCcOption = new Option<string?>("--cc") { Description = "CC recipients (
 var draftBccOption = new Option<string?>("--bcc") { Description = "BCC recipients (comma-separated)" };
 var draftImportanceOption = new Option<string>("--importance") { Description = "Importance: low, normal, high", DefaultValueFactory = _ => "normal" };
 var yesOption = new Option<bool>("--yes") { Description = "Skip confirmation" };
+var draftTemplateVarsOption = new Option<string?>("--template-vars") { Description = "Template variables as key=value pairs (comma-separated)" };
 draftCommand.Options.Add(draftToOption);
 draftCommand.Options.Add(draftSubjectOption);
 draftCommand.Options.Add(draftBodyOption);
@@ -1283,6 +1284,7 @@ draftCommand.Options.Add(draftCcOption);
 draftCommand.Options.Add(draftBccOption);
 draftCommand.Options.Add(draftImportanceOption);
 draftCommand.Options.Add(yesOption);
+draftCommand.Options.Add(draftTemplateVarsOption);
 
 draftCommand.SetAction(async (parseResult) =>
 {
@@ -1300,6 +1302,7 @@ draftCommand.SetAction(async (parseResult) =>
     var bcc = parseResult.GetValue(draftBccOption);
     var importance = parseResult.GetValue(draftImportanceOption);
     var yes = parseResult.GetValue(yesOption);
+    var templateVarsValue = parseResult.GetValue(draftTemplateVarsOption);
 
     if (string.IsNullOrEmpty(to))
     {
@@ -1327,6 +1330,18 @@ draftCommand.SetAction(async (parseResult) =>
             if (bodyFile.EndsWith(".html", StringComparison.OrdinalIgnoreCase) ||
                 bodyFile.EndsWith(".htm", StringComparison.OrdinalIgnoreCase))
                 bodyContentType = "HTML";
+        }
+
+        // WHY: Markdown templates get converted to email-safe HTML with variable
+        // substitution. The .md extension triggers this pipeline so plain text
+        // and HTML files pass through unchanged.
+        if (bodyFile != null && bodyFile.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+        {
+            var templateVars = ParseTemplateVars(templateVarsValue);
+            var (content, contentType) = TemplateEngine.ProcessTemplate(
+                bodyContent, templateVars);
+            bodyContent = content;
+            bodyContentType = contentType;
         }
 
         // Parse recipients
@@ -1363,12 +1378,14 @@ var replyBodyFileOption = new Option<string?>("--body-file") { Description = "Re
 var replyBodyTypeOption = new Option<string>("--body-content-type") { Description = "Body content type: Text or HTML", DefaultValueFactory = _ => "Text" };
 var replyAllOption = new Option<bool>("--all") { Description = "Reply to all recipients" };
 var replyYesOption = new Option<bool>("--yes") { Description = "Skip confirmation" };
+var replyTemplateVarsOption = new Option<string?>("--template-vars") { Description = "Template variables as key=value pairs (comma-separated)" };
 replyCommand.Arguments.Add(replyMsgIdArg);
 replyCommand.Options.Add(replyBodyOption);
 replyCommand.Options.Add(replyBodyFileOption);
 replyCommand.Options.Add(replyBodyTypeOption);
 replyCommand.Options.Add(replyAllOption);
 replyCommand.Options.Add(replyYesOption);
+replyCommand.Options.Add(replyTemplateVarsOption);
 
 replyCommand.SetAction(async (parseResult) =>
 {
@@ -1382,6 +1399,7 @@ replyCommand.SetAction(async (parseResult) =>
     var bodyFile = parseResult.GetValue(replyBodyFileOption);
     var bodyContentType = parseResult.GetValue(replyBodyTypeOption);
     var replyAll = parseResult.GetValue(replyAllOption);
+    var templateVarsValue = parseResult.GetValue(replyTemplateVarsOption);
 
     if (string.IsNullOrEmpty(msgId))
     {
@@ -1403,6 +1421,17 @@ replyCommand.SetAction(async (parseResult) =>
                 bodyContentType = "HTML";
         }
 
+        // WHY: Markdown templates get converted to email-safe HTML with variable
+        // substitution, matching the draft command's behavior.
+        if (bodyFile != null && bodyFile.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+        {
+            var templateVars = ParseTemplateVars(templateVarsValue);
+            var (content, contentType) = TemplateEngine.ProcessTemplate(
+                bodyContent, templateVars);
+            bodyContent = content;
+            bodyContentType = contentType;
+        }
+
         var result = await MailService.CreateReplyDraftAsync(client, msgId, bodyContent, bodyContentType ?? "Text", replyAll);
         await RenderOutput(result, "generic", fmt, isJson, outFile);
     }
@@ -1417,11 +1446,13 @@ var fwdToOption = new Option<string?>("--to") { Description = "Forward to addres
 var fwdCommentOption = new Option<string?>("--comment") { Description = "Add a comment" };
 var fwdBodyFileOption = new Option<string?>("--body-file") { Description = "Read comment from file" };
 var fwdYesOption = new Option<bool>("--yes") { Description = "Skip confirmation" };
+var fwdTemplateVarsOption = new Option<string?>("--template-vars") { Description = "Template variables as key=value pairs (comma-separated)" };
 forwardCommand.Arguments.Add(fwdMsgIdArg);
 forwardCommand.Options.Add(fwdToOption);
 forwardCommand.Options.Add(fwdCommentOption);
 forwardCommand.Options.Add(fwdBodyFileOption);
 forwardCommand.Options.Add(fwdYesOption);
+forwardCommand.Options.Add(fwdTemplateVarsOption);
 
 forwardCommand.SetAction(async (parseResult) =>
 {
@@ -1434,6 +1465,7 @@ forwardCommand.SetAction(async (parseResult) =>
     var to = parseResult.GetValue(fwdToOption);
     var comment = parseResult.GetValue(fwdCommentOption) ?? "";
     var bodyFile = parseResult.GetValue(fwdBodyFileOption);
+    var templateVarsValue = parseResult.GetValue(fwdTemplateVarsOption);
 
     if (string.IsNullOrEmpty(msgId))
     {
@@ -1455,6 +1487,16 @@ forwardCommand.SetAction(async (parseResult) =>
 
         if (!string.IsNullOrEmpty(bodyFile) && File.Exists(bodyFile))
             comment = await File.ReadAllTextAsync(bodyFile);
+
+        // WHY: Markdown templates in forward comments get converted to HTML,
+        // matching the draft and reply commands' template behavior.
+        if (bodyFile != null && bodyFile.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+        {
+            var templateVars = ParseTemplateVars(templateVarsValue);
+            var (content, _) = TemplateEngine.ProcessTemplate(
+                comment, templateVars);
+            comment = content;
+        }
 
         // Resolve "me" and aliases in the --to value
         var resolvedTokens = to.Split(',')
@@ -2842,8 +2884,30 @@ static string ResolveRecipientToken(string token, string? accountEmail)
     return AliasManager.ResolveAlias(trimmed);
 }
 
+// ── Helper: parse --template-vars "name=Jeff,date=Today" into dictionary ──
+// WHY: Template variables are passed as a single comma-separated string on the
+// CLI because shell quoting makes multiple flag values awkward. We split on
+// commas and parse key=value pairs, ignoring malformed entries gracefully.
+static Dictionary<string, string> ParseTemplateVars(string? templateVarsValue)
+{
+    var vars = new Dictionary<string, string>();
+    if (string.IsNullOrEmpty(templateVarsValue))
+        return vars;
+
+    foreach (var pair in templateVarsValue.Split(','))
+    {
+        var eqIdx = pair.IndexOf('=');
+        if (eqIdx > 0)
+        {
+            vars[pair[..eqIdx].Trim()] = pair[(eqIdx + 1)..].Trim();
+        }
+    }
+    return vars;
+}
+
 // ── Helper: parse comma-separated recipients ──
 static JsonArray ParseRecipients(string value, string? accountEmail = null)
+
 {
     var arr = new JsonArray();
     foreach (var token in value.Split(','))
