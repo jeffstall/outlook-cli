@@ -2,9 +2,13 @@
 
 View and create calendar events via Microsoft Graph's calendarView API.
 
-Every calendar command accepts [global options](README.md#global-options) (`--account`, `--as`, `--format`, `--json`, `--output`, `--verbose`).
+Every calendar command accepts [global options](README.md#global-options) (`--account`, `--as`,
+`--format`, `--json`, `--output`, `--verbose`).
 
-**Note:** Calendar commands do not use [short IDs](README.md#short-ids-mail-messages-only). Event IDs must be the full Microsoft Graph ID (visible in `--json` output or in the `ID` line of text output).
+Commands that list events (`today`, `week`, `range`) assign [short IDs](README.md#short-ids) that
+can be used in place of full Graph IDs in subsequent commands like `calendar view` and
+`calendar delete`. Short IDs are account-aware — when you reference an event by short ID, the
+account that listed it is automatically used (unless you pass `--account` explicitly).
 
 ---
 
@@ -25,9 +29,19 @@ outlook-cli calendar today --json
 
 **Example output (text):**
 ```
-09:00 - 09:30  Team Standup              Conference Room A
-10:00 - 11:00  Design Review             Teams Meeting
-14:00 - 15:00  1:1 with Manager          Manager's Office
+#     Time             Subject                        Location
+────────────────────────────────────────────────────────────────────────────
+1     09:00 - 09:30    Team Standup                   Conference Room A
+2     10:00 - 11:00    Design Review                  Teams Meeting
+3     14:00 - 15:00    1:1 with Manager               Manager's Office
+
+3 event(s) — use N with view, delete
+```
+
+Each event gets a short numeric ID. Use these IDs with `calendar view` or `calendar delete`:
+```bash
+outlook-cli calendar view 1       # View full details of "Team Standup"
+outlook-cli calendar delete 2     # Delete "Design Review"
 ```
 
 If there are no events, prints: `No events for "Today".`
@@ -67,18 +81,25 @@ outlook-cli calendar week --json
 | `--timezone <tz>` | IANA timezone name. Affects week boundaries and event times. | System timezone |
 | `--input <file>` | Load options from a JSON file. | — |
 
-Output format is the same as `calendar today`, grouped by day:
+Output format is the same as `calendar today`, grouped by day. Short IDs are assigned
+sequentially across all days:
 
 ```
 ── Monday, Jan 13 ──────────────────
-09:00 - 09:30  Team Standup              Conference Room A
+#     Time             Subject                        Location
+────────────────────────────────────────────────────────────────────────────
+1     09:00 - 09:30    Team Standup                   Conference Room A
 
 ── Tuesday, Jan 14 ─────────────────
-10:00 - 11:00  Design Review             Teams Meeting
-14:00 - 15:00  1:1 with Manager          Manager's Office
+#     Time             Subject                        Location
+────────────────────────────────────────────────────────────────────────────
+2     10:00 - 11:00    Design Review                  Teams Meeting
+3     14:00 - 15:00    1:1 with Manager               Manager's Office
 
 ── Wednesday, Jan 15 ───────────────
 (no events)
+
+3 event(s) — use N with view, delete
 ```
 
 ---
@@ -107,10 +128,13 @@ The range is inclusive of events that overlap with the specified window. A date 
 ## `calendar view <eventId>`
 
 View full details of a specific calendar event, including attendees, body, and recurrence info.
+The `eventId` can be a short ID from the last `today`, `week`, or `range` command, or a full
+Microsoft Graph event ID.
 
 ```bash
-outlook-cli calendar view AAMkADAwATMw...
-outlook-cli calendar view AAMkADAwATMw... --json
+outlook-cli calendar view 1                    # Short ID from last today/week/range
+outlook-cli calendar view 1 --json             # Full event as JSON
+outlook-cli calendar view AAMkADAwATMw...      # Full Graph ID (for scripts)
 ```
 
 | Option | Description | Default |
@@ -131,9 +155,11 @@ ID:        AAMkADAwATMw...
 Please review the attached mockups before the meeting.
 ```
 
-**How to get the event ID:** Use `calendar today --json` or `calendar week --json` and extract the `id` field:
+**How to get the event ID:** Use a short ID from the last listing command, or extract the
+full ID from JSON output for scripting:
 ```bash
-outlook-cli calendar today --json | jq -r '.[0].id'
+outlook-cli calendar view 1                                   # Quick: use short ID
+outlook-cli calendar today --json | jq -r '.[0].id'           # Script: extract full ID
 ```
 
 ---
@@ -214,14 +240,46 @@ outlook-cli calendar create --input event-template.json --yes --json
 
 ---
 
+## `calendar delete <eventId>`
+
+Delete a calendar event. The `eventId` can be a short ID from the last `today`, `week`, or
+`range` command, or a full Microsoft Graph event ID.
+
+```bash
+outlook-cli calendar delete 2 --yes              # Short ID from last listing
+outlook-cli calendar delete AAMkADAwATMw... --yes # Full Graph ID
+```
+
+| Option | Description | Default |
+|---|---|---|
+| `--yes` | Skip the "are you sure?" confirmation. | Prompt |
+| `--input <file>` | Load options from a JSON file. | — |
+
+If the event is a recurring event, this deletes only the specific occurrence, not the entire
+series.
+
+---
+
 ## Common Workflows
 
 ### Check today and view details
 ```bash
-outlook-cli calendar today              # See today's events
-# Note the event ID from the output, or use JSON:
-EVENT_ID=$(outlook-cli calendar today --json | jq -r '.[0].id')
-outlook-cli calendar view "$EVENT_ID"   # View full details
+outlook-cli calendar today       # See today's events with short IDs
+outlook-cli calendar view 1      # View full details of event 1
+```
+
+### View the week and delete an event
+```bash
+outlook-cli calendar week        # See this week's events
+outlook-cli calendar view 3      # Check details of event 3
+outlook-cli calendar delete 3 --yes  # Cancel it
+```
+
+### Multi-account calendar check
+```bash
+outlook-cli calendar today --account work      # List work events (IDs remember "work")
+outlook-cli calendar today --account personal   # List personal events (IDs remember "personal")
+outlook-cli calendar view 1                     # Views from whichever account listed event 1
 ```
 
 ### Create an event from a template

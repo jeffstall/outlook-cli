@@ -47,9 +47,12 @@ outlook-cli mail draft --input draft.json --subject "New Subject" --yes
 
 See [JSON-INPUT.md](../JSON-INPUT.md) for the complete schema for each command.
 
-## Short IDs (Mail Messages Only)
+## Short IDs
 
-When you run `mail inbox`, `mail search`, or any command that lists messages, outlook-cli assigns each result a short numeric ID (1, 2, 3, ...) displayed in the left column. You can use these short IDs anywhere a message ID is accepted:
+When you run a listing command — `mail inbox`, `mail search`, `mail drafts`, `calendar today`,
+`calendar week`, or `calendar range` — outlook-cli assigns each result a short numeric ID
+(1, 2, 3, ...) displayed in the left column. You can use these short IDs anywhere a message or
+event ID is accepted:
 
 ```
 $ outlook-cli mail inbox
@@ -64,9 +67,42 @@ $ outlook-cli mail reply 2 --body "Thanks!"  # ✓ Replies to "Meeting Notes"
 $ outlook-cli mail move 3 --folder Archive   # ✓ Moves "Project Update"
 ```
 
+Calendar commands work the same way:
+```
+$ outlook-cli calendar today
+#     Time             Subject                        Location
+────────────────────────────────────────────────────────────────────────────
+1     09:00 - 09:30    Team Standup                   Conference Room A
+2     10:00 - 11:00    Design Review                  Teams Meeting
+
+$ outlook-cli calendar view 1      # ✓ Views "Team Standup"
+$ outlook-cli calendar delete 2    # ✓ Deletes "Design Review"
+```
+
+### Account-Aware Short IDs
+
+Short IDs remember which account listed them. When you use a short ID, the stored account is
+automatically applied — no need to pass `--account` again:
+
+```bash
+outlook-cli mail inbox --account work       # IDs remember "work"
+outlook-cli mail inbox --account personal   # IDs now remember "personal"
+outlook-cli mail read 1                     # Reads from "personal" automatically
+outlook-cli mail read 1 --account work      # Override: explicitly use "work"
+```
+
+This also works across mail and calendar:
+```bash
+outlook-cli calendar today --account work   # Calendar IDs remember "work"
+outlook-cli calendar view 1                 # Views from "work" automatically
+```
+
 ### How It Works
 
-The mapping from short IDs to full Microsoft Graph message IDs (which look like `AQMkADAwATMw...`) is stored in `~/.outlook-cli/last-results.json`. This file is **overwritten entirely** every time a list command runs. Both the Node.js and C# implementations read and write the same file format.
+The mapping from short IDs to full Microsoft Graph IDs (which look like `AQMkADAwATMw...`) is
+stored in `~/.outlook-cli/last-results.json`. This file is **overwritten entirely** every time a
+list command runs. Both the Node.js and C# implementations read and write the same file format.
+Each entry also stores the account alias it was listed from, enabling account-aware lookups.
 
 ### The Clobber Problem
 
@@ -90,7 +126,9 @@ This is by design — short IDs are for quick interactive use in one terminal, n
 
 ### Scope
 
-Short IDs apply **only to mail messages**. Calendar events and contacts use their full IDs directly.
+Short IDs work with both **mail** and **calendar** commands. Any listing command (`mail inbox`,
+`mail search`, `mail drafts`, `calendar today`, `calendar week`, `calendar range`) assigns
+short IDs that can be used in subsequent commands.
 
 ## Output Formats
 

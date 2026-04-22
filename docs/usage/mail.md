@@ -4,7 +4,10 @@ All email operations: reading, searching, composing, replying, forwarding, organ
 
 Every mail command accepts [global options](README.md#global-options) (`--account`, `--as`, `--format`, `--json`, `--output`, `--verbose`).
 
-Commands that list messages (`inbox`, `search`) assign [short IDs](README.md#short-ids-mail-messages-only) that can be used in place of full Graph IDs in subsequent commands.
+Commands that list messages (`inbox`, `search`, `drafts`) assign
+[short IDs](README.md#short-ids) that can be used in place of full Graph IDs in subsequent
+commands. Short IDs are account-aware — the account that listed them is automatically applied
+when you reference a short ID (unless you pass `--account` explicitly).
 
 ---
 
@@ -87,7 +90,9 @@ outlook-cli mail inbox --json | jq -r '.[0].id'
 
 ## `mail read <messageId>`
 
-Read the full content of a specific message. The `messageId` can be a [short ID](README.md#short-ids-mail-messages-only) from the last `inbox` or `search` command, or a full Microsoft Graph message ID.
+Read the full content of a specific message. The `messageId` can be a
+[short ID](README.md#short-ids) from the last `inbox`, `search`, or `drafts` command, or a
+full Microsoft Graph message ID.
 
 ```bash
 outlook-cli mail read 1                  # Short ID from last inbox/search
@@ -186,7 +191,9 @@ outlook-cli mail search "from:newsletter" --skip 20        # Jump to result 21+
 2 message(s) — use N with read, reply, forward, move, flag, mark-read, send
 ```
 
-**Note:** After searching, `mail read 1` reads the first **search result**, not inbox message #1. Short IDs always point to the most recent listing. See [Short IDs](README.md#short-ids-mail-messages-only).
+**Note:** After searching, `mail read 1` reads the first **search result**, not inbox
+message 1. Short IDs always point to the most recent listing. See
+[Short IDs](README.md#short-ids).
 
 ---
 
@@ -306,7 +313,53 @@ outlook-cli mail draft --to "bob@example.com" --subject "Report" --body "See att
 | `--yes` | Skip the confirmation prompt. Required for non-interactive use (scripts, agents). | Prompt |
 | `--input <file>` | Load all parameters from a JSON file. CLI flags override JSON values. | — |
 
-**Output:** On success, prints the draft's message ID. Use this ID with `mail send` if you didn't use `--send`.
+**Output:** On success, prints a confirmation with the draft's short ID and send instructions:
+```
+✅ Draft created: 1
+   To send: outlook-cli mail send 1 --yes
+```
+
+If `--json` is used, outputs the full draft message object from the Graph API.
+
+---
+
+## `mail drafts`
+
+List messages in the Drafts folder with pagination. Each draft gets a short numeric ID,
+just like `mail inbox`.
+
+```bash
+outlook-cli mail drafts
+outlook-cli mail drafts --top 10
+outlook-cli mail drafts --skip 5 --top 5
+outlook-cli mail drafts --json
+```
+
+| Option | Description | Default |
+|---|---|---|
+| `--top <n>` | Maximum number of drafts to return. | 25 |
+| `--skip <n>` | Skip the first N drafts (offset-based pagination). | 0 |
+| `--input <file>` | Load options from a JSON file. | — |
+
+**Example output (text):**
+```
+#       To                             Subject                              Date
+─────────────────────────────────────────────────────────────────────────────────────
+1       bob@example.com                Quarterly Report                     09:30 AM
+2       carol@example.com              Meeting Notes                        Yesterday
+
+2 draft(s) — use N with read, send, delete
+```
+
+**Typical workflow — create, review, and send a draft:**
+```bash
+outlook-cli mail draft --to "bob@example.com" --subject "Report" --body "See attached" --yes
+# → ✅ Draft created: 1
+
+outlook-cli mail drafts              # List all drafts
+outlook-cli mail read 1              # Review the draft
+outlook-cli mail send 1 --yes        # Send it
+```
 
 ---
 
@@ -329,7 +382,7 @@ outlook-cli mail reply 1 --body-file response.html --body-content-type HTML --ye
 | `--yes` | Skip confirmation prompt. | Prompt |
 | `--input <file>` | Load options from a JSON file. | — |
 
-The `messageId` can be a [short ID](README.md#short-ids-mail-messages-only) or a full Graph ID.
+The `messageId` can be a [short ID](README.md#short-ids) or a full Graph ID.
 
 ---
 
@@ -377,7 +430,7 @@ outlook-cli mail move 3 --folder "Project/Active" --yes
 Flag or unflag a message for follow-up.
 
 ```bash
-outlook-cli mail flag 1            # Flag message #1
+outlook-cli mail flag 1            # Flag message 1
 outlook-cli mail flag 1 --unflag   # Remove the flag
 ```
 
@@ -424,10 +477,10 @@ outlook-cli mail send AQMkAD... --yes  # Send using full ID (for scripts)
 ```bash
 # 1. Create a draft
 outlook-cli mail draft --to "bob@example.com" --subject "Report" --body "See attached" --yes
-# → Draft created: AQMkADAwATMw...
+# → ✅ Draft created: 1
 
 # 2. Review it (optional)
-outlook-cli mail inbox --folder Drafts
+outlook-cli mail drafts
 outlook-cli mail read 1
 
 # 3. Send it
@@ -470,6 +523,19 @@ outlook-cli mail reply "$MSG_ID" --body "Acknowledged" --yes
 
 # Mark as read
 outlook-cli mail mark-read "$MSG_ID"
+```
+
+### Multi-account workflow
+```bash
+# List messages from two different accounts
+outlook-cli mail inbox --account work        # IDs 1-25 remember "work" account
+outlook-cli mail inbox --account personal    # IDs 1-25 now remember "personal" account
+
+# Read a message — the stored account is used automatically
+outlook-cli mail read 1                      # Reads from "personal" (last listing)
+
+# Override the stored account if needed
+outlook-cli mail read 1 --account work       # Explicitly use "work" account
 ```
 
 ### Bulk operations
