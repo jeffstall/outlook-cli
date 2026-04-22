@@ -71,6 +71,7 @@ describeE2E('mail draft options (E2E)', () => {
         await runCli(['mail', 'delete', id, '--json', '--yes'], { timeout: 15_000 });
       } catch { /* best-effort */ }
     }
+
     // Clean up temp files
     if (tempDir) {
       try { unlinkSync(join(tempDir, 'body.txt')); } catch {}
@@ -192,6 +193,7 @@ describeE2E('mail draft options (E2E)', () => {
 
     await throttle();
     const detail = await runCliJson(['mail', 'read', id]);
+
     // Graph may normalize contentType for personal accounts; verify the HTML
     // content survived round-trip regardless of what contentType is reported.
     const bodyContent = detail.body?.content ?? '';
@@ -204,6 +206,7 @@ describeE2E('mail draft options (E2E)', () => {
       ['mail', 'draft', '--subject', 'no-recipient', '--body', 'test', '--json'],
       { timeout: 15_000 },
     );
+
     // Should fail (either non-zero exit or error in output)
     const output = result.stdout + result.stderr;
     expect(output.toLowerCase()).toMatch(/required|error|missing/);

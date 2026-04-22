@@ -69,6 +69,7 @@ public static class AliasManager
     {
         Directory.CreateDirectory(ConfigDir);
         var json = JsonSerializer.Serialize(aliases, OutlookCliJsonContext.Default.DictionaryStringString);
+
         // WHY AtomicFileHelper: aliases.json is read during recipient resolution in every
         // mail send/draft command. Concurrent CLI processes must not see partial writes.
         // See AtomicFileHelper.cs for the temp-file-then-replace pattern details.

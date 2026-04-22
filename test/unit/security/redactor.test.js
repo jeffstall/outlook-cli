@@ -57,6 +57,7 @@ describe('Email redaction', () => {
   it('should be deterministic — same email gets same token', () => {
     const { redacted: r1 } = redactor.redact('Contact alice@example.com');
     const { redacted: r2 } = redactor.redact('Also alice@example.com');
+
     // Same redactor instance → same token for same value
     expect(r1).toContain('**REDACTED-1:email**');
     expect(r2).toContain('**REDACTED-1:email**');
@@ -115,6 +116,7 @@ describe('Credit card redaction', () => {
 
   it('should not redact invalid card numbers (Luhn check fails)', () => {
     const { redacted } = redactor.redact('Number: 4111 1111 1111 1112');
+
     // Luhn check should fail for this number
     expect(redacted).toContain('4111 1111 1111 1112');
   });
@@ -205,6 +207,7 @@ describe('API key redaction', () => {
   it('should not redact low-entropy hex strings', () => {
     const hex = '00000000000000000000000000000001';
     const { redacted } = redactor.redact(`Version: ${hex}`);
+
     // Low entropy (mostly zeros) → not redacted
     expect(redacted).toContain(hex);
   });
@@ -249,6 +252,7 @@ describe('Reconstruction', () => {
   it('should use internal mapping when no mapping provided', () => {
     const original = 'Email: test@example.com';
     const { redacted } = redactor.redact(original);
+
     // Reconstruct without passing mapping → uses internal
     const reconstructed = redactor.reconstruct(redacted);
     expect(reconstructed).toBe(original);
@@ -270,6 +274,7 @@ describe('Redaction options', () => {
 
     // Email should be redacted
     expect(redacted).not.toContain('alice@test.com');
+
     // Phone should NOT be redacted (not in types list)
     expect(redacted).toContain('555-123-4567');
   });
@@ -352,6 +357,7 @@ describe('Edge cases', () => {
     const html = '<p>Contact <a href="mailto:alice@example.com">alice@example.com</a></p>';
     const { redacted } = redactor.redact(html);
     expect(redacted).not.toContain('alice@example.com');
+
     // Should have 2 redactions (href and link text)
     expect(redacted).toContain('**REDACTED-1:email**');
   });

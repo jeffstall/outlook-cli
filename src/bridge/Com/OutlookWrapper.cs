@@ -472,6 +472,7 @@ public sealed class OutlookWrapper : IDisposable
             ["subject"] = (string)(item.Subject ?? ""),
             ["receivedDateTime"] = ((DateTime)item.ReceivedTime).ToString("o"),
             ["isRead"] = (bool)item.UnRead == false,
+
             // WHY this from/emailAddress shape: matches Graph API "from" field structure
             // that the CLI parser expects in formatter.js and OutputFormatter.cs
             ["from"] = new JsonObject
@@ -544,6 +545,7 @@ public sealed class OutlookWrapper : IDisposable
             "deleted" or "deleteditems" or "deleted items" or "trash" => GetStoreFolder(storeId, OlFolderDeletedItems),
             "junk" or "junkmail" or "junk mail" or "spam" => GetStoreFolder(storeId, OlFolderJunk),
             "archive" => GetStoreFolder(storeId, OlFolderArchive),
+
             // For custom folders, search by name (scoped to store if specified)
             _ => FindFolderByName(folderName)
                 ?? throw new ArgumentException($"Folder \"{folderName}\" not found.")
@@ -707,6 +709,7 @@ public sealed class OutlookWrapper : IDisposable
             {
                 item = GetItemById(entryId, storeId);
                 item.Send();
+
                 // WHY no SafeRelease after Send(): Outlook releases the MailItem
                 // after Send(). Calling FinalReleaseComObject would double-release.
                 item = null;
@@ -871,6 +874,7 @@ public sealed class OutlookWrapper : IDisposable
             try
             {
                 item = GetItemById(entryId, storeId);
+
                 // WHY UnRead (not IsRead): Outlook COM uses "UnRead" (inverted boolean).
                 // Graph API uses "isRead". We invert here so the caller uses positive logic.
                 item.UnRead = !isRead;
@@ -904,6 +908,7 @@ public sealed class OutlookWrapper : IDisposable
             {
                 item = GetItemById(entryId, storeId);
                 item.Delete();
+
                 // WHY no SafeRelease after Delete(): like Send(), Outlook releases
                 // the MailItem after Delete(). Double-release would throw.
                 item = null;
@@ -1536,6 +1541,7 @@ public sealed class OutlookWrapper : IDisposable
                     try
                     {
                         list = addressLists[i];
+
                         // olExchangeGlobalAddressList = 1
                         if ((int)list.AddressListType == 1)
                         {
@@ -1585,6 +1591,7 @@ public sealed class OutlookWrapper : IDisposable
                             try
                             {
                                 string name = "";
+
                                 // WHY null-coalesce on entry: entry is dynamic? and the compiler
                                 // can't prove non-null from the while condition. The cast through
                                 // object satisfies CS8602 without suppressing the warning.

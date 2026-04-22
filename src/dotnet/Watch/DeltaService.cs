@@ -222,6 +222,7 @@ public class DeltaStore
     private void Save()
     {
         var json = JsonSerializer.Serialize(_tokens, OutlookCliJsonContext.Default.DictionaryStringString);
+
         // WHY AtomicFileHelper: Delta tokens are the #2 most frequently written shared file
         // (after last-results.json). Watch mode polls every 30-60s and writes the new delta
         // link after each cycle. Without atomic writes, a crash mid-write loses the delta

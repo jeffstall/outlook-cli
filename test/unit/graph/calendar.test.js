@@ -119,6 +119,7 @@ describe('getWeekEvents', () => {
     await getWeekEvents(client, { timezone: 'UTC' });
 
     const url = client.get.mock.calls[0][0];
+
     // Extract the dates from URL
     const startMatch = url.match(/startDateTime=([^&]+)/);
     const endMatch = url.match(/endDateTime=([^&]+)/);

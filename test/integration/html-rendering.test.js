@@ -99,6 +99,7 @@ describeE2E('HTML rendering: text format conversion', () => {
     // Read in JSON format — should preserve HTML
     const detail = await runCliJson(['mail', 'read', id]);
     const bodyContent = detail.body?.content ?? detail.Body?.Content ?? '';
+
     // HTML should be preserved (Graph API may wrap in additional HTML)
     expect(bodyContent.toLowerCase()).toContain('<p>');
     expect(bodyContent).toContain('JSON test paragraph');

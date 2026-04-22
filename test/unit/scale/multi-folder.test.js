@@ -73,6 +73,7 @@ describe('multi-folder: folder listing at scale', () => {
     expect(output.length).toBeGreaterThan(0);
 
     const lines = output.split('\n').filter(l => l.trim());
+
     // header + separator + 50 data rows
     expect(lines.length).toBeGreaterThanOrEqual(50);
   });

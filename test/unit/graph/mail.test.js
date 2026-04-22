@@ -441,8 +441,10 @@ describe('moveMessage', () => {
   // invalid folder error. Failure means the two-step resolve+move flow is broken.
   it('should resolve well-known folder name to ID then POST move', async () => {
     const client = createMockClient();
+
     // First call: GET folder → returns folder with ID
     client.get.mockResolvedValueOnce({ id: 'folder-id-123' });
+
     // Second call would be if needed
     client.post.mockResolvedValueOnce({ id: 'moved-msg' });
 
@@ -450,6 +452,7 @@ describe('moveMessage', () => {
 
     // Should resolve folder name
     expect(client.get.mock.calls[0][0]).toContain('/mailFolders/Archive');
+
     // Should POST /move with resolved ID
     expect(client.post.mock.calls[0][0]).toContain('/messages/msg-1/move');
     expect(client.post.mock.calls[0][1]).toEqual({ destinationId: 'folder-id-123' });

@@ -71,6 +71,7 @@ describeE2E('mail combinations: multi-flag and multi-step', () => {
 
     // Verify the draft has correct fields
     const draft = await runCliJson(['mail', 'read', id]);
+
     // Accept either flat or nested structure
     const draftSubject = draft.subject ?? draft.Subject;
     expect(draftSubject).toContain('combo-draft');
@@ -99,6 +100,7 @@ describeE2E('mail combinations: multi-flag and multi-step', () => {
 
     const previewResult = await runCli(['mail', 'read', msgId, '--body-preview']);
     expect(previewResult.code).toBe(0);
+
     // Preview should have content but be shorter than full body
     expect(previewResult.stdout.length).toBeGreaterThan(0);
 
@@ -125,6 +127,7 @@ describeE2E('mail combinations: multi-flag and multi-step', () => {
 
     const truncResult = await runCli(['mail', 'read', msgId, '--truncate', '30']);
     expect(truncResult.code).toBe(0);
+
     // Should have output and possibly a truncation notice
     expect(truncResult.stdout.length).toBeGreaterThan(0);
 
@@ -259,6 +262,7 @@ describeE2E('mail combinations: multi-flag and multi-step', () => {
     // Get inbox in text
     const text = await runCli(['mail', 'inbox', '--top', '3']);
     expect(text.code).toBe(0);
+
     // Text format should mention at least 3 messages
     expect(text.stdout).toContain('3');
     await throttle();
@@ -266,6 +270,7 @@ describeE2E('mail combinations: multi-flag and multi-step', () => {
     // Get inbox in markdown
     const md = await runCli(['mail', 'inbox', '--top', '3', '--format', 'markdown']);
     expect(md.code).toBe(0);
+
     // Markdown should have table pipe characters
     expect(md.stdout).toContain('|');
 

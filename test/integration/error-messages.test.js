@@ -77,6 +77,7 @@ describeE2E('error messages (E2E)', () => {
       { timeout: 15_000 },
     );
     const output = result.stdout + result.stderr;
+
     // Commander shows help or "unknown command" error
     expect(output.length).toBeGreaterThan(0);
   }, E2E_TEST_TIMEOUT);
@@ -93,6 +94,7 @@ describeE2E('error messages (E2E)', () => {
       ['mail', 'read', fakeId, '--json'],
       { timeout: 30_000 },
     );
+
     // Stack traces have "at " lines — they shouldn't appear in normal output
     const output = result.stdout + result.stderr;
     expect(output).not.toMatch(/^\s+at\s+/m);
@@ -110,6 +112,7 @@ describeE2E('error messages (E2E)', () => {
       { timeout: 15_000 },
     );
     const output = result.stdout + result.stderr;
+
     // Should mention how to fix (login command, account add, etc.)
     expect(output.length).toBeGreaterThan(10);
   }, E2E_TEST_TIMEOUT);

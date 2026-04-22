@@ -66,6 +66,7 @@ describeE2E('read-only account permissions (E2E)', () => {
       { timeout: 10_000 },
     );
     expect(result.code).toBe(0);
+
     // Both runtimes should mention the alias in output
     expect(result.stdout).toContain(TEST_ALIAS);
   }, E2E_TEST_TIMEOUT);
@@ -174,6 +175,7 @@ describeE2E('read-only account permissions (E2E)', () => {
       { timeout: 10_000 },
     );
     expect(result.code).toBe(0);
+
     // Verify the mode changed
     const listResult = await runCli(
       ['account', 'list', '--json'],
@@ -192,6 +194,7 @@ describeE2E('read-only account permissions (E2E)', () => {
       { timeout: 10_000 },
     );
     expect(result.code).toBe(0);
+
     // Verify it's read-only again
     const listResult = await runCli(
       ['account', 'list', '--json'],

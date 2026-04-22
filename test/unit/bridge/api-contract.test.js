@@ -85,6 +85,7 @@ describe('Bridge Mail Response Contract', () => {
   // output. The bridge must emit ISO 8601 so new Date() succeeds cross-locale.
   it('should have receivedDateTime in ISO 8601 format', () => {
     expect(sampleMailListItem.receivedDateTime).toBeDefined();
+
     // Should be parseable as a date
     const date = new Date(sampleMailListItem.receivedDateTime);
     expect(date.getTime()).not.toBeNaN();
@@ -150,6 +151,7 @@ describe('Bridge Mail Response Contract', () => {
       value: [sampleMailListItem],
       hasMore: true
     };
+
     // Bridge uses hasMore boolean instead of Graph's @odata.nextLink URL
     expect(paginatedResponse.hasMore).toBe(true);
     expect(paginatedResponse['@odata.nextLink']).toBeUndefined();
@@ -350,6 +352,7 @@ describe('Bridge GAL Contact Response Contract', () => {
   it('should have SMTP emailAddresses (not X500)', () => {
     expect(Array.isArray(sampleGalContact.emailAddresses)).toBe(true);
     expect(sampleGalContact.emailAddresses[0].address).toBeDefined();
+
     // WHY no X500: resolved recipients may return /o=ExchangeLabs/... addresses.
     // The merge endpoint filters these out since GAL search provides proper SMTP.
     expect(sampleGalContact.emailAddresses[0].address).not.toMatch(/^\/o=/);
@@ -420,6 +423,7 @@ describe('Bridge GAL Contact Response Contract', () => {
     // entries. These are filtered at the merge step since GAL provides SMTP.
     const x500 = '/o=ExchangeLabs/ou=Exchange Administrative Group/cn=Recipients/cn=user';
     expect(x500.startsWith('/o=')).toBe(true);
+
     // This address would be skipped in the merge logic
   });
 });

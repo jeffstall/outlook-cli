@@ -48,6 +48,7 @@ public static class MsalClientFactory
         "Calendars.ReadWrite",    // calendar create: create events in own calendar
         "Calendars.Read.Shared",  // calendar list --as: read delegate calendars
         "offline_access",         // ALL commands: gives us a refresh token so the user doesn't
+
                                   // have to re-authenticate every time the access token expires (~1hr)
     };
 
@@ -92,6 +93,7 @@ public static class MsalClientFactory
         // Each account gets its own encrypted cache file (~/.outlook-cli/cache-{alias}.enc)
         var app = PublicClientApplicationBuilder
             .Create(clientId)
+
             // Authority determines which account types can authenticate.
             // /common = personal + work/school, /consumers = personal only,
             // /organizations = work/school only, /{tenant-id} = specific tenant

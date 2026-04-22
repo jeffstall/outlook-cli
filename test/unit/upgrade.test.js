@@ -55,6 +55,7 @@ const CONFIG_DIR = join(testState.testDir, '.outlook-cli');
 describe('upgrade – G1/G2/G3', () => {
   beforeEach(() => {
     mkdirSync(CONFIG_DIR, { recursive: true });
+
     // Re-register built-in migrations so validateSchema works
     resetMigrations();
     registerMigration('accounts', 2, (data) => ({ ...data }));

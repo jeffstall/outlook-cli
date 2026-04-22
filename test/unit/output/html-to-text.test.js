@@ -88,6 +88,7 @@ describe('htmlToText', () => {
     const result = htmlToText('<p>Para 1</p><p>Para 2</p>');
     expect(result).toContain('Para 1');
     expect(result).toContain('Para 2');
+
     // Should have blank line between paragraphs
     expect(result.split('\n').filter(l => l.trim()).length).toBe(2);
   });
@@ -120,6 +121,7 @@ describe('htmlToText', () => {
   // and emits the URL once.
   it('should not duplicate URL when link text IS the URL', () => {
     const result = htmlToText('<a href="https://example.com">https://example.com</a>');
+
     // Should only have the URL once, not "https://example.com (https://example.com)"
     expect(result).toBe('https://example.com');
   });
@@ -202,6 +204,7 @@ describe('htmlToText', () => {
   it('should collapse excessive whitespace', () => {
     const html = '<p>  Multiple   spaces  </p>\n\n\n\n<p>  Here  </p>';
     const result = htmlToText(html);
+
     // No more than 2 consecutive newlines
     expect(result).not.toMatch(/\n{3,}/);
   });
@@ -235,6 +238,7 @@ describe('htmlToText', () => {
     expect(result).toContain('the dashboard');
     expect(result).toContain('https://reports.example.com/q4');
     expect(result).toContain('Alice');
+
     // Should NOT contain any HTML tags
     expect(result).not.toMatch(/<[a-z]/i);
   });

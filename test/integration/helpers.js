@@ -233,11 +233,13 @@ export async function runCliJson(args, opts) {
         await sleep((attempt + 1) * 5000);
         continue;
       }
+
       // Transient file system errors (ENOENT on cache rename, file locking)
       if (attempt < maxRetries && /ENOENT.*cache|cache.*ENOENT|EPERM.*cache|EACCES.*cache/i.test(result.stderr)) {
         await sleep(2000);
         continue;
       }
+
       // Opt-in 404 retry (for operations on recently-created messages that
       // may be auto-processed by Exchange between search and operation)
       if (retry404 && attempt < maxRetries && /404|ErrorItemNotFound/i.test(result.stderr)) {
@@ -464,6 +466,7 @@ export async function assertAuthReady() {
         `Fix: Verify your account with \`outlook-cli account list\`.`,
       );
     }
+
     // Transient file system errors (ENOENT on cache rename, locking)
     if (attempt < 2 && /ENOENT.*cache|cache.*ENOENT|EPERM|EACCES/i.test(result.stderr)) {
       await sleep(2000);

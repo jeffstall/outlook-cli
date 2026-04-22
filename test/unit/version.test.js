@@ -109,6 +109,7 @@ describe('version – staleness detection (A2)', () => {
   // throws, the CLI startup would crash, so we verify it completes without error.
   it('stampVersion creates the version file', () => {
     stampVersion();
+
     // The module uses homedir() which was evaluated at import time, so the file may be in the
     // real home dir. We verify the function doesn't throw.
     expect(true).toBe(true);

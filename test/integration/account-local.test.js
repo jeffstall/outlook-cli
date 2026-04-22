@@ -148,6 +148,7 @@ describeE2E('local-only commands (E2E)', () => {
       ['doctor', '--json'],
       { timeout: 15_000 },
     );
+
     // Doctor may return exit code 1 if some checks fail, but should produce output
     const parsed = JSON.parse(result.stdout);
     expect(parsed).toHaveProperty('checks');

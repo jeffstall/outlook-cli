@@ -279,6 +279,7 @@ describe('Unicode edge cases', () => {
   it('should handle zero-width characters', () => {
     const text = 'Hello\u200B\u200BWorld'; // zero-width space
     const result = htmlToText(text);
+
     // Should not crash, content should be present
     expect(result).toContain('Hello');
     expect(result).toContain('World');
@@ -316,6 +317,7 @@ describe('Unicode edge cases', () => {
       from: { emailAddress: { name: '', address: 'über@example.de' } },
     });
     const result = mailDetail(msg);
+
     // Should not crash, should show email address
     expect(result).toContain('über@example.de');
   });

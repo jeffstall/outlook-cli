@@ -93,6 +93,7 @@ describe('TelemetryCollector: ring buffer', () => {
       tc.emit({ event: `e${i}` });
     }
     expect(tc.buffer).toHaveLength(size);
+
     // Last 5 events: e15..e19
     expect(tc.buffer[0].event).toBe('e15');
     expect(tc.buffer[4].event).toBe('e19');
@@ -216,6 +217,7 @@ describe('TelemetryCollector: getRecent()', () => {
   it('limits results', () => {
     const result = tc.getRecent({ limit: 2 });
     expect(result).toHaveLength(2);
+
     // Should return the last 2 events
     expect(result[0].event).toBe('graph.request');
     expect(result[0].account).toBe('personal');

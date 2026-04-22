@@ -103,6 +103,7 @@ describe.skipIf(!E2E_ENABLED)('soak: watch mode stability', () => {
     // Schedule drift (skip first)
     if (metrics.drifts.length > 2) {
       const avgDrift = metrics.drifts.slice(1).reduce((a, b) => a + b, 0) / (metrics.drifts.length - 1);
+
       // Drift should be < 10% of interval
       expect(avgDrift).toBeLessThan(pollIntervalMs * 0.1);
     }

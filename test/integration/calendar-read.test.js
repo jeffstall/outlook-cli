@@ -59,6 +59,7 @@ describeE2E('calendar read operations (E2E)', () => {
   // GRAPH API: GET /me/calendarView?startDateTime=...&endDateTime=...
   it('should return today events as an array', async () => {
     const result = await runCliJson(['calendar', 'today']);
+
     // May be empty if no events today — that's fine
     expect(Array.isArray(result)).toBe(true);
   }, E2E_TEST_TIMEOUT);

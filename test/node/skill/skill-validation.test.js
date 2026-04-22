@@ -65,6 +65,7 @@ const NANOCLAW_SKILL = join(ROOT, 'skill', 'nanoclaw', 'SKILL.md');
 // RETURNS: { raw, hasFrontmatter, frontmatter (YAML string), body (markdown) }
 function parseSkillMd(filePath) {
   const raw = readFileSync(filePath, 'utf8');
+
   // WHY \r?\n: Windows line endings would prevent the regex from matching if we only used \n.
   // This was a real bug caught during initial testing.
   const fmMatch = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
@@ -88,6 +89,7 @@ function parseSkillMd(filePath) {
 // RETURNS: Set of normalized command signatures like "mail inbox", "calendar create"
 function extractDocumentedCommands(body) {
   const commands = new Set();
+
   // WHY this regex pattern: Matches "outlook-cli" followed by one or two words (the command and
   // optional subcommand). Stops at the first non-word character or space, so arguments aren't
   // captured.
@@ -117,6 +119,7 @@ function extractDocumentedCommands(body) {
 //   grep -n "\.command(" src/node/cli/*.js
 function getCliCommands() {
   return [
+
     // ── mail.js ─────────────────────────────────────────────────
     'mail inbox',
     'mail read',
@@ -132,6 +135,7 @@ function getCliCommands() {
     'mail folders',
     'mail attachments',
     'mail download-attachment',
+
     // ── calendar.js ─────────────────────────────────────────────
     'calendar today',
     'calendar week',
@@ -140,8 +144,10 @@ function getCliCommands() {
     'calendar list-calendars',
     'calendar create',
     'calendar delete',
+
     // ── contacts.js ─────────────────────────────────────────────
     'contacts search',
+
     // ── drive.js ─────────────────────────────────────────────────
     'drive list',
     'drive upload',
@@ -149,10 +155,13 @@ function getCliCommands() {
     'drive search',
     'drive mkdir',
     'drive share',
+
     // ── account.js ───────────────────────────────────────────────
     'account list',
+
     // ── auth.js ──────────────────────────────────────────────────
     'auth status',
+
     // ── doctor.js ────────────────────────────────────────────────
     'doctor',
   ];
@@ -394,12 +403,14 @@ describe('NanoClaw SKILL.md', () => {
 
 describe('Skill file structure', () => {
   const skillFiles = [
+
     // OpenClaw skill — full cross-platform support
     ['skill/openclaw/SKILL.md', true],
     ['skill/openclaw/setup.ps1', true],
     ['skill/openclaw/setup.sh', true],
     ['skill/openclaw/gateway.ps1', true],
     ['skill/openclaw/gateway.sh', true],
+
     // NanoClaw skill — full cross-platform support
     ['skill/nanoclaw/SKILL.md', true],
     ['skill/nanoclaw/setup.ps1', true],
@@ -482,6 +493,7 @@ describe('Gateway script validation', () => {
   // text (status messages, errors) on stdout would corrupt the stream and crash the agent.
   it('should output status to stderr in OpenClaw gateway.ps1', () => {
     const content = readFileSync(join(ROOT, 'skill', 'openclaw', 'gateway.ps1'), 'utf8');
+
     // PowerShell uses [Console]::Error.WriteLine or Write-Error for stderr
     expect(content).toMatch(/Error\.WriteLine|stderr/i);
   });

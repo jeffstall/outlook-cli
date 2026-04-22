@@ -214,6 +214,7 @@ describeNative('NativeAOT Binary Tests', () => {
     // is treated as a required-value option.
     it('should accept --validate without a config file', async () => {
       const r = await runNative('watch', '--help');
+
       // Watch command should be recognized and show help
       expect(r.exitCode).toBe(0);
       expect(r.stdout + r.stderr).not.toContain('was not matched');
@@ -243,6 +244,7 @@ describeNative('NativeAOT Binary Tests', () => {
     // `-a work` invocation breaks with "unknown option."
     it('should accept -a as alias for --account', async () => {
       const r = await runNative('mail', 'inbox', '-a', 'test-account');
+
       // Will fail auth, but should NOT fail with unrecognized option
       expect(r.stdout + r.stderr).not.toContain('Unrecognized');
       expect(r.stdout + r.stderr).not.toContain('Unknown option');
@@ -318,9 +320,11 @@ describeNative('NativeAOT Binary Tests', () => {
       const r = await runNative('mail', 'inbox', '--account', 'nonexistent-test-account');
       if (r.exitCode !== 0) {
         const output = r.stdout + r.stderr;
+
         // Should show actionable message, not a stack trace
         expect(output).not.toContain('Unhandled exception');
         expect(output).not.toContain('at OutlookCli.');
+
         // Should contain helpful guidance
         expect(output).toMatch(/not found|login|authenticate|Fix:|account/i);
       }

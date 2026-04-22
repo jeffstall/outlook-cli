@@ -96,6 +96,7 @@ describe('subscription', () => {
         const expiry = new Date(body.expirationDateTime);
         const now = new Date();
         const diffMinutes = (expiry - now) / (60 * 1000);
+
         // Should be close to 4230 minutes (max for mail)
         expect(diffMinutes).toBeGreaterThan(4220);
         expect(diffMinutes).toBeLessThanOrEqual(4230);
@@ -176,6 +177,7 @@ describe('subscription', () => {
 
       const subscription = {
         id: 'sub-123',
+
         // Expires in 3 hours — renewal should trigger at 1 hour (3h - 2h buffer)
         expirationDateTime: new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString(),
       };
@@ -213,6 +215,7 @@ describe('subscription', () => {
 
       const subscription = {
         id: 'sub-123',
+
         // Expires in 1 hour — renewal should trigger immediately (< 2h buffer)
         expirationDateTime: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
       };

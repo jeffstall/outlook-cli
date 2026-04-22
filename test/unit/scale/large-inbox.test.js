@@ -40,6 +40,7 @@ describe('large-inbox: 1000+ message formatting', () => {
     expect(output.length).toBeGreaterThan(0);
 
     const lines = output.split('\n').filter(l => l.trim());
+
     // header + separator + 1000 data rows + footer
     expect(lines.length).toBeGreaterThanOrEqual(1000);
   });
@@ -73,8 +74,10 @@ describe('large-inbox: 1000+ message formatting', () => {
 
     // Check the footer count
     expect(output).toContain('1000 message(s)');
+
     // The output should contain lines with these indices
     const lines = output.split('\n').filter(l => l.trim());
+
     // Should have 1000+ data lines (header, separator, 1000 rows, footer)
     expect(lines.length).toBeGreaterThanOrEqual(1000);
   });
@@ -148,6 +151,7 @@ describe('large-inbox: pagination simulation', () => {
     }
 
     expect(allValues).toHaveLength(1000);
+
     // All IDs should be unique
     const ids = new Set(allValues.map(m => m.id));
     expect(ids.size).toBe(1000);

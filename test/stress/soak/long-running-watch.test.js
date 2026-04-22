@@ -140,6 +140,7 @@ describe.skipIf(SKIP)('soak: long-running watch stability', () => {
     // jitter.
     const maxDrift = Math.max(...result.drifts);
     const driftThreshold = INTERVAL_MS * 0.15;
+
     // Skip the first drift measurement (often high due to startup)
     const stableDrifts = result.drifts.slice(1);
     const avgDrift = stableDrifts.reduce((a, b) => a + b, 0) / stableDrifts.length;
@@ -148,6 +149,7 @@ describe.skipIf(SKIP)('soak: long-running watch stability', () => {
     // --- All events processed exactly once ---
     // Each cycle produces unique IDs, so set size should equal total messages produced
     expect(result.processedIds.size).toBeGreaterThan(0);
+
     // Verify no duplicate IDs (set size equals total count by construction)
     const expectedMinCycles = Math.floor(SOAK_DURATION_MS / INTERVAL_MS) - 1;
     expect(result.samples.length).toBeGreaterThanOrEqual(expectedMinCycles);

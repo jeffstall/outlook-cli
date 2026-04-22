@@ -113,6 +113,7 @@ static void AssertWriteAllowed(string? accountAlias, string operation)
 static IMailProvider BuildMailProvider(string? accountAlias, string? asEmail)
 {
     var (account, alias) = AccountManager.ResolveAccount(accountAlias);
+
     // Bridge provider talks directly to the bridge HTTP server — no GraphClient needed.
     // Creating a GraphClient would fail because bridge accounts have no Azure AD client ID.
     if (account.Provider == "bridge")
@@ -678,6 +679,7 @@ listAccountsCommand.SetAction(async (parseResult) =>
                         if (response.IsSuccessStatusCode)
                         {
                             bridgeStatus = "✓ healthy";
+
                             // WHY parse health JSON: the bridge returns the Outlook user's email
                             // in the health response so we can display it without separate auth.
                             var json = await response.Content.ReadAsStringAsync();
@@ -700,6 +702,7 @@ listAccountsCommand.SetAction(async (parseResult) =>
                         bridgeStatus = "offline";
                     }
                 }
+
                 // WHY fallback chain: live email → cached email → "(bridge)"
                 // WHY filter "(not yet authenticated)": legacy bridge accounts stored this
                 // placeholder before we started caching real emails from the health endpoint.
@@ -708,6 +711,7 @@ listAccountsCommand.SetAction(async (parseResult) =>
                 var displayEmail = email ?? cachedEmail ?? "(bridge)";
                 var accountTag = !string.IsNullOrEmpty(acct.BridgeAccount)
                     ? $" → {acct.BridgeAccount}" : "";
+
                 // WHY show host:port (not full URL): keeps the provider column compact.
                 var hostPort = "";
                 if (!string.IsNullOrEmpty(acct.BridgeUrl))
@@ -1051,6 +1055,7 @@ readCommand.SetAction(async (parseResult) =>
     var isJson = parseResult.GetValue(jsonOption);
     var outFile = parseResult.GetValue(outputOption);
     var (msgId, resolvedAccount) = LastResults.ResolveId(parseResult.GetValue(readMsgIdArg));
+
     // If the short ID resolved to an account and the user didn't explicitly pass --account,
     // use the stored account so the command targets the correct mailbox automatically.
     var effectiveAccount = acct ?? resolvedAccount;
@@ -1442,6 +1447,7 @@ replyCommand.SetAction(async (parseResult) =>
     var isJson = parseResult.GetValue(jsonOption);
     var outFile = parseResult.GetValue(outputOption);
     var (msgId, resolvedAccount) = LastResults.ResolveId(parseResult.GetValue(replyMsgIdArg));
+
     // If the short ID resolved to an account and the user didn't explicitly pass --account,
     // use the stored account so the command targets the correct mailbox automatically.
     var effectiveAccount = acct ?? resolvedAccount;
@@ -1512,6 +1518,7 @@ forwardCommand.SetAction(async (parseResult) =>
     var isJson = parseResult.GetValue(jsonOption);
     var outFile = parseResult.GetValue(outputOption);
     var (msgId, resolvedAccount) = LastResults.ResolveId(parseResult.GetValue(fwdMsgIdArg));
+
     // If the short ID resolved to an account and the user didn't explicitly pass --account,
     // use the stored account so the command targets the correct mailbox automatically.
     var effectiveAccount = acct ?? resolvedAccount;
@@ -1579,6 +1586,7 @@ moveCommand.SetAction(async (parseResult) =>
     var isJson = parseResult.GetValue(jsonOption);
     var outFile = parseResult.GetValue(outputOption);
     var (msgId, resolvedAccount) = LastResults.ResolveId(parseResult.GetValue(moveMsgIdArg));
+
     // If the short ID resolved to an account and the user didn't explicitly pass --account,
     // use the stored account so the command targets the correct mailbox automatically.
     var effectiveAccount = acct ?? resolvedAccount;
@@ -1623,6 +1631,7 @@ flagCommand.SetAction(async (parseResult) =>
     var isJson = parseResult.GetValue(jsonOption);
     var outFile = parseResult.GetValue(outputOption);
     var (msgId, resolvedAccount) = LastResults.ResolveId(parseResult.GetValue(flagMsgIdArg));
+
     // If the short ID resolved to an account and the user didn't explicitly pass --account,
     // use the stored account so the command targets the correct mailbox automatically.
     var effectiveAccount = acct ?? resolvedAccount;
@@ -1662,6 +1671,7 @@ markReadCommand.SetAction(async (parseResult) =>
     var isJson = parseResult.GetValue(jsonOption);
     var outFile = parseResult.GetValue(outputOption);
     var (msgId, resolvedAccount) = LastResults.ResolveId(parseResult.GetValue(markReadMsgIdArg));
+
     // If the short ID resolved to an account and the user didn't explicitly pass --account,
     // use the stored account so the command targets the correct mailbox automatically.
     var effectiveAccount = acct ?? resolvedAccount;
@@ -1701,6 +1711,7 @@ sendCommand.SetAction(async (parseResult) =>
     var isJson = parseResult.GetValue(jsonOption);
     var outFile = parseResult.GetValue(outputOption);
     var (msgId, resolvedAccount) = LastResults.ResolveId(parseResult.GetValue(sendMsgIdArg));
+
     // If the short ID resolved to an account and the user didn't explicitly pass --account,
     // use the stored account so the command targets the correct mailbox automatically.
     var effectiveAccount = acct ?? resolvedAccount;
@@ -1738,6 +1749,7 @@ deleteCommand.SetAction(async (parseResult) =>
     var isJson = parseResult.GetValue(jsonOption);
     var outFile = parseResult.GetValue(outputOption);
     var (msgId, resolvedAccount) = LastResults.ResolveId(parseResult.GetValue(deleteMsgIdArg));
+
     // If the short ID resolved to an account and the user didn't explicitly pass --account,
     // use the stored account so the command targets the correct mailbox automatically.
     var effectiveAccount = acct ?? resolvedAccount;
@@ -1772,6 +1784,7 @@ attachmentsCommand.SetAction(async (parseResult) =>
     var isJson = parseResult.GetValue(jsonOption);
     var outFile = parseResult.GetValue(outputOption);
     var (msgId, resolvedAccount) = LastResults.ResolveId(parseResult.GetValue(attMsgIdArg));
+
     // If the short ID resolved to an account and the user didn't explicitly pass --account,
     // use the stored account so the command targets the correct mailbox automatically.
     var effectiveAccount = acct ?? resolvedAccount;
@@ -1806,6 +1819,7 @@ downloadAttachmentCommand.SetAction(async (parseResult) =>
     var acct = parseResult.GetValue(accountOption);
     var asEmail = parseResult.GetValue(asOption);
     var (msgId, resolvedAccount) = LastResults.ResolveId(parseResult.GetValue(dlMsgIdArg));
+
     // If the short ID resolved to an account and the user didn't explicitly pass --account,
     // use the stored account so the command targets the correct mailbox automatically.
     var effectiveAccount = acct ?? resolvedAccount;
@@ -1958,6 +1972,7 @@ viewCalCommand.SetAction(async (parseResult) =>
     var isJson = parseResult.GetValue(jsonOption);
     var outFile = parseResult.GetValue(outputOption);
     var (eventId, resolvedAccount) = LastResults.ResolveId(parseResult.GetValue(viewEventIdArg));
+
     // If the short ID resolved to an account and the user didn't explicitly pass --account,
     // use the stored account so the command targets the correct mailbox automatically.
     var effectiveAccount = acct ?? resolvedAccount;
@@ -2116,6 +2131,7 @@ deleteEventCommand.SetAction(async (parseResult) =>
     var isJson = parseResult.GetValue(jsonOption);
     var outFile = parseResult.GetValue(outputOption);
     var (eventId, resolvedAccount) = LastResults.ResolveId(parseResult.GetValue(deleteEventIdArg));
+
     // If the short ID resolved to an account and the user didn't explicitly pass --account,
     // use the stored account so the command targets the correct mailbox automatically.
     var effectiveAccount = acct ?? resolvedAccount;
@@ -3008,6 +3024,7 @@ static JsonArray ParseRecipients(string value, string? accountEmail = null)
 try
 {
     var result = await rootCommand.Parse(args).InvokeAsync();
+
     // System.CommandLine returns 0 from InvokeAsync() even when handlers set
     // Environment.ExitCode = 1.  Respect both to ensure non-zero exit codes
     // propagate to callers (tests, CI, scripts).

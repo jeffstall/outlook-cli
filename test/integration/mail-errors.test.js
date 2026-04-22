@@ -116,6 +116,7 @@ describeE2E('mail error handling (E2E)', () => {
       ['mail', 'read', '--json'],
       { timeout: 15_000 },
     );
+
     // Should fail with a "required" error
     const output = result.stdout + result.stderr;
     expect(output.toLowerCase()).toMatch(/required|error|messageid/);

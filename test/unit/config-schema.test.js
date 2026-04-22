@@ -40,6 +40,7 @@ import {
 describe('config-schema – schema versioning (A3)', () => {
   beforeEach(() => {
     resetMigrations();
+
     // Re-register the built-in accounts migrations for tests that need them
     registerMigration('accounts', 2, (data) => ({ ...data }));
     registerMigration('accounts', 3, (data) => {
@@ -92,6 +93,7 @@ describe('config-schema – schema versioning (A3)', () => {
     expect(result.migrated).toBe(true);
     expect(result.data._schema).toBe(3);
     expect(result.data.defaultAccount).toBe('work');
+
     // Migration v3 should have added mode: 'full' to the account
     expect(result.data.accounts.work.mode).toBe('full');
   });
@@ -159,6 +161,7 @@ describe('config-schema – schema versioning (A3)', () => {
     registerMigration('testType', 2, (d) => ({ ...d, step2: true }));
 
     const data = { _schema: 0, foo: 'bar' };
+
     // getCurrentSchemaVersion will return 2 (global fallback)
     const result = validateSchema(data, 'testType', 'test.json');
     expect(result.migrated).toBe(true);
@@ -173,6 +176,7 @@ describe('config-schema – schema versioning (A3)', () => {
   // without failing.
   it('handles missing migration for intermediate version', () => {
     resetMigrations();
+
     // Only register migration for v2, skip v1
     registerMigration('sparse', 2, (d) => ({ ...d, upgraded: true }));
 

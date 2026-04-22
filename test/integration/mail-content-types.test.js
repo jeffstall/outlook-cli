@@ -62,6 +62,7 @@ describeE2E('mail content types (E2E)', () => {
         await runCli(['mail', 'delete', id, '--json', '--yes'], { timeout: 15_000 });
       } catch { /* best-effort */ }
     }
+
     // Clean up temp files
     if (tempDir) {
       try { rmSync(tempDir, { recursive: true, force: true }); } catch {}
@@ -96,6 +97,7 @@ describeE2E('mail content types (E2E)', () => {
     await throttle();
     const detail = await runCliJson(['mail', 'read', draftId]);
     expect(detail.body).toBeDefined();
+
     // Default should be text (though Graph may return "html" with wrapped text)
     expect(detail.body.content).toContain('plain text');
   }, E2E_TEST_TIMEOUT);
@@ -181,6 +183,7 @@ describeE2E('mail content types (E2E)', () => {
     await throttle();
     const detail = await runCliJson(['mail', 'read', draftId]);
     expect(detail.subject).toContain('café');
+
     // The body should preserve accented characters
     expect(detail.body.content).toContain('café');
   }, E2E_TEST_TIMEOUT);
@@ -201,6 +204,7 @@ describeE2E('mail content types (E2E)', () => {
 
     await throttle();
     const detail = await runCliJson(['mail', 'read', draftId]);
+
     // Graph may return an empty string or minimal HTML wrapper — both are fine
     expect(detail.subject).toContain('[outlook-cli-e2e]');
   }, E2E_TEST_TIMEOUT);
@@ -222,6 +226,7 @@ describeE2E('mail content types (E2E)', () => {
 
     await throttle();
     const detail = await runCliJson(['mail', 'read', draftId]);
+
     // Body should contain the repeated text (Graph may wrap in HTML)
     expect(detail.body.content).toContain('quick brown fox');
     expect(detail.body.content.length).toBeGreaterThan(1000);

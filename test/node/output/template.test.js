@@ -269,6 +269,7 @@ describe('markdownToHtml', () => {
       // content.
       const md = '```\n**not bold** and *not italic*\n```';
       const html = markdownToHtml(md);
+
       // The ** should be escaped as literal text, not converted to <strong>
       expect(html).not.toContain('<strong>');
       expect(html).not.toContain('<em>');
@@ -297,6 +298,7 @@ describe('markdownToHtml', () => {
       // WHY: Markdown convention — blank lines create new paragraphs.
       const html = markdownToHtml('First paragraph.\n\nSecond paragraph.');
       const body = bodyContent(html);
+
       // Should have two separate <p> tags
       const pCount = (body.match(/<p /g) || []).length;
       expect(pCount).toBe(2);
@@ -421,6 +423,7 @@ describe('processTemplate', () => {
     // processTemplate must handle this gracefully.
     const result = processTemplate('Hello {{name}}', null);
     expect(result.contentType).toBe('HTML');
+
     // Variable should remain as-is since no vars were provided
     expect(result.content).toContain('{{name}}');
   });
@@ -451,6 +454,7 @@ describe('edge cases', () => {
       'Price: {{price}}',
       { price: '€1,000 — special "offer"' }
     );
+
     // € and — should pass through; " should be escaped
     expect(result).toContain('€1,000');
     expect(result).toContain('&quot;offer&quot;');

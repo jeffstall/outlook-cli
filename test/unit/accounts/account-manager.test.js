@@ -42,6 +42,7 @@ describe('AccountManager', () => {
   beforeEach(() => {
     resetAccountManager();
     originalHome = process.env.HOME || process.env.USERPROFILE;
+
     // Override home to test dir
     mkdirSync(join(TEST_DIR, '.outlook-cli'), { recursive: true });
     process.env.HOME = TEST_DIR;
@@ -93,6 +94,7 @@ describe('AccountManager', () => {
   it('should preserve default when adding second account', () => {
     const data = { defaultAccount: 'first', accounts: { first: {} } };
     data.accounts['second'] = {};
+
     // defaultAccount should not change
     expect(data.defaultAccount).toBe('first');
   });

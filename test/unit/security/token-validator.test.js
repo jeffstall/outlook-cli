@@ -219,6 +219,7 @@ describe('validateTokenScopes', () => {
   // Verify custom forbidden list overrides the defaults
   it('should respect a custom forbidden scopes list', () => {
     const token = createFakeJwt({ scp: 'Mail.Read Calendars.ReadWrite' });
+
     // Custom list forbids Calendars.ReadWrite
     expect(() => validateTokenScopes(token, ['Calendars.ReadWrite'])).toThrow('SECURITY');
     expect(() => validateTokenScopes(token, ['Calendars.ReadWrite'])).toThrow('Calendars.ReadWrite');

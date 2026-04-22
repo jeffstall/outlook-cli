@@ -779,6 +779,7 @@ describe('executeActions', () => {
     };
 
     await executeActions(actions, eventData, context);
+
     // Should have logged the error
     expect(logMessages.some(m => m.includes('failed'))).toBe(true);
   });

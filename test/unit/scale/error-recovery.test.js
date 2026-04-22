@@ -419,6 +419,7 @@ describe('error-recovery: config file corruption', () => {
 describe('error-recovery: schema version handling', () => {
   afterEach(() => {
     resetMigrations();
+
     // Re-register built-in migrations since resetMigrations clears all
     registerMigration('accounts', 2, (data) => ({ ...data }));
     registerMigration('aliases', 2, (data) => ({ ...data }));
@@ -497,6 +498,7 @@ describe('error-recovery: schema version handling', () => {
 
     expect(result.migrated).toBe(true);
     expect(result.data.migrated).toBe(true);
+
     // getCurrentSchemaVersion returns schemaVersion from version.json for unknown types
     const expectedVersion = getCurrentSchemaVersion('test-type');
     expect(result.data._schema).toBe(expectedVersion);
@@ -591,6 +593,7 @@ describe('error-recovery: delta token expiry', () => {
 
     expect(result.changed).toHaveLength(1);
     expect(result.isInitialSync).toBe(true);
+
     // Stale link should have been cleared before retry
     expect(store.getDeltaLink('mail:Inbox')).toContain('resynced');
   });

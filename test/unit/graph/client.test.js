@@ -140,6 +140,7 @@ describe('token acquisition', () => {
     // acquireTokenSilently called once during createTestClient setup + once on first get Second
     // get should use cached token
     const callCount = acquireTokenSilently.mock.calls.length;
+
     // Token acquired once and cached
     expect(callCount).toBeLessThanOrEqual(2);
   });
@@ -416,6 +417,7 @@ describe('network error handling', () => {
   it('should throw NetworkError when token refresh fails due to network', async () => {
     const { acquireTokenSilently: mockAcquire } = await import('../../../src/node/auth/msal-client.js');
     const client = await createTestClient();
+
     // First call succeeds (from createTestClient), expire it
     client._cachedToken = null;
     client._tokenExpiry = 0;

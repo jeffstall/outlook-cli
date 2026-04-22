@@ -177,6 +177,7 @@ describeE2E('calendar lifecycle (E2E)', () => {
 
   it('should show a newly created event in today view', async () => {
     await throttle();
+
     // Create event 5 minutes from now (within today)
     const times = futureEvent(5);
     const subject = `[E2E] today-check ${Date.now()}`;
@@ -200,6 +201,7 @@ describeE2E('calendar lifecycle (E2E)', () => {
       const events = await runCliJson([
         'calendar', 'range', '--start', rangeStart, '--end', rangeEnd,
       ]);
+
       // Return the matching event if found, or null to keep polling. The Array.isArray guard
       // prevents a crash on .find() if the CLI returns something unexpected.
       return Array.isArray(events)
@@ -233,6 +235,7 @@ describeE2E('calendar lifecycle (E2E)', () => {
     const result = await runCliJson(['calendar', 'delete', eventId]);
     expect(result.success).toBe(true);
     expect(result.deleted).toBe(true);
+
     // Don't add to cleanupEventIds — already deleted
   }, E2E_TEST_TIMEOUT);
 

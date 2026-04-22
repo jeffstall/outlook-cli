@@ -94,6 +94,7 @@ describe('database creation', () => {
   it('should record migrated_at timestamp', () => {
     const row = db.prepare('SELECT migrated_at FROM schema_version WHERE version = 1').get();
     expect(row.migrated_at).toBeTruthy();
+
     // Should be a valid ISO 8601 date
     expect(new Date(row.migrated_at).toISOString()).toBe(row.migrated_at);
   });

@@ -96,6 +96,7 @@ describeE2E('output formats (E2E)', () => {
       { timeout: 30_000 },
     );
     expect(result.code).toBe(0);
+
     // Markdown output typically contains # headers or | table delimiters
     expect(result.stdout.length).toBeGreaterThan(0);
   }, E2E_TEST_TIMEOUT);

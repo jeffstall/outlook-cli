@@ -200,6 +200,7 @@ describe('getSummary', () => {
 
     // 0 days = only future operations (none expected)
     const summary0 = getSummary(0, db);
+
     // With 0 days the since date is now, so recent ops may or may not be included
     expect(summary0.total).toBeGreaterThanOrEqual(0);
   });

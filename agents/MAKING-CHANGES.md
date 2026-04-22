@@ -589,6 +589,32 @@ separate major sections in a file. Pad to column 100:
  */
 ```
 
+### Blank Line Before Comments
+
+> **⚠️ CRITICAL: When a comment follows a line of code, there MUST be a blank line between the
+> code and the comment. The pattern "code / comment / code" without a blank line is incorrect.
+> Always use "code / blank line / comment / code" to visually separate logical blocks.**
+
+This rule applies everywhere: product code, tests, scripts, and configuration files.
+
+```javascript
+// BAD — comment jammed against preceding code, hard to scan
+const result = await client.get(url);
+// WHY: Graph API returns 200 with empty body for deleted items
+if (!result.value) return null;
+
+// GOOD — blank line before comment creates visual separation
+const result = await client.get(url);
+
+// WHY: Graph API returns 200 with empty body for deleted items
+if (!result.value) return null;
+```
+
+**Exceptions** (do NOT add a blank line):
+- First line inside a block/function (comment immediately after `{`)
+- Consecutive comment lines (no blank lines between related comments)
+- File-level headers at the top of the file
+
 ### Comment Density
 
 Every non-trivial code block should have a WHY comment. Comments should explain:

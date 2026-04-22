@@ -102,6 +102,7 @@ public static class DriveService
         {
             ["name"] = name,
             ["folder"] = new System.Text.Json.Nodes.JsonObject(),
+
             // WHY "rename" instead of "fail" or "replace": Creating a folder that already exists
             // should not fail (frustrating UX) or silently overwrite content (data loss risk).
             // "rename" appends a number suffix (e.g., "Reports 1") — safe and predictable.

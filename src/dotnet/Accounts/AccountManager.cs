@@ -182,6 +182,7 @@ public class AccountManager
     {
         EnsureConfigDir();
         var json = JsonSerializer.Serialize(_data, OutlookCliJsonContext.Default.AccountsData);
+
         // WHY AtomicFileHelper.WriteAllTextAtomic instead of File.WriteAllText:
         //   accounts.json is read by every CLI invocation (to resolve --account).
         //   File.WriteAllText holds an exclusive lock during the write, which blocks
@@ -221,6 +222,7 @@ public class AccountManager
             if (homeAccountId != null) existing.HomeAccountId = homeAccountId;
             if (mode != null) existing.Mode = mode;
             if (scopes != null) existing.Scopes = scopes;
+
             // WHY null-check before overwriting: auth login calls AddAccount() without bridge
             // fields. Without null guards, re-authenticating would clear the bridge config,
             // forcing users to re-run account add with bridge flags after every login.

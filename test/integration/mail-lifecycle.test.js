@@ -93,6 +93,7 @@ describeE2E('mail lifecycle (E2E)', () => {
     ]);
 
     expect(result).toBeTruthy();
+
     // The draft command returns a success object; extract the message id.
     draftId = result.messageId ?? result.id;
     expect(draftId).toBeTruthy();
@@ -153,6 +154,7 @@ describeE2E('mail lifecycle (E2E)', () => {
     const msg = await pollUntil(async () => {
       const inbox = await runCliJson(['mail', 'search', subject]);
       const list = Array.isArray(inbox) ? inbox : inbox.value ?? [];
+
       // Look for the delivered copy (not the draft)
       return list.find((m) => m.subject === subject);
     }, { initialDelay: 3000, maxTotal: 120_000 });
@@ -187,6 +189,7 @@ describeE2E('mail lifecycle (E2E)', () => {
     await throttle();
 
     const result = await runCliJson(['mail', 'flag', receivedId]);
+
     // Node.js: {success, flagged}, C#: Graph response with flag.flagStatus
     expect(result.success === true || result.flag?.flagStatus === 'flagged').toBeTruthy();
   }, E2E_TEST_TIMEOUT);
@@ -199,6 +202,7 @@ describeE2E('mail lifecycle (E2E)', () => {
     await throttle();
 
     const result = await runCliJson(['mail', 'mark-read', receivedId]);
+
     // Node.js: {success, isRead}, C#: Graph response with isRead field
     expect(result.success === true || result.isRead === true).toBeTruthy();
   }, E2E_TEST_TIMEOUT);
@@ -215,6 +219,7 @@ describeE2E('mail lifecycle (E2E)', () => {
     await throttle();
 
     const result = await runCliJson(['mail', 'move', receivedId, '--folder', 'DeletedItems']);
+
     // Node.js: {success: true}, C#: the moved message object with id
     expect(result.success === true || result.id).toBeTruthy();
   }, E2E_TEST_TIMEOUT);

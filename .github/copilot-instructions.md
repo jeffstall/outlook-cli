@@ -53,10 +53,11 @@ Every change must satisfy all applicable rules. Link targets have full details.
 7. **Security review** — check forbidden scopes, atomic I/O, no secrets in logs, token validation on every request. This tool handles enterprise credentials. (→ `agents/MAKING-CHANGES.md` §Security Constraints)
 8. **Test commenting standard** — every test must explain what it verifies, why that matters, and how to debug failures. Uncommented tests become unmaintainable.
 9. **100-column comment width** — all comments must extend to ~95-100 columns before wrapping. Do NOT wrap at 70-80 columns. (→ `agents/MAKING-CHANGES.md` §Comment Formatting Standard)
-10. **Documentation update** — if user-facing behavior changes, update `docs/usage/` in the same commit. Docs that lag behind code are worse than no docs. (→ `agents/MAKING-CHANGES.md` §Documentation Update Rule)
-11. **Test dashboard** — run `node scripts/test-report.js` after changes, report pass/fail/skip metrics. Quantify test health, don't guess.
-12. **Real-world validation** for auth/crypto/network changes — mocks systematically miss real bugs (token expiry, TLS errors, COM threading). (→ `agents/REAL-WORLD-VALIDATION.md`)
-13. **Actionable error messages** — every error must tell the user what happened AND what to do about it. "Access denied" is not actionable; "Access denied — run `outlook-cli auth login --account work`" is.
+10. **Blank line before comments** — when a comment follows a line of code, always insert a blank line between the code and the comment. "code/comment/code" is wrong; "code/blank-line/comment/code" is correct. (→ `agents/MAKING-CHANGES.md` §Blank Line Before Comments)
+11. **Documentation update** — if user-facing behavior changes, update `docs/usage/` in the same commit. Docs that lag behind code are worse than no docs. (→ `agents/MAKING-CHANGES.md` §Documentation Update Rule)
+12. **Test dashboard** — run `node scripts/test-report.js` after changes, report pass/fail/skip metrics. Quantify test health, don't guess.
+13. **Real-world validation** for auth/crypto/network changes — mocks systematically miss real bugs (token expiry, TLS errors, COM threading). (→ `agents/REAL-WORLD-VALIDATION.md`)
+14. **Actionable error messages** — every error must tell the user what happened AND what to do about it. "Access denied" is not actionable; "Access denied — run `outlook-cli auth login --account work`" is.
 
 ## Architecture
 

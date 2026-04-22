@@ -85,6 +85,7 @@ describe('OneDrive Graph API — drive.js', () => {
       await listFiles(client, 'Documents/Reports');
 
       const callPath = client.get.mock.calls[0][0];
+
       // Path should use colon syntax for named path access
       expect(callPath).toContain('/me/drive/root:/Documents%2FReports:/children');
     });

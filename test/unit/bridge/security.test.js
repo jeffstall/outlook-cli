@@ -125,6 +125,7 @@ describe('Bridge Security — HMAC-SHA256', () => {
     it('should return a valid base64 string', () => {
       const hmac = computeHmac('test-message', secret);
       expect(() => Buffer.from(hmac, 'base64')).not.toThrow();
+
       // SHA-256 produces 32 bytes = 44 chars in base64
       expect(hmac.length).toBe(44);
     });
@@ -177,6 +178,7 @@ describe('Bridge Security — HMAC-SHA256', () => {
 
     it('should reject tampered method', () => {
       const header = createAuthHeader('GET', '/api/mail/list', secret);
+
       // Verify with different method than what was signed
       expect(verifyHmac('POST', '/api/mail/list', header, secret)).toBe(false);
     });
@@ -210,6 +212,7 @@ describe('Bridge Security — HMAC-SHA256', () => {
     it('should handle base64 values with = padding', () => {
       const header = 'hmac=YWJjMTIz=,ts=1234567890,nonce=def456';
       const parts = parseAuthHeader(header);
+
       // base64 HMAC values contain = padding which must not break parsing
       expect(parts.hmac).toBe('YWJjMTIz=');
     });

@@ -90,8 +90,10 @@ describe('Email size spectrum — HTML-to-text conversion', () => {
     expect(result).not.toContain('<table');
     expect(result).not.toContain('<div');
     expect(result).not.toContain('style=');
+
     // Should retain text content from the newsletter
     expect(result.length).toBeGreaterThan(100);
+
     // Should not have excessive blank lines
     expect(result).not.toMatch(/\n{4,}/);
   });
@@ -103,6 +105,7 @@ describe('Email size spectrum — HTML-to-text conversion', () => {
     // MsoNormal class attributes should be stripped
     expect(result).not.toContain('MsoNormal');
     expect(result).not.toContain('class=');
+
     // Should retain reply thread text
     expect(result.length).toBeGreaterThan(50);
   });
@@ -114,6 +117,7 @@ describe('Email size spectrum — HTML-to-text conversion', () => {
     // Table tags should be gone
     expect(result).not.toContain('<table');
     expect(result).not.toContain('<td');
+
     // Structured content (numbers, addresses) should be preserved
     expect(result.length).toBeGreaterThan(100);
   });
@@ -139,6 +143,7 @@ describe('Email size spectrum — HTML-to-text conversion', () => {
     expect(result).toContain('Q3 2025 Financial Report');
     expect(result).toContain('Paragraph 1');
     expect(result).toContain('Paragraph 200');
+
     // All HTML should be stripped
     expect(result).not.toContain('<p>');
     expect(result).not.toContain('<h1>');
@@ -186,6 +191,7 @@ describe('Email size spectrum — HTML-to-text conversion', () => {
     const result = htmlToText(html);
     expect(result).toContain('Important meeting update');
     expect(result).toContain('Building 42');
+
     // Style content should not appear
     expect(result).not.toContain('font-family');
     expect(result).not.toContain('Calibri');
@@ -198,6 +204,7 @@ describe('Email size spectrum — plain text', () => {
   it('should pass through plain text fixture unchanged', () => {
     const text = loadFixture('plain-text.txt');
     const result = htmlToText(text);
+
     // Plain text (no HTML tags) should be returned as-is
     expect(result).toBe(text);
   });
@@ -205,6 +212,7 @@ describe('Email size spectrum — plain text', () => {
   it('should handle unicode/international text fixture', () => {
     const text = loadFixture('unicode-intl.txt');
     const result = htmlToText(text);
+
     // Should preserve all unicode characters
     expect(result).toBe(text);
   });
@@ -216,6 +224,7 @@ describe('Email size spectrum — plain text', () => {
     const text = 'Use x < 10 and y > 5 to filter.';
     expect(isHtml(text)).toBe(false);
     const result = htmlToText(text);
+
     // Since isHtml returns false, htmlToText returns as-is
     expect(result).toBe(text);
   });
@@ -281,6 +290,7 @@ describe('HTML entity decoding', () => {
   it('should decode &nbsp; to regular space', () => {
     const html = '<p>Word1&nbsp;&nbsp;&nbsp;Word2</p>';
     const result = htmlToText(html);
+
     // &nbsp; → space, then collapsed to single space
     expect(result).toContain('Word1');
     expect(result).toContain('Word2');
@@ -307,6 +317,7 @@ describe('HTML link extraction', () => {
     const html = '<p>Go to <a href="https://example.com">https://example.com</a></p>';
     const result = htmlToText(html);
     expect(result).toContain('https://example.com');
+
     // Should NOT duplicate: "https://example.com (https://example.com)"
     expect(result).not.toContain('https://example.com (https://example.com)');
   });
@@ -383,6 +394,7 @@ describe('mailDetail with varying content sizes', () => {
       },
     });
     const result = mailDetail(msg);
+
     // HTML should be converted to text in text format
     expect(result).toContain('attached proposal');
     expect(result).not.toContain('<html>');
@@ -397,6 +409,7 @@ describe('mailDetail with varying content sizes', () => {
     });
     const result = mailDetail(msg);
     expect(result).toContain('Monthly Newsletter');
+
     // Should not contain raw HTML tags
     expect(result).not.toContain('<table');
   });
@@ -404,6 +417,7 @@ describe('mailDetail with varying content sizes', () => {
   it('should render unread message with read status indicator', () => {
     const msg = makeMessage({ isRead: false });
     const result = mailDetail(msg);
+
     // Formatter shows "Read: no" for unread messages
     expect(result).toContain('Read:');
     expect(result).toContain('no');

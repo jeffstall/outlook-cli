@@ -73,6 +73,7 @@ describe('deleteMessage', () => {
 
   it('should encode messageId with special characters', async () => {
     const client = createMockClient();
+
     // Graph message IDs can contain + and = (base64-like)
     await deleteMessage(client, 'AAMkAD+test/123=');
     expect(client.delete).toHaveBeenCalledWith(
@@ -198,10 +199,13 @@ describe('createReplyDraft error handling (two-step operation)', () => {
 
   it('should propagate error when PATCH body update fails after POST succeeds', async () => {
     const client = createMockClient();
+
     // POST createReply succeeds, returns draft
     client.post.mockResolvedValue({ id: 'new-draft-id' });
+
     // PATCH to update body fails
     client.patch.mockRejectedValue(graphError(500, 'Internal server error'));
+
     // Must pass body option to trigger the PATCH step
     await expect(
       createReplyDraft(client, 'msg-123', { body: 'Reply text' })
@@ -233,10 +237,13 @@ describe('createForwardDraft error handling (two-step operation)', () => {
 describe('moveMessage error handling', () => {
   it('should handle folder lookup failure gracefully for well-known folders', async () => {
     const client = createMockClient();
+
     // For well-known folders, GET fails → falls through to using the name as-is
     client.get.mockRejectedValue(graphError(404, 'Folder not found'));
+
     // Move POST then succeeds with the name as destinationId
     client.post.mockResolvedValue({ id: 'msg-123' });
+
     // Should NOT throw — moveMessage catches folder lookup errors and falls through
     const result = await moveMessage(client, 'msg-123', 'Archive');
     expect(client.post).toHaveBeenCalled();
@@ -244,8 +251,10 @@ describe('moveMessage error handling', () => {
 
   it('should propagate error when move POST fails', async () => {
     const client = createMockClient();
+
     // Folder lookup succeeds, returning folders list
     client.get.mockResolvedValue({ value: [{ id: 'folder-id', displayName: 'Archive' }] });
+
     // Move POST fails
     client.post.mockRejectedValue(graphError(409, 'Message is locked'));
     await expect(moveMessage(client, 'msg-123', 'Archive')).rejects.toThrow('locked');
@@ -362,6 +371,7 @@ describe('Message ID encoding', () => {
 
   it('should handle empty messageId gracefully', async () => {
     const client = createMockClient({ get: { id: '', body: { content: '' } } });
+
     // Empty ID should still call the API (Graph will return 404)
     await getMessage(client, '');
     expect(client.get).toHaveBeenCalled();
@@ -400,10 +410,12 @@ describe('Delegate access errors', () => {
 describe('Race condition scenarios', () => {
   it('should handle message deleted between list and read', async () => {
     const client = createMockClient();
+
     // List succeeds, returns messages
     client.get.mockResolvedValueOnce({
       value: [{ id: 'msg-1', subject: 'Important' }],
     });
+
     // Read fails because message was deleted
     client.get.mockRejectedValueOnce(graphError(404, 'Message not found'));
 
@@ -415,10 +427,12 @@ describe('Race condition scenarios', () => {
 
   it('should handle folder deleted between list and move', async () => {
     const client = createMockClient();
+
     // Folder lookup succeeds
     client.get.mockResolvedValueOnce({
       value: [{ id: 'folder-id', displayName: 'Archive' }],
     });
+
     // Move fails because folder was deleted
     client.post.mockRejectedValueOnce(graphError(404, 'Destination folder not found'));
 

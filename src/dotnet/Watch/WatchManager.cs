@@ -160,6 +160,7 @@ public class WatchJob
                 watchId = _watch.Id,
                 data = data,
             };
+
             // Use Utf8JsonWriter for NativeAOT compatibility
             using var stream = new MemoryStream();
             using var writer = new Utf8JsonWriter(stream);

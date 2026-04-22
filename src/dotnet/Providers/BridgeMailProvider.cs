@@ -218,6 +218,7 @@ public class BridgeMailProvider : IMailProvider
     {
         path = AppendAccountParam(path);
         var request = new HttpRequestMessage(HttpMethod.Post, _baseUrl + path);
+
         // WHY JsonObject.ToJsonString() (not JsonSerializer.Serialize):
         // JsonSerializer.Serialize requires source generators or reflection for NativeAOT.
         // JsonObject.ToJsonString() serializes without reflection, safe for NativeAOT.

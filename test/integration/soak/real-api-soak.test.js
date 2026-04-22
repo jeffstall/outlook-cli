@@ -73,6 +73,7 @@ describe.skipIf(!E2E_ENABLED)('soak: real API continuous operation', () => {
         metrics.cycles++;
       } catch (err) {
         metrics.errors.push({ cycle: metrics.cycles, error: err.message, time: new Date().toISOString() });
+
         // Continue unless too many consecutive errors
         if (metrics.errors.length > 50) break;
       }
@@ -89,6 +90,7 @@ describe.skipIf(!E2E_ENABLED)('soak: real API continuous operation', () => {
       const first = metrics.memorySamples[0].heapUsed;
       const last = metrics.memorySamples[metrics.memorySamples.length - 1].heapUsed;
       const growthMB = (last - first) / 1024 / 1024;
+
       // Allow up to 100MB growth over the soak duration
       expect(growthMB).toBeLessThan(100);
     }

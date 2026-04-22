@@ -78,6 +78,7 @@ public static class RulesEngine
                 return MatchStartsWithin(eventData, conditionValue.GetInt32());
 
             default:
+
                 // Unknown conditions are silently ignored (don't fail the rule)
                 return true;
         }

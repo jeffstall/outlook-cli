@@ -81,6 +81,7 @@ public class BridgeCalendarProvider : ICalendarProvider
             ["isDefaultCalendar"] = true
         };
         var defaultCal = new JsonArray();
+
         // WHY explicit cast to JsonNode: JsonArray.Add<T> uses reflection for non-primitive
         // types, which breaks NativeAOT. Adding as JsonNode avoids the generic overload.
         defaultCal.Add((JsonNode)calObj);

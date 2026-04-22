@@ -150,9 +150,11 @@ describeE2E('short ID resolution (E2E)', () => {
     if (list.length === 0) return;
 
     await throttle();
+
     // Now "1" should refer to the first search result, not the first inbox message
     const msg = await runCliJson(['mail', 'read', '1']);
     expect(msg).toHaveProperty('subject');
+
     // If search found different messages than inbox, the subjects should differ
     // (but we can't guarantee this, so just verify it resolves)
   }, E2E_TEST_TIMEOUT);
@@ -170,6 +172,7 @@ describeE2E('short ID resolution (E2E)', () => {
       ['mail', 'read', '999', '--json'],
       { timeout: 15_000 },
     );
+
     // Should fail since there's no message #999
     expect(result.code).not.toBe(0);
   }, E2E_TEST_TIMEOUT);

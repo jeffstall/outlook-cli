@@ -52,6 +52,7 @@ describe.skipIf(SKIP)('pagination-scale: large mail datasets', () => {
 
     expect(typeof output).toBe('string');
     expect(output.length).toBeGreaterThan(0);
+
     // Should have at least one line per message (plus header)
     const lines = output.split('\n').filter(l => l.trim());
     expect(lines.length).toBeGreaterThanOrEqual(1000);

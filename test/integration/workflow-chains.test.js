@@ -107,6 +107,7 @@ describeE2E('workflow chains (E2E)', () => {
         const freshId = freshMsg.id ?? freshMsg.messageId;
         cleanupIds.push(freshId);
         flagResult = await runCli(['mail', 'flag', freshId, '--json'], { timeout: 30_000 });
+
         // Update msgId for subsequent steps
         Object.defineProperty(msg, '_freshId', { value: freshId });
       }
@@ -123,6 +124,7 @@ describeE2E('workflow chains (E2E)', () => {
     await throttle();
     const detail = await runCliJson(['mail', 'read', activeId], { retry404: true });
     expect(detail.isRead).toBe(true);
+
     // Flag status: Graph returns {flagStatus: "flagged"} for flagged messages
     if (detail.flag) {
       expect(detail.flag.flagStatus).toBe('flagged');
@@ -160,6 +162,7 @@ describeE2E('workflow chains (E2E)', () => {
     // Step 4: Read using short ID 1 — should now return search result
     await throttle();
     const readSearch = await runCliJson(['mail', 'read', '1']);
+
     // Concurrent tests may overwrite short IDs; verify we got a valid message
     expect(readSearch.id).toBeTruthy();
   }, E2E_TEST_TIMEOUT);
@@ -198,6 +201,7 @@ describeE2E('workflow chains (E2E)', () => {
     await throttle();
     const detail = await runCliJson(['mail', 'read', msgId]);
     expect(detail.body.contentType.toLowerCase()).toBe('html');
+
     // The body should contain our HTML content (Graph may wrap it in additional HTML)
     expect(detail.body.content.toLowerCase()).toContain('test header');
   }, E2E_SUITE_TIMEOUT);

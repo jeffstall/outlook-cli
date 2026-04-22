@@ -141,6 +141,7 @@ var app = builder.Build();
 app.Use(async (context, next) =>
 {
     var method = context.Request.Method;
+
     // WHY include query string in path: the CLI signs the full path+query in its HMAC.
     // Using only Request.Path (no query) would cause HMAC mismatch on any request
     // with query parameters (e.g., /api/mail/list?folder=Inbox&top=25).
@@ -772,6 +773,7 @@ app.Lifetime.ApplicationStopping.Register(() =>
     Console.WriteLine("\nShutting down...");
     nonceTimer.Dispose();
     outlook.Dispose();
+
     // dispatcher.Dispose() is handled by the using statement
 });
 

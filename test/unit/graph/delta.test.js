@@ -206,6 +206,7 @@ describe('Delta Query Engine', () => {
             err.statusCode = 410;
             throw err;
           }
+
           // After clearing token, should use the initial URL
           return {
             value: [{ id: 'msg-1', subject: 'Fresh sync' }],

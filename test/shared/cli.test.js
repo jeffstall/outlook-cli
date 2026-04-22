@@ -182,6 +182,7 @@ describe('CLI Integration Tests', () => {
       // This test assumes no accounts are configured in the test environment. In CI, we'd use
       // a temp HOME directory. For now, just verify it doesn't crash.
       const result = await runCli('account', 'list', '--json');
+
       // May exit 0 (empty list) or non-zero (no config) — both are acceptable — what matters
       // is it doesn't crash with an unhandled exception
       expect(result.stdout + result.stderr).not.toContain('UnhandledPromiseRejection');

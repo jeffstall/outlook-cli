@@ -325,6 +325,7 @@ describe('formatError', () => {
     expect(output).toContain('❌');
     expect(output).toContain('Fix:');
     expect(output).toContain('auth login');
+
     // Should NOT include technical detail without verbose
     expect(output).not.toContain('Details:');
   });

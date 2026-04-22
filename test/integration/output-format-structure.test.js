@@ -47,6 +47,7 @@ import {
 
 describeE2E('output format structure (E2E)', () => {
   beforeAll(() => assertAuthReady(), E2E_TEST_TIMEOUT);
+
   // ── JSON structural validation ──────────────────────────────────────
 
   it('should return JSON array with expected message fields from inbox', async () => {
@@ -58,6 +59,7 @@ describeE2E('output format structure (E2E)', () => {
 
     if (messages.length > 0) {
       const msg = messages[0];
+
       // Core fields that every inbox message must have
       expect(msg).toHaveProperty('id');
       expect(typeof msg.id).toBe('string');
@@ -68,6 +70,7 @@ describeE2E('output format structure (E2E)', () => {
 
       expect(msg).toHaveProperty('receivedDateTime');
       expect(typeof msg.receivedDateTime).toBe('string');
+
       // ISO 8601 date format: 2024-01-15T12:34:56Z
       expect(msg.receivedDateTime).toMatch(/^\d{4}-\d{2}-\d{2}T/);
 
@@ -138,6 +141,7 @@ describeE2E('output format structure (E2E)', () => {
       { timeout: 30_000 },
     );
     expect(result.code).toBe(0);
+
     // Calendar HTML might be empty if no events, but should still be valid
     // The output should at least be non-empty (even "No events" message)
     expect(result.stdout.length).toBeGreaterThan(0);
@@ -230,6 +234,7 @@ describeE2E('output format structure (E2E)', () => {
       ['mail', 'inbox', '--top', '2'],
       { timeout: 30_000 },
     );
+
     // Text footer: "N message(s)"
     const textMatch = textResult.stdout.match(/(\d+)\s+message\(s\)/);
     if (textMatch && jsonCount > 0) {

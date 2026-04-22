@@ -72,6 +72,7 @@ describeE2E('pagination: --top, --skip, --page', () => {
 
     expect(Array.isArray(page1)).toBe(true);
     expect(Array.isArray(page2)).toBe(true);
+
     // If we have enough messages, skip should produce at least some results.
     // NOTE: Graph API sort order can shift between calls (new messages arrive,
     // concurrent test activity), so we only verify basic pagination contract:
@@ -82,15 +83,18 @@ describeE2E('pagination: --top, --skip, --page', () => {
       const page1Ids = new Set(page1.map(m => m.id));
       const page2Ids = page2.map(m => m.id);
       const hasDifference = page2Ids.some(id => !page1Ids.has(id));
+
       // If all page2 IDs match page1, it could be due to inbox churn —
       // only fail if the total unique count suggests no skipping occurred
       if (!hasDifference) {
         // Get total inbox count to verify skip is even meaningful
         const all = await runCliJson(['mail', 'inbox', '--top', '10']);
+
         // Only assert if inbox has enough messages for skip to matter
         if (all.length > 3) {
           const allIds = new Set(all.map(m => m.id));
           const page2InAll = page2Ids.filter(id => allIds.has(id));
+
           // page2 should contain valid messages from the inbox
           expect(page2InAll.length).toBeGreaterThan(0);
         }
@@ -165,6 +169,7 @@ describeE2E('pagination: --top, --skip, --page', () => {
 
     // Try going prev from page 1 — should exit with error code and helpful message
     const result = await runCli(['mail', 'inbox', '--top', '3', '--page', 'prev']);
+
     // Exits non-zero because there's no previous page
     expect(result.code).not.toBe(0);
     const combined = result.stdout + result.stderr;
@@ -190,6 +195,7 @@ describeE2E('pagination: --top, --skip, --page', () => {
     // The CLI should print "Page N — use --page next for more results" to stderr.
     const result = await runCli(['mail', 'inbox', '--top', '3']);
     expect(result.code).toBe(0);
+
     // Check either stdout or stderr for pagination hint
     const combined = result.stdout + result.stderr;
     expect(combined).toContain('page');

@@ -73,6 +73,7 @@ public static class PageState
         allState[command] = entry;
 
         var options = new JsonSerializerOptions { WriteIndented = true };
+
         // WHY AtomicFileHelper: page-state.json is read-modify-written by every paginated
         // command. Without atomic writes, concurrent CLI processes can clobber each other's
         // pagination state, causing --page next/prev to jump to wrong pages.

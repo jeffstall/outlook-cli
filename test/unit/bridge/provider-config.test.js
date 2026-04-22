@@ -109,6 +109,7 @@ describe('Bridge Account Configuration', () => {
         alias: 'local',
         provider: 'bridge',
         bridgeUrl: 'http://localhost:8465'
+
         // No bridgeSecret — local development only
       };
       expect(account.bridgeUrl).toBeDefined();
@@ -472,6 +473,7 @@ describe('Provider Test Matrix', () => {
   it('should identify provider-specific ID formats', () => {
     // Graph IDs are long opaque strings (AAMkAD...)
     const graphId = 'AAMkADBlMmZiZDEyLTYzODEtNDNjOC1hZjI5LWJmNjc5';
+
     // Outlook EntryIDs are hex strings
     const entryId = '00000000A1B2C3D4E5F67890ABCDEF1234567890';
 

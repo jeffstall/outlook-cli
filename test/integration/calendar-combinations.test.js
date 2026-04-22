@@ -71,10 +71,13 @@ describeE2E('calendar combinations (E2E)', () => {
     return {
       // 2 hours from now
       soonStart: new Date(now.getTime() + 2 * 3600_000).toISOString(),
+
       // 3 hours from now
       soonEnd: new Date(now.getTime() + 3 * 3600_000).toISOString(),
+
       // 4 hours from now
       laterStart: new Date(now.getTime() + 4 * 3600_000).toISOString(),
+
       // 5 hours from now
       laterEnd: new Date(now.getTime() + 5 * 3600_000).toISOString(),
       todayDate: today.toISOString().split('T')[0],

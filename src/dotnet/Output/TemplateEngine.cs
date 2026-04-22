@@ -51,6 +51,7 @@ public static partial class TemplateEngine
                 // values must be escaped to prevent injection.
                 return WebUtility.HtmlEncode(value);
             }
+
             // WHY: Leave unmatched placeholders intact rather than stripping them.
             // This makes it obvious when a variable name is misspelled or missing,
             // and supports multi-pass substitution scenarios.
@@ -93,6 +94,7 @@ public static partial class TemplateEngine
                     html.Append("<pre style=\"background-color: #f4f4f4; padding: 12px; " +
                         "border-radius: 4px; font-family: Consolas, 'Courier New', monospace; " +
                         "font-size: 13px; line-height: 1.4; overflow-x: auto;\">");
+
                     // WHY: HTML-encode code content to preserve angle brackets, ampersands,
                     // etc. literally — code should never be interpreted as HTML.
                     html.Append(WebUtility.HtmlEncode(codeBlockContent.ToString().TrimEnd()));
@@ -134,6 +136,7 @@ public static partial class TemplateEngine
                 var level = headingMatch.Groups[1].Value.Length;
                 var text = headingMatch.Groups[2].Value.Trim();
                 text = ProcessInlineFormatting(text);
+
                 // WHY: Each heading level gets a distinct font size to provide visual
                 // hierarchy. Margins are generous because email clients sometimes
                 // collapse margins unpredictably — explicit padding is more reliable.

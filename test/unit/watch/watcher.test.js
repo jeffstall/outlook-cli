@@ -100,6 +100,7 @@ describe('Watcher', () => {
     let callCount = 0;
     executeDeltaQuery.mockImplementation(async () => {
       callCount++;
+
       // After initial syncs complete, abort the watcher
       if (callCount >= 2) {
         setTimeout(() => controller.abort(), 50);
@@ -236,6 +237,7 @@ describe('Watcher', () => {
         // Initial mail sync
         return { changed: [], removed: [], isInitialSync: true, itemCount: 0 };
       }
+
       // Error on first incremental sync — then abort
       setTimeout(() => controller.abort(), 50);
       throw new Error('Graph API rate limit');
@@ -320,6 +322,7 @@ describe('Watcher', () => {
       .filter(Boolean);
 
     const mailEvents = jsonlLines.filter(e => e.type === 'mail.changed');
+
     // Should have emitted events for the large batch
     expect(mailEvents.length).toBeGreaterThan(0);
   }, 10000);
@@ -346,6 +349,7 @@ describe('Watcher', () => {
         // First incremental sync fails
         throw new Error('Temporary network error');
       }
+
       // Subsequent syncs succeed — abort after this one
       setTimeout(() => controller.abort(), 50);
       return {
@@ -396,6 +400,7 @@ describe('Watcher', () => {
     // Run 5 rapid start/stop cycles
     for (let i = 0; i < 5; i++) {
       const controller = new AbortController();
+
       // Abort almost immediately
       setTimeout(() => controller.abort(), 100);
 

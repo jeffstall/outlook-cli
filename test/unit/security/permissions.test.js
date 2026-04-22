@@ -356,6 +356,7 @@ describe('token-validator backward compatibility', () => {
   // this token must pass.
   it('should work without resolvedPermissions (default forbidden list)', () => {
     const token = createFakeJwt({ scp: 'Mail.Read Mail.Send' });
+
     // Mail.Send is now allowed by default — only Mail.ReadWrite.All is forbidden
     expect(() => validateTokenScopes(token)).not.toThrow();
   });
@@ -366,6 +367,7 @@ describe('token-validator backward compatibility', () => {
   // it.
   it('should work with custom forbidden list', () => {
     const token = createFakeJwt({ scp: 'Mail.Read Mail.Send' });
+
     // Custom list does NOT include Mail.Send → should pass
     expect(() => validateTokenScopes(token, ['Mail.ReadWrite.All'])).not.toThrow();
   });
@@ -379,6 +381,7 @@ describe('token-validator backward compatibility', () => {
       scopes: ['Mail.Read', 'Mail.Send'],
       accessToken: createFakeJwt({ scp: 'Mail.Read Mail.Send' }),
     };
+
     // Custom list does NOT include Mail.Send → should pass
     expect(() => validateTokenScopes(result, ['Mail.ReadWrite.All'])).not.toThrow();
   });
