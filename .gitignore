@@ -5,7 +5,7 @@ test-results/
 !.env.example
 *.enc
 dist/
-dist.zip
+dist*.zip
 coverage/
 .outlook-cli/
 *.log

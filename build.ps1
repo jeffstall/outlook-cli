@@ -401,7 +401,7 @@ function Invoke-Package {
 ## Contents
 
 - ``outlook-cli.exe`` — CLI for Microsoft Outlook (self-contained, no dependencies)
-- ``outlook-bridge.exe`` — COM Bridge server for Classic Outlook (**requires .NET 9 Runtime**)
+- ``outlook-bridge.exe`` — COM Bridge server for Classic Outlook (**requires .NET 10 Runtime**)
 - ``bridge-config.ps1`` — Configure bridge (generate secret, register accounts)
 - ``bridge-start.ps1`` — Start the bridge server
 - ``bridge-stop.ps1`` — Stop the bridge server
@@ -422,7 +422,7 @@ function Invoke-Package {
 ## Requirements
 
 - **Windows** with Classic Outlook (Win32) installed
-- **.NET 9 Runtime** — required for ``outlook-bridge.exe`` (download from https://dotnet.microsoft.com/download/dotnet/9.0)
+- **.NET 10 Runtime** — required for ``outlook-bridge.exe`` (download from https://dotnet.microsoft.com/download/dotnet/10.0)
 - ``outlook-cli.exe`` is fully self-contained (no runtime needed)
 
 ## Adding Secondary Mailboxes
@@ -441,15 +441,23 @@ This queries the bridge for available Outlook stores and lets you pick one.
     # Validate: run outlook-cli --version from the dist directory
     try {
         $versionOutput = & (Join-Path $script:DistDir "outlook-cli$ext") --version 2>&1
-        if ($LASTEXITCODE -eq 0) {
-            # Count files and total size
-            $files = Get-ChildItem $script:DistDir -Recurse -File
-            $totalMB = [math]::Round(($files | Measure-Object -Property Length -Sum).Sum / 1MB, 1)
-            Add-Result "Package dist" $true "$($files.Count) files, ${totalMB} MB total"
-        }
-        else {
+        if ($LASTEXITCODE -ne 0) {
             Add-Result "Package dist" $false "outlook-cli --version failed: $versionOutput"
+            return
         }
+
+        # Count files and total size
+        $files = Get-ChildItem $script:DistDir -Recurse -File
+        $totalMB = [math]::Round(($files | Measure-Object -Property Length -Sum).Sum / 1MB, 1)
+        Add-Result "Package dist" $true "$($files.Count) files, ${totalMB} MB total"
+
+        # Create timestamped zip: dist.YYYYMMDD-HHmm.zip
+        $timestamp = Get-Date -Format 'yyyyMMdd-HHmm'
+        $zipName = "dist.${timestamp}.zip"
+        $zipPath = Join-Path $ProjectRoot $zipName
+        Compress-Archive -Path (Join-Path $script:DistDir '*') -DestinationPath $zipPath -Force
+        $zipMB = [math]::Round((Get-Item $zipPath).Length / 1MB, 1)
+        Add-Result "Package zip" $true "$zipName (${zipMB} MB)"
     }
     catch {
         Add-Result "Package dist" $false "Validation failed: $_"
