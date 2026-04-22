@@ -1585,7 +1585,10 @@ public sealed class OutlookWrapper : IDisposable
                             try
                             {
                                 string name = "";
-                                try { name = (string)(entry.Name ?? ""); } catch { /* Name may be unavailable */ }
+                                // WHY null-coalesce on entry: entry is dynamic? and the compiler
+                                // can't prove non-null from the while condition. The cast through
+                                // object satisfies CS8602 without suppressing the warning.
+                                try { name = (string)((object?)entry?.Name ?? ""); } catch { /* Name may be unavailable */ }
 
                                 if (name.ToLowerInvariant().Contains(queryLower))
                                 {
