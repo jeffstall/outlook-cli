@@ -132,7 +132,16 @@ Tests must not take shortcuts that give false confidence:
 
 ### Test Comment Requirements
 
-Every test file must be self-documenting — a developer encountering a failing test for the first time should be able to diagnose and fix it without reading any other file. This applies to ALL tests (unit, integration, stress, skill validation), not just integration tests.
+Every test file must be self-documenting — a developer encountering a failing test for the
+first time should be able to diagnose and fix it without reading any other file. This applies
+to ALL tests (unit, integration, stress, skill validation), not just integration tests.
+
+**Comments are NOT optional.** Every test MUST have a WHY comment explaining what it validates
+and what a failure means. A good test name is necessary but not sufficient — the WHY comment
+provides context that names cannot (e.g., rejected alternatives, historical bugs, edge cases).
+
+**100-column rule**: All comment text (both `//` and `/** */`) must wrap at column 100. See
+MAKING-CHANGES.md §Comment Formatting Standard for examples and details.
 
 **File-level header** (required for every test file):
 ```javascript

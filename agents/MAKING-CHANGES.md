@@ -530,6 +530,65 @@ The only reliable defense is discipline: every PR that touches a paired file mus
 
 Every non-trivial code block must explain WHY, not just WHAT. This is especially important in a dual-implementation project where design decisions affect both Node.js and C# implementations.
 
+### Comment Formatting Standard
+
+All comment text must wrap at **column 100**. This applies to both `//` line comments and
+`/** */` block comments, across the entire project:
+
+- **Product code** (`src/node/`, `src/dotnet/`)
+- **Test files** (`test/`)
+- **Markdown documentation** (`agents/`, `docs/`)
+- **PowerShell scripts**
+
+**Line-width rule**: Start counting from column 1 of the line (including leading whitespace).
+The closing characters of the line must not extend past column 100.
+
+**Before (too wide — runs past column 100):**
+```javascript
+// This is a really long comment that explains something important about the authentication flow and why we need to handle token refresh carefully to avoid race conditions in concurrent requests
+```
+
+**After (wrapped at 100 columns):**
+```javascript
+// This is a really long comment that explains something important about the authentication
+// flow and why we need to handle token refresh carefully to avoid race conditions in
+// concurrent requests.
+```
+
+**Block comment example (also wraps at 100 columns):**
+```javascript
+/**
+ * WHY: The retry loop uses exponential backoff with jitter to avoid thundering-herd
+ * problems when many CLI instances hit a 429 rate limit simultaneously. Without jitter,
+ * all instances would retry at the same instant, causing another 429.
+ */
+```
+
+**Section separators**: Use `// ──` bars (with box-drawing characters `U+2500`) to visually
+separate major sections in a file. Pad to column 100:
+```javascript
+// ── Authentication ──────────────────────────────────────────────────────────
+```
+
+**File headers**: Every file should have a purpose block at the top:
+```javascript
+/**
+ * PURPOSE: Brief description of what this file does and why it exists.
+ * WHAT: What functionality it provides.
+ * HOW-TO-DEBUG: How to diagnose issues when tests fail or behavior is wrong.
+ * RELATED FILES: Other files that interact with this one.
+ */
+```
+
+### Comment Density
+
+Every non-trivial code block should have a WHY comment. Comments should explain:
+
+1. **WHY the code exists** — not WHAT it does (the code shows that)
+2. **Design decisions and rejected alternatives** — future maintainers need context
+3. **Edge cases and gotchas** — anything surprising or non-obvious
+4. **Diagnostic guidance** — especially in tests: what a failure means and how to fix it
+
 ### What Good WHY Comments Look Like
 
 **Gold standard reference**: `src/dotnet/AtomicFileHelper.cs` — every constant, method, and design decision has a WHY comment explaining the rationale.
@@ -574,12 +633,16 @@ if (FORBIDDEN_SCOPES.includes(scope)) { ... }
 
 ### Test Files — Extra Requirements
 
-Test files need MORE commenting than production code, not less. A failing test is the most common entry point for a developer who didn't write the code. Every test file must include:
+Test files need MORE commenting than production code, not less. A failing test is the most
+common entry point for a developer who didn't write the code. Comments are **not optional** —
+every test must have a WHY comment (a good test name alone is not sufficient). Every test
+file must include:
 
 1. **File-level header**: PURPOSE, WHAT'S TESTED, HOW TO DEBUG, RELATED FILES
 2. **Section separators**: `// ── SECTION NAME ──────` between logical groups
 3. **Per-test WHY**: What regression does this test catch? What does failure mean?
 4. **Diagnostic guidance**: "If this fails, check X first" — specific to each test
+5. **100-column wrapping**: All comments wrap at column 100 (see §Comment Formatting Standard)
 
 See TESTING.md "Test Comment Requirements" for the full standard and `test/node/output/reply-extract.test.js` for a gold-standard example.
 
