@@ -101,6 +101,7 @@ outlook-cli mail read MSG_ID --json --attachments                # Include attac
 outlook-cli mail read MSG_ID --json --redact                     # PII-safe full message
 outlook-cli mail search "search query" --json                    # KQL search
 outlook-cli mail folders --json                                  # List all folders
+outlook-cli mail drafts --json                                   # List drafts folder
 ```
 
 ### Token-Efficient Reading Strategy
@@ -117,6 +118,17 @@ outlook-cli mail attachments MSG_ID --json                       # List attachme
 outlook-cli mail download-attachment MSG_ID ATT_ID --output-dir ./downloads
 outlook-cli mail draft --to "..." --subject "..." --body "..." --attach file.pdf --yes --json
 ```
+
+## Email — Drafts
+
+```bash
+outlook-cli mail drafts --json                                   # List all drafts
+outlook-cli mail draft --to "a@x.com" --subject "Hi" --body "..." --yes --json  # Create draft
+outlook-cli mail send 1 --yes --json                             # Send draft by short index
+```
+
+The `mail draft` command saves the new draft with index `1` and prints a send hint. Use
+`mail drafts` to list all drafts, then `mail send <index>` to send one.
 
 ## Email — Write
 
@@ -143,12 +155,32 @@ outlook-cli calendar view EVENT_ID --json                        # Event details
 outlook-cli calendar list-calendars --json                       # All calendars
 ```
 
+### Short Indexes for Calendar Events
+
+`calendar today`, `calendar week`, and `calendar range` save event indexes to
+`~/.outlook-cli/last-results.json`. Use short indexes instead of long Graph IDs:
+
+```bash
+outlook-cli calendar today --json                                # Lists events with indexes
+outlook-cli calendar view 1 --json                               # View first event by index
+outlook-cli calendar view 2 --json                               # View second event
+outlook-cli calendar delete 3 --yes --json                       # Delete third event by index
+```
+
+Indexes are account-aware — `last-results.json` stores the `accountAlias` and `type`.
+When you use a short index, the stored account is automatically applied if no `--account`
+flag is given.
+
+**IMPORTANT (PowerShell):** Always use plain numbers like `calendar view 1`. Never use
+`#1` because `#` starts a comment in PowerShell and silently breaks the command.
+
 ## Calendar — Write
 
 ```bash
 outlook-cli calendar create --subject "Meeting" --start "2026-01-15T14:00:00" --end "2026-01-15T15:00:00" --yes --json
 outlook-cli calendar create --subject "Lunch" --start "..." --end "..." --location "Cafe" --attendees "a@x.com,b@x.com" --yes --json
 outlook-cli calendar delete EVENT_ID --yes --json
+outlook-cli calendar delete 1 --yes --json                       # Delete by short index
 ```
 
 ## OneDrive
@@ -247,6 +279,22 @@ Please review by **{{deadline}}** and reply with questions.
 ```bash
 outlook-cli mail inbox --unread --json                           # Get unread messages
 outlook-cli mail read MSG_ID --json --latest-reply --plain       # Read each one efficiently
+```
+
+### Review Today's Calendar with Short Indexes
+
+```bash
+outlook-cli calendar today --json                                # List events (saves indexes)
+outlook-cli calendar view 1 --json                               # View first event details
+outlook-cli calendar view 2 --json                               # View second event details
+outlook-cli calendar delete 3 --yes --json                       # Cancel third event
+```
+
+### Draft and Send Email
+
+```bash
+outlook-cli mail draft --to "a@x.com" --subject "Update" --body "Here's the update." --yes --json
+outlook-cli mail send 1 --yes --json                             # Send the draft by index
 ```
 
 ### Real-Time Watcher: Auto-Sort Emails from Important Senders

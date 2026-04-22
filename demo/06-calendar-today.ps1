@@ -72,30 +72,30 @@ Write-Host "  $CLI calendar today --format json" -ForegroundColor White
 & $CLI calendar today --format json
 
 # --------------------------------------------------------------------------------------------------
-# Step 5: View event details
+# Step 5: View event details using short indexes
 # --------------------------------------------------------------------------------------------------
-Write-Host "`n=== Step 5: View Event Details ===" -ForegroundColor Cyan
+Write-Host "`n=== Step 5: View Event Details (Short Indexes) ===" -ForegroundColor Cyan
 Write-Host @"
-To see full details of a specific event (attendees, body, recurrence),
-use 'calendar view' with the event's Graph ID.
+After running 'calendar today', 'calendar week', or 'calendar range',
+event indexes are saved to ~/.outlook-cli/last-results.json. You can
+reference events by short index instead of their long Graph IDs.
 
-Get the ID from JSON output:
-  `$eventId = ($CLI calendar today --format json | ConvertFrom-Json)[0].id
-  $CLI calendar view `$eventId
+IMPORTANT: Use plain numbers like 'calendar view 1'. Never use '#1'
+because # starts a comment in PowerShell and silently breaks the command.
 "@
 
-Write-Host "`nAttempting to get the first event ID..." -ForegroundColor Gray
+Write-Host "`nCommand:" -ForegroundColor Yellow
+Write-Host "  $CLI calendar view 1" -ForegroundColor White
+
 try {
     $events = & $CLI calendar today --format json | ConvertFrom-Json
     if ($events -and $events.Count -gt 0) {
-        $eventId = $events[0].id
-        Write-Host "Event ID: $eventId" -ForegroundColor Gray
-        Write-Host "`nCommand:" -ForegroundColor Yellow
-        Write-Host "  $CLI calendar view $eventId" -ForegroundColor White
-        & $CLI calendar view $eventId
+        # Short indexes are saved automatically — use index 1 for the first event
+        Write-Host "`nViewing first event by short index..." -ForegroundColor Gray
+        & $CLI calendar view 1
     } else {
         Write-Host "No events today — skipping detail view." -ForegroundColor DarkYellow
-        Write-Host "Try: $CLI calendar week --format json  to find an event ID" `
+        Write-Host "Try: $CLI calendar week  to find events with indexes" `
             -ForegroundColor Gray
     }
 } catch {
@@ -104,9 +104,22 @@ try {
 }
 
 # --------------------------------------------------------------------------------------------------
-# Step 6: Markdown format
+# Step 6: Delete an event by short index
 # --------------------------------------------------------------------------------------------------
-Write-Host "`n=== Step 6: Markdown Format ===" -ForegroundColor Cyan
+Write-Host "`n=== Step 6: Delete by Short Index ===" -ForegroundColor Cyan
+Write-Host @"
+You can also delete events by short index. The index is account-aware:
+last-results.json stores the accountAlias and type, so the correct
+account is used automatically when no --account flag is given.
+
+Example (not run — would delete the event):
+  $CLI calendar delete 1 --yes
+"@
+
+# --------------------------------------------------------------------------------------------------
+# Step 7: Markdown format
+# --------------------------------------------------------------------------------------------------
+Write-Host "`n=== Step 7: Markdown Format ===" -ForegroundColor Cyan
 Write-Host "Markdown output is useful for embedding in docs or chat messages."
 
 Write-Host "`nCommand:" -ForegroundColor Yellow

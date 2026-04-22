@@ -145,6 +145,31 @@ if (Test-Path $templatePath) {
     Write-Host "Removed temporary template: $templatePath" -ForegroundColor Gray
 }
 
+# --------------------------------------------------------------------------------------------------
+# Step 5: Draft-and-send workflow
+# --------------------------------------------------------------------------------------------------
+Write-Host "`n=== Step 5: Draft and Send Workflow ===" -ForegroundColor Cyan
+Write-Host @"
+The 'mail draft' command now saves the created draft with index 1,
+making it easy to review and send in a two-step workflow.
+
+Use 'mail drafts' to list all drafts, or 'mail send 1' to send the
+most recently created draft.
+
+IMPORTANT: Use plain numbers like 'mail send 1'. Never use '#1'
+because # starts a comment in PowerShell and silently breaks the command.
+"@
+
+Write-Host "`nCommands:" -ForegroundColor Yellow
+Write-Host @"
+  $CLI mail draft --to "bob@example.com" --subject "Follow-up" --body "Details here" --yes
+  $CLI mail drafts                            # List drafts folder
+  $CLI mail send 1 --yes                      # Send the draft by index
+"@ -ForegroundColor White
+
+Write-Host "(Commands not run for safety — uncomment to try)" `
+    -ForegroundColor DarkYellow
+
 Write-Host "`n--- Done! Run 06-calendar-today.ps1 next. ---" -ForegroundColor Green
 Write-Host ""
 Read-Host "Press Enter to exit"

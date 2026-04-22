@@ -124,6 +124,14 @@ outlook-cli mail draft \
   --yes
 ```
 
+The `mail draft` command saves the new draft with index `1` and prints a send hint. Use
+`mail drafts` to list all drafts, or `mail send 1` to send the draft by index:
+
+```bash
+outlook-cli mail drafts                           # List all drafts
+outlook-cli mail send 1 --yes                     # Send the most recent draft
+```
+
 > **Demo script:** [`04-simple-reply.ps1`](04-simple-reply.ps1)
 
 ### Template Replies
@@ -170,13 +178,31 @@ outlook-cli calendar week                         # This week (Mon–Sun)
 outlook-cli calendar range --start 2026-01-15 --end 2026-01-22   # Custom range
 ```
 
-### Event Details
+### Short Indexes
 
-Get the full Graph ID from JSON output, then view details:
+`calendar today`, `calendar week`, and `calendar range` save event indexes to
+`~/.outlook-cli/last-results.json`. Use short indexes instead of long Graph IDs:
 
 ```bash
-EVENT_ID=$(outlook-cli calendar today --format json | jq -r '.[0].id')
-outlook-cli calendar view "$EVENT_ID"
+outlook-cli calendar today                        # Lists events with indexes 1, 2, 3...
+outlook-cli calendar view 1                       # View first event by index
+outlook-cli calendar view 2                       # View second event
+outlook-cli calendar delete 3 --yes               # Delete third event by index
+```
+
+Indexes are account-aware — `last-results.json` stores the `accountAlias` and `type`, so
+the correct account is used automatically when no `--account` flag is given.
+
+**IMPORTANT:** Always use plain numbers like `calendar view 1`. Never use `#1` — the `#`
+character starts a comment in PowerShell and silently breaks the command.
+
+### Event Details
+
+View details using a short index or the full Graph ID:
+
+```bash
+outlook-cli calendar view 1                       # By short index (preferred)
+outlook-cli calendar view "$EVENT_ID"             # By full Graph ID
 ```
 
 The detail view shows subject, time, location, organizer, attendees, and the event body.
@@ -314,4 +340,14 @@ outlook-cli mail inbox --page next
 
 # Export today's calendar as JSON
 outlook-cli calendar today --json > today-events.json
+
+# Review calendar and drill into details by index
+outlook-cli calendar today
+outlook-cli calendar view 1
+outlook-cli calendar view 2
+
+# Draft, review, and send
+outlook-cli mail draft --to "team@x.com" --subject "Status" --body "All clear." --yes
+outlook-cli mail drafts
+outlook-cli mail send 1 --yes
 ```
