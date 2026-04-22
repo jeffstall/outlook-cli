@@ -55,6 +55,19 @@ export async function createGraphClient(accountAlias, accountConfig, options = {
   return new GraphClient(msalClient, accountAlias, options.delegateFor, scopeOptions);
 }
 
+/**
+ * Core HTTP client for Microsoft Graph API.
+ *
+ * One GraphClient instance is created per CLI command invocation. It holds a
+ * reference to the MSAL client for token acquisition and an in-memory token
+ * cache to avoid redundant disk I/O (MSAL's encrypted cache lives on disk).
+ *
+ * WHY in-memory caching on top of MSAL's cache: MSAL's acquireTokenSilent()
+ * triggers beforeCacheAccess (decrypt from disk) on every call. For commands
+ * that make multiple Graph API calls (e.g., list + fetch details), the disk
+ * decryption overhead is noticeable. The in-memory cache short-circuits this
+ * for the common case where the token is still valid.
+ */
 class GraphClient {
   constructor(msalClient, accountAlias, delegateFor, scopeOptions = {}) {
     this.msalClient = msalClient;
@@ -449,7 +462,15 @@ function sleep(ms) {
 
 /**
  * Detect network-level errors from MSAL or fetch.
- * Used to distinguish "network is down" from "token expired".
+ *
+ * WHY this matters: When token refresh fails, we need to tell the user
+ * "your network is down" (transient, retry later) vs "your token expired"
+ * (permanent, re-login required). MSAL throws generic errors for both cases,
+ * so we inspect error codes and messages to classify.
+ *
+ * The error codes checked are Node.js system error codes (ENOTFOUND, etc.)
+ * which come from libuv. The message checks catch cases where the code is
+ * wrapped in a higher-level error object.
  */
 function isNetworkError(err) {
   const msg = err?.message || '';

@@ -94,6 +94,17 @@ function formatTime(isoString) {
 
 // ── Entity renderers (return strings) ──
 
+/**
+ * Render a list of email messages as a fixed-width table.
+ *
+ * Column widths are tuned for ~120-char terminal width (the most common
+ * default). The "#" column enables positional selection — users can type
+ * the number with read/reply/forward commands instead of copy-pasting IDs.
+ *
+ * WHY readMarker + flagMarker: These two-character status indicators (●/⚑)
+ * give the user at-a-glance inbox state without consuming much column width.
+ * The ● unread marker matches Outlook's convention.
+ */
 export function mailList(messages) {
   if (!messages || messages.length === 0) {
     return 'No messages found.';
@@ -131,6 +142,14 @@ export function mailList(messages) {
   return lines.join('\n');
 }
 
+/**
+ * Render a single email message with full headers and body.
+ *
+ * The header block mimics traditional email clients (From/To/Cc/Subject/Date).
+ * HTML bodies are converted to plain text via htmlToText() for readable CLI
+ * output — the full HTML is preserved in JSON output format for agents that
+ * need it.
+ */
 export function mailDetail(message) {
   if (!message) {
     return 'Message not found.';
@@ -183,6 +202,11 @@ export function mailDetail(message) {
   return lines.join('\n');
 }
 
+/**
+ * Render a list of mail folders with unread/total counts.
+ * The ID column is shown so users can reference custom folders by ID
+ * (well-known names like "Inbox" work directly, but custom folders need IDs).
+ */
 export function folderList(folders) {
   if (!folders || folders.length === 0) {
     return 'No folders found.';
@@ -209,6 +233,13 @@ export function folderList(folders) {
   return lines.join('\n');
 }
 
+/**
+ * Render a list of calendar events in a compact time-range format.
+ *
+ * Events are displayed as "HH:MM-HH:MM Subject @ Location" — a format
+ * optimized for scanning a day's schedule at a glance. All-day events
+ * show "All day" instead of a time range.
+ */
 export function eventList(events, title = 'Events') {
   if (!events || events.length === 0) {
     return `\nNo events for "${title}".`;
@@ -231,6 +262,7 @@ export function eventList(events, title = 'Events') {
   return lines.join('\n');
 }
 
+/** Render full event details including attendees and response status. */
 export function eventDetail(event) {
   if (!event) {
     return 'Event not found.';
@@ -271,6 +303,7 @@ export function eventDetail(event) {
   return lines.join('\n');
 }
 
+/** Render a list of calendar containers (not events). */
 export function calendarList(calendars) {
   if (!calendars || calendars.length === 0) {
     return 'No calendars found.';
@@ -295,6 +328,12 @@ export function calendarList(calendars) {
   return lines.join('\n');
 }
 
+/**
+ * Render a contact search results table.
+ * The "Source" column shows whether each contact came from the personal
+ * address book ("contacts") or the org directory/GAL ("people").
+ * See graph/contacts.js for the dual-source search strategy.
+ */
 export function contactList(contacts) {
   if (!contacts || contacts.length === 0) {
     return 'No contacts found.';
@@ -330,6 +369,7 @@ function formatSize(bytes) {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
 
+/** Render attachment metadata table (name, size, MIME type, inline flag). */
 export function attachmentList(attachments) {
   if (!attachments || attachments.length === 0) {
     return 'No attachments found.';
@@ -357,6 +397,10 @@ export function attachmentList(attachments) {
   return lines.join('\n');
 }
 
+/**
+ * Fallback renderer for data types without a dedicated formatter.
+ * Returns JSON pretty-print for objects, pass-through for strings.
+ */
 export function generic(data) {
   if (data === null || data === undefined) return '';
   if (typeof data === 'string') return data;
