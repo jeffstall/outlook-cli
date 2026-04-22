@@ -5,13 +5,12 @@
  *   1. Pipe "|" — used as column delimiters in markdown tables; escaped to "\|"
  *   2. Newlines — break table row boundaries; replaced with spaces
  *
- * Only these two characters need escaping because the output is primarily
- * table-based. Other markdown-significant characters (*, _, etc.) are left
- * as-is since they won't break table structure and may be intentional in
- * email subjects or event titles.
+ * Only these two characters need escaping because the output is primarily table-based. Other
+ * markdown-significant characters (*, _, etc.) are left as-is since they won't break table
+ * structure and may be intentional in email subjects or event titles.
  *
- * C# PORT NOTE: Use a similar minimal escaping approach. Don't over-escape —
- * full markdown escaping would make email subjects unreadable.
+ * C# PORT NOTE: Use a similar minimal escaping approach. Don't over-escape — full markdown
+ * escaping would make email subjects unreadable.
  */
 
 /**

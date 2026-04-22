@@ -2,28 +2,25 @@
  * Markdown-to-HTML email template engine.
  *
  * WHY THIS EXISTS:
- *   Composing HTML emails from the command line is painful — you either write raw
- *   HTML (verbose, error-prone) or send plain text (no formatting). Markdown is
- *   the natural middle ground: easy to write, easy to read, easy to diff. This
- *   module converts markdown templates with {{variable}} substitution into
- *   email-safe HTML.
+ *   Composing HTML emails from the command line is painful — you either write raw HTML (verbose,
+ *   error-prone) or send plain text (no formatting). Markdown is the natural middle ground: easy
+ *   to write, easy to read, easy to diff. This module converts markdown templates with
+ *   {{variable}} substitution into email-safe HTML.
  *
  * WHY NOT USE AN EXTERNAL LIBRARY:
- *   This project has a zero-dependency philosophy for the CLI itself. A full
- *   markdown parser (marked, markdown-it) would add a dependency tree for a
- *   feature that only needs a subset of markdown. This lightweight converter
- *   handles the constructs that matter for email composition: headings, bold,
- *   italic, links, lists, code blocks, and paragraphs.
+ *   This project has a zero-dependency philosophy for the CLI itself. A full markdown parser
+ *   (marked, markdown-it) would add a dependency tree for a feature that only needs a subset of
+ *   markdown. This lightweight converter handles the constructs that matter for email composition:
+ *   headings, bold, italic, links, lists, code blocks, and paragraphs.
  *
  * EMAIL HTML CONSTRAINTS:
- *   Email clients (Outlook, Gmail, Apple Mail) strip <style> blocks and ignore
- *   CSS classes. All styling MUST be inline via style="" attributes. We use a
- *   conservative set of inline styles that render correctly across major clients.
+ *   Email clients (Outlook, Gmail, Apple Mail) strip <style> blocks and ignore CSS classes. All
+ *   styling MUST be inline via style="" attributes. We use a conservative set of inline styles
+ *   that render correctly across major clients.
  *
  * CROSS-RUNTIME NOTE:
- *   The C# implementation should produce semantically equivalent HTML for the
- *   same markdown input. Exact whitespace may differ, but the rendered result
- *   should be visually identical.
+ *   The C# implementation should produce semantically equivalent HTML for the same markdown
+ *   input. Exact whitespace may differ, but the rendered result should be visually identical.
  *
  * RELATED FILES:
  *   - src/node/input.js (resolveBody detects .md files and calls processTemplate)
@@ -32,9 +29,9 @@
  */
 
 // ── HTML ESCAPING ──────────────────────────────────────────────────────
-// Escape HTML special characters in user-provided variable values to
-// prevent XSS when composing HTML emails. This is critical because
-// variable values come from CLI input and could contain malicious HTML.
+// Escape HTML special characters in user-provided variable values to prevent XSS when composing
+// HTML emails. This is critical because variable values come from CLI input and could contain
+// malicious HTML.
 
 const HTML_ESCAPE_MAP = {
   '&': '&amp;',
@@ -47,9 +44,9 @@ const HTML_ESCAPE_MAP = {
 /**
  * Escape HTML special characters in a string.
  *
- * WHY: Variable values are interpolated into HTML output. Without escaping,
- * a value like `<script>alert('xss')</script>` would inject executable HTML.
- * We escape the 5 characters that have special meaning in HTML.
+ * WHY: Variable values are interpolated into HTML output. Without escaping, a value like
+ * `<script>alert('xss')</script>` would inject executable HTML. We escape the 5 characters that
+ * have special meaning in HTML.
  */
 function escapeHtml(str) {
   return str.replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch]);
@@ -60,20 +57,18 @@ function escapeHtml(str) {
 /**
  * Substitute {{variable}} placeholders in template text.
  *
- * WHY DOUBLE CURLY BRACES: {{var}} is the de facto standard for template
- * variables (Mustache, Handlebars, Jinja2). It's visually distinct from
- * single braces used in code/JSON, reducing false matches.
+ * WHY DOUBLE CURLY BRACES: {{var}} is the de facto standard for template variables (Mustache,
+ * Handlebars, Jinja2). It's visually distinct from single braces used in code/JSON, reducing
+ * false matches.
  *
- * WHY LEAVE MISSING VARS INTACT: If a variable is referenced but not
- * provided, we leave the {{name}} placeholder as-is rather than erroring
- * or stripping it. This is intentional:
+ * WHY LEAVE MISSING VARS INTACT: If a variable is referenced but not provided, we leave the
+ * {{name}} placeholder as-is rather than erroring or stripping it. This is intentional:
  *   1. Partial substitution is useful (fill some vars now, others later)
  *   2. The user sees exactly which vars they forgot to provide
  *   3. It matches Mustache/Handlebars behavior for missing vars
  *
- * WHY HTML-ESCAPE VALUES: Variable values are user-provided strings that
- * will be embedded in HTML. Escaping prevents XSS and ensures characters
- * like < > & render correctly in the email.
+ * WHY HTML-ESCAPE VALUES: Variable values are user-provided strings that will be embedded in
+ * HTML. Escaping prevents XSS and ensures characters like < > & render correctly in the email.
  *
  * @param {string} template - Template text with {{variable}} placeholders
  * @param {Object} templateVars - Map of variable names to values
@@ -82,10 +77,9 @@ function escapeHtml(str) {
 export function substituteVariables(template, templateVars) {
   if (!templateVars || typeof templateVars !== 'object') return template;
 
-  // Match {{variableName}} — the variable name can contain word characters
-  // and dots (for future nested support like {{user.name}}).
-  // The regex is intentionally permissive in what it matches but only
-  // substitutes keys that exist in templateVars.
+  // Match {{variableName}} — the variable name can contain word characters and dots (for future
+  // nested support like {{user.name}}). The regex is intentionally permissive in what it matches
+  // but only substitutes keys that exist in templateVars.
   return template.replace(/\{\{([\w.]+)\}\}/g, (match, varName) => {
     if (Object.prototype.hasOwnProperty.call(templateVars, varName)) {
       return escapeHtml(String(templateVars[varName]));
@@ -100,10 +94,9 @@ export function substituteVariables(template, templateVars) {
 /**
  * Convert markdown text to email-safe HTML.
  *
- * WHY A CUSTOM CONVERTER: Full markdown parsers (marked, markdown-it) are
- * powerful but add dependencies. For email composition we only need a
- * practical subset: headings, emphasis, links, lists, code, and paragraphs.
- * This converter handles those constructs with targeted regex passes.
+ * WHY A CUSTOM CONVERTER: Full markdown parsers (marked, markdown-it) are powerful but add
+ * dependencies. For email composition we only need a practical subset: headings, emphasis, links,
+ * code, and paragraphs. This converter handles those constructs with targeted regex passes.
  *
  * CONVERSION STRATEGY:
  *   1. Normalize line endings (CRLF → LF)
@@ -114,10 +107,10 @@ export function substituteVariables(template, templateVars) {
  *   6. Restore code blocks
  *   7. Wrap everything in an email-safe HTML shell
  *
- * WHY THIS ORDER: Code blocks must be extracted first because their content
- * should NOT be processed as markdown (e.g., `**not bold**` inside a code
- * block). Block-level constructs are processed before inline ones because
- * headings/lists need line-start anchoring that inline passes would disrupt.
+ * WHY THIS ORDER: Code blocks must be extracted first because their content should NOT be
+ * processed as markdown (e.g., `**not bold**` inside a code block). Block-level constructs are
+ * processed before inline ones because headings/lists need line-start anchoring that inline
+ * passes would disrupt.
  *
  * @param {string} markdown - Markdown text to convert
  * @returns {string} Email-safe HTML string with inline styles
@@ -131,8 +124,8 @@ export function markdownToHtml(markdown) {
   html = html.replace(/\r\n/g, '\n');
 
   // ── Step 1: Extract fenced code blocks ──
-  // Replace them with placeholders to protect their content from markdown
-  // processing. We'll restore them after all other conversions.
+  // Replace them with placeholders to protect their content from markdown processing. We'll
+  // restore them after all other conversions.
   const codeBlocks = [];
   html = html.replace(/```(\w*)\n([\s\S]*?)```/g, (_match, _lang, code) => {
     const idx = codeBlocks.length;
@@ -144,8 +137,8 @@ export function markdownToHtml(markdown) {
   // ── Step 2: Block-level constructs ──
 
   // Headings: # through ###### at line start
-  // WHY INLINE STYLES: Email clients ignore CSS classes. Each heading gets
-  // explicit font-size and margin to render consistently across clients.
+  // WHY INLINE STYLES: Email clients ignore CSS classes. Each heading gets explicit font-size
+  // and margin to render consistently across clients.
   html = html.replace(/^######\s+(.+)$/gm,
     '<h6 style="font-size:11px;margin:12px 0 4px 0;font-family:' +
     'sans-serif;">$1</h6>');
@@ -177,11 +170,11 @@ export function markdownToHtml(markdown) {
   html = processLists(html);
 
   // ── Step 4: Inline constructs ──
-  // Order matters: bold (**) before italic (*) to avoid partial matches.
-  // Links before bold/italic to protect URLs containing * characters.
+  // Order matters: bold (**) before italic (*) to avoid partial matches. Links before
+  // bold/italic to protect URLs containing * characters.
 
-  // Inline code: `code` — process before bold/italic so `**not bold**`
-  // inside backticks stays as-is
+  // Inline code: `code` — process before bold/italic so `**not bold**` inside backticks stays
+  // as-is
   html = html.replace(/`([^`]+)`/g,
     '<code style="background:#f4f4f4;padding:2px 6px;border-radius:3px;' +
     'font-family:monospace;font-size:13px;">$1</code>');
@@ -194,14 +187,14 @@ export function markdownToHtml(markdown) {
   html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
   html = html.replace(/__(.+?)__/g, '<strong>$1</strong>');
 
-  // Italic: *text* or _text_ — use negative lookbehind/ahead to avoid
-  // matching inside URLs or already-processed HTML attributes
+  // Italic: *text* or _text_ — use negative lookbehind/ahead to avoid matching inside URLs or
+  // already-processed HTML attributes
   html = html.replace(/(?<!\w)\*([^*]+?)\*(?!\w)/g, '<em>$1</em>');
   html = html.replace(/(?<!\w)_([^_]+?)_(?!\w)/g, '<em>$1</em>');
 
   // ── Step 5: Paragraphs ──
-  // Wrap remaining text blocks in <p> tags. A "text block" is one or more
-  // consecutive lines that aren't already wrapped in block-level HTML.
+  // Wrap remaining text blocks in <p> tags. A "text block" is one or more consecutive lines that
+  // aren't already wrapped in block-level HTML.
   html = wrapParagraphs(html);
 
   // ── Step 6: Restore code blocks ──
@@ -218,10 +211,9 @@ export function markdownToHtml(markdown) {
 /**
  * Process unordered and ordered lists in the markdown text.
  *
- * WHY A SEPARATE FUNCTION: List processing requires stateful tracking of
- * consecutive list-item lines. Doing this inline with simple regex
- * replacements would miss multi-item lists or incorrectly merge separate
- * lists. This function scans line-by-line to group consecutive items.
+ * WHY A SEPARATE FUNCTION: List processing requires stateful tracking of consecutive list-item
+ * lines. Doing this inline with simple regex replacements would miss multi-item lists or
+ * incorrectly merge separate lists. This function scans line-by-line to group consecutive items.
  *
  * @param {string} text - Partially-processed markdown text
  * @returns {string} Text with list items wrapped in <ul>/<ol> tags
@@ -236,8 +228,8 @@ function processLists(text) {
     const line = lines[i];
 
     // Unordered list item: starts with - or * followed by space
-    // WHY NOT JUST *: We check for "* " (with space) to avoid matching
-    // horizontal rules (***) or bold markers (**)
+    // WHY NOT JUST *: We check for "* " (with space) to avoid matching horizontal rules (***)
+    // or bold markers (**)
     const ulMatch = line.match(/^[\t ]*[-*]\s+(.+)/);
     // Ordered list item: starts with digits, dot, space
     const olMatch = line.match(/^[\t ]*(\d+)\.\s+(.+)/);
@@ -280,13 +272,13 @@ function processLists(text) {
 /**
  * Wrap remaining non-block text in <p> tags.
  *
- * WHY: After processing headings, lists, HRs, and code blocks, any
- * remaining text lines are plain paragraphs. We group consecutive non-empty,
- * non-block lines into <p> tags. Blank lines separate paragraphs.
+ * WHY: After processing headings, lists, HRs, and code blocks, any remaining text lines are
+ * plain paragraphs. We group consecutive non-empty, non-block lines into <p> tags. Blank lines
+ * separate paragraphs.
  *
- * WHY NOT JUST REPLACE \n\n: Simple double-newline splitting misses
- * single-line paragraphs adjacent to block elements. We need to check
- * whether each line is already a block element before wrapping.
+ * WHY NOT JUST REPLACE \n\n: Simple double-newline splitting misses single-line paragraphs
+ * adjacent to block elements. We need to check whether each line is already a block element
+ * before wrapping.
  *
  * @param {string} text - Text with block elements already converted
  * @returns {string} Text with remaining content wrapped in <p> tags
@@ -334,10 +326,9 @@ function wrapParagraphs(text) {
 /**
  * Wrap HTML content in a minimal email-safe HTML shell.
  *
- * WHY AN HTML SHELL: Email clients need a complete HTML document with
- * proper charset declaration. Without it, special characters may render
- * incorrectly (especially in Outlook). The shell also sets base font
- * styling that applies to all content.
+ * WHY AN HTML SHELL: Email clients need a complete HTML document with proper charset declaration.
+ * Without it, special characters may render incorrectly (especially in Outlook). The shell also
+ * sets base font styling that applies to all content.
  *
  * WHY THESE SPECIFIC STYLES:
  *   - sans-serif: Most readable on screens, standard for business email
@@ -369,15 +360,13 @@ ${bodyHtml.trim()}
 /**
  * Full template pipeline: substitute variables then convert to HTML.
  *
- * WHY A COMBINED FUNCTION: The two steps (substitution → conversion) are
- * almost always used together. This function provides a single entry point
- * that returns the format expected by resolveBody() and the Graph API:
- * { contentType: "HTML", content: "<html>..." }
+ * WHY A COMBINED FUNCTION: The two steps (substitution → conversion) are almost always used
+ * together. This function provides a single entry point that returns the format expected by
+ * resolveBody() and the Graph API: { contentType: "HTML", content: "<html>..." }
  *
- * WHY SUBSTITUTE BEFORE CONVERTING: Variables are substituted in the
- * markdown source, not in the HTML output. This means variable values
- * participate in markdown formatting — e.g., **{{name}}** becomes
- * <strong>Jeff</strong>, not <strong>{{name}}</strong>.
+ * WHY SUBSTITUTE BEFORE CONVERTING: Variables are substituted in the markdown source, not in the
+ * HTML output. This means variable values participate in markdown formatting — e.g.,
+ * **{{name}}** becomes <strong>Jeff</strong>, not <strong>{{name}}</strong>.
  *
  * @param {string} template - Markdown template with {{variable}} placeholders
  * @param {Object} templateVars - Map of variable names to values

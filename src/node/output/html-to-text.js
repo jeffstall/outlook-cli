@@ -1,10 +1,9 @@
 /**
  * HTML-to-text converter for CLI display.
  *
- * Converts HTML email bodies to readable plain text using simple regex-based
- * stripping. This is NOT a full HTML parser — it handles the common patterns
- * found in email HTML (paragraphs, line breaks, links, lists, tables) without
- * requiring heavy dependencies like jsdom or cheerio.
+ * Converts HTML email bodies to readable plain text using simple regex-based stripping. This is
+ * NOT a full HTML parser — it handles the common patterns found in email HTML (paragraphs, line
+ * breaks, links, lists, tables) without requiring heavy dependencies like jsdom or cheerio.
  *
  * Design rationale:
  *   - Email HTML is a constrained subset of HTML (no scripts, limited CSS)

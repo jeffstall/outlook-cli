@@ -1,24 +1,23 @@
 /**
  * HTML format output — tables and structured content.
  *
- * ESCAPING STRATEGY: All user-supplied text is escaped via esc() which handles
- * the four HTML-significant characters: & < > ". This prevents XSS if the
- * output is ever served in a browser or embedded in a web page.
+ * ESCAPING STRATEGY: All user-supplied text is escaped via esc() which handles the four
+ * HTML-significant characters: & < > ". This prevents XSS if the output is ever served in a
+ * browser or embedded in a web page.
  *
- * IMPORTANT: The mail body content (message.body.content) is intentionally NOT
- * escaped in mailDetail because it may already be HTML from the Graph API. The
- * Graph API returns sanitized HTML, so we pass it through as-is. In contrast,
- * bodyPreview (plain text fallback) IS escaped.
+ * IMPORTANT: The mail body content (message.body.content) is intentionally NOT escaped in
+ * mailDetail because it may already be HTML from the Graph API. The Graph API returns sanitized
+ * HTML, so we pass it through as-is. In contrast, bodyPreview (plain text fallback) IS escaped.
  *
- * The table() and dl() helpers produce semantic HTML without inline styles —
- * consumers can apply their own CSS.
+ * The table() and dl() helpers produce semantic HTML without inline styles — consumers can apply
+ * their own CSS.
  *
  * C# PORT NOTE: Use System.Net.WebUtility.HtmlEncode() for the same escaping.
  */
 
 /**
- * Escape HTML-significant characters to prevent injection.
- * Handles: & < > " (the four required for safe HTML attribute/content embedding).
+ * Escape HTML-significant characters to prevent injection. Handles: & < > " (the four required
+ * for safe HTML attribute/content embedding).
  */
 function esc(str) {
   if (!str) return '';
@@ -47,8 +46,8 @@ function formatTime(isoString) {
 
 /**
  * Build an HTML table from headers and row data.
- * NOTE: Cell values are expected to be pre-escaped by the caller — this allows
- * cells to contain HTML elements like <code>, <strong>, <s> when needed.
+ * NOTE: Cell values are expected to be pre-escaped by the caller — this allows cells to contain
+ * HTML elements like <code>, <strong>, <s> when needed.
  */
 function table(headers, rows) {
   const lines = ['<table>', '<thead><tr>'];

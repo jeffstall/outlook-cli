@@ -8,11 +8,23 @@
 /// Each Encrypt() call generates a fresh random salt and IV, so identical plaintext
 /// produces different ciphertext every time.
 ///
+/// WHY PBKDF2-SHA512 (not Argon2id or scrypt):
+///   PBKDF2 is available in .NET's standard library (Rfc2898DeriveBytes) and in Node.js
+///   (crypto.pbkdf2). Argon2id would be stronger against GPU attacks but requires a
+///   NuGet package in C# and a native addon in Node.js — unacceptable for a CLI tool
+///   with zero-dependency goals. PBKDF2-SHA512 at 310K iterations meets OWASP 2023
+///   minimums and is practical for interactive use (~300ms on typical hardware).
+///
+/// WHY SHA-512 (not SHA-256): PBKDF2-SHA512 is harder to parallelize on GPUs because
+/// SHA-512 uses 64-bit operations that map poorly to GPU architectures. OWASP recommends
+/// 600K iterations for SHA-256 but only 210K for SHA-512 — we use 310K for extra margin.
+///
 /// GCM's authentication tag (authTag) provides integrity — if any byte of the
 /// encrypted file is modified, decryption will fail rather than silently returning garbage.
 ///
 /// INTEROPERABILITY: The binary format is identical to the Node.js implementation
-/// (crypto.js), so cache files encrypted by either version can be decrypted by the other.
+/// (src/node/security/crypto.js), so cache files encrypted by either version can be
+/// decrypted by the other. This is verified by tests in test/shared/crypto-interop/.
 /// </summary>
 
 using System.Security.Cryptography;
@@ -26,18 +38,24 @@ public static class CryptoService
     private const int SaltLength = 32;      // 256-bit salt for PBKDF2
     private const int TagLength = 16;       // 128-bit GCM authentication tag
     private const int KeyLength = 32;       // 256-bit key for AES-256
-    private const int Pbkdf2Iterations = 310_000; // OWASP 2023 recommended minimum
+    private const int Pbkdf2Iterations = 310_000; // OWASP 2023 minimum for SHA-512 is 210K
 
     /// <summary>
     /// Derive an AES-256 key from a passphrase and salt using PBKDF2-SHA512.
     /// The high iteration count makes brute-force attacks impractical even
     /// if the encrypted cache file is stolen.
+    ///
+    /// CROSS-RUNTIME: Node.js equivalent is crypto.pbkdf2Sync() in crypto.js.
+    /// Both use UTF-8 encoding for the passphrase and identical parameters
+    /// (SHA-512, 310K iterations, 32-byte output) to produce the same key.
     /// </summary>
     private static byte[] DeriveKey(string passphrase, byte[] salt)
     {
         // WHY static Pbkdf2 instead of Rfc2898DeriveBytes constructor:
-        // The constructor was deprecated in .NET 10 (SYSLIB0060). The static method
-        // is allocation-free and recommended by OWASP and Microsoft.
+        // The constructor was deprecated in .NET 10 (SYSLIB0060) because it originally
+        // defaulted to SHA-1 and required IDisposable lifetime management. The static
+        // method is allocation-free, explicitly parameterized, and recommended by both
+        // OWASP and Microsoft.
         return Rfc2898DeriveBytes.Pbkdf2(
             Encoding.UTF8.GetBytes(passphrase),
             salt,
@@ -51,7 +69,7 @@ public static class CryptoService
     /// </summary>
     /// <param name="plaintext">UTF-8 string to encrypt (typically serialized MSAL cache JSON).</param>
     /// <param name="passphrase">Passphrase for key derivation.</param>
-    /// <returns>Binary blob: salt(32) + iv(16) + authTag(16) + ciphertext.</returns>
+    /// <returns>Binary blob: salt(32) + iv(12) + authTag(16) + ciphertext.</returns>
     /// <exception cref="ArgumentException">Thrown when passphrase is null or empty.</exception>
     public static byte[] Encrypt(string plaintext, string passphrase)
     {

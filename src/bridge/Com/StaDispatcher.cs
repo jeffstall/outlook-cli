@@ -231,6 +231,9 @@ public sealed partial class StaDispatcher : IDisposable
     // WHY EntryPoint = "PeekMessageW": LibraryImport (unlike DllImport) does NOT
     // automatically append "W" for Unicode. The actual Win32 export is PeekMessageW,
     // not PeekMessage. Without this, you get EntryPointNotFoundException at runtime.
+    // WHY LibraryImport (not DllImport): LibraryImport is source-generated, compatible
+    // with NativeAOT trimming. DllImport uses runtime marshalling via Reflection.Emit
+    // which fails under NativeAOT. Same Win32 calls, different codegen strategy.
     [LibraryImport("user32.dll", EntryPoint = "PeekMessageW")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool PeekMessage(out MSG lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax, uint wRemoveMsg);

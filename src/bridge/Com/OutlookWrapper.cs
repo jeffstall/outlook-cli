@@ -1703,6 +1703,15 @@ public sealed class OutlookWrapper : IDisposable
 
         return JsonDocument.Parse(obj.ToJsonString()).RootElement.Clone();
     }
+    /// <summary>
+    /// Convert a COM ContactItem to JSON matching Graph API people/contacts shape.
+    ///
+    /// WHY SEPARATE FROM AddressEntryToJson: ContactItem (personal contacts) and
+    /// AddressEntry (GAL entries) have completely different COM property sets.
+    /// ContactItem has FullName, FirstName, LastName, Email1Address, phone numbers.
+    /// AddressEntry has Name, Address, and MAPI PropertyAccessor-based properties.
+    /// Trying to unify them would require dynamic property detection on every field.
+    /// </summary>
     private static JsonElement ContactToJson(dynamic item)
     {
         var obj = new JsonObject

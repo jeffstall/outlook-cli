@@ -1,10 +1,10 @@
 /**
  * Extract the latest reply from an email thread, stripping quoted content.
  *
- * Email threads contain cascading quoted content — each reply includes the
- * full history of all previous replies. For agents, this wastes tokens because
- * the agent usually only needs the most recent response. This module detects
- * common reply patterns and strips everything below the first match.
+ * Email threads contain cascading quoted content — each reply includes the full history of all
+ * previous replies. For agents, this wastes tokens because the agent usually only needs the most
+ * recent response. This module detects common reply patterns and strips everything below the
+ * first match.
  *
  * Supported patterns (ordered by specificity):
  *   1. Outlook separator: "________________________________" (32+ underscores)
@@ -18,8 +18,8 @@
  *   - Outlook's <div id="appendonsend"> marker
  *   - Gmail's <div class="gmail_quote"> marker
  *
- * The function returns the latest reply content and a flag indicating whether
- * any stripping occurred (so callers can inform the user that content was removed).
+ * The function returns the latest reply content and a flag indicating whether any stripping
+ * occurred (so callers can inform the user that content was removed).
  */
 
 /**
@@ -60,8 +60,8 @@ export function extractLatestReplyText(text) {
       break;
     }
 
-    // Pattern 4: "From: <address>" forwarding block — only if preceded by a blank line
-    // This avoids false positives in email signatures that mention "From:"
+    // Pattern 4: "From: <address>" forwarding block — only if preceded by a blank line. This
+    // avoids false positives in email signatures that mention "From:"
     if (/^From:\s+\S+/i.test(trimmed) && i > 0 && lines[i - 1].trim() === '') {
       // Look ahead for Sent:/Date:/To: to confirm this is a reply header block
       if (i + 1 < lines.length && /^(Sent|Date|To|Subject):\s/i.test(lines[i + 1].trim())) {
@@ -95,8 +95,8 @@ export function extractLatestReplyText(text) {
 /**
  * Detect and strip quoted reply content from HTML email bodies.
  *
- * Uses regex-based extraction (consistent with the project's html-to-text approach)
- * rather than a full DOM parser to avoid adding dependencies.
+ * Uses regex-based extraction (consistent with the project's html-to-text approach) rather than
+ * a full DOM parser to avoid adding dependencies.
  *
  * @param {string} html - The full email body as HTML
  * @returns {{ latestReply: string, wasStripped: boolean }}
@@ -146,8 +146,8 @@ export function extractLatestReplyHtml(html) {
   }
 
   if (stripped) {
-    // Clean up: close any open tags by appending closing tags for body/html
-    // This is a best-effort cleanup — the result is used for display/agent consumption
+    // Clean up: close any open tags by appending closing tags for body/html. This is a
+    // best-effort cleanup — the result is used for display/agent consumption
     result = result.trimEnd();
   }
 

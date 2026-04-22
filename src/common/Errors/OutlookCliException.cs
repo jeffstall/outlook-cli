@@ -15,6 +15,13 @@ namespace Microsoft.M365Tool.Common.Errors;
 ///   4. Typed exceptions let catch blocks handle categories differently — e.g., AuthException
 ///      triggers token cache clearing, GraphApiException checks status codes for retry logic.
 ///
+/// CROSS-RUNTIME ALIGNMENT (src/node/errors.js):
+///   Error codes (e.g., AUTH_TOKEN_EXPIRED, GRAPH_THROTTLED, PERMISSION_SCOPE_FORBIDDEN)
+///   are identical between the C# and Node.js implementations. Scripts that parse JSON
+///   error output (via --format json) work the same regardless of which runtime produced
+///   the error. Factory methods (TokenExpired, NoToken, etc.) correspond 1:1 with their
+///   Node.js equivalents (AuthError.tokenExpired, AuthError.noToken).
+///
 /// WHY ErrorFormatter SEPARATES code/message/detail:
 ///   Text mode shows just message + suggestedAction (minimal, clean terminal output).
 ///   JSON mode includes the code field so scripts can switch on it.
@@ -37,7 +44,10 @@ public class OutlookCliException : Exception
     }
 }
 
-/// <summary>Authentication errors — token expired, cache corrupt, re-login needed.</summary>
+/// <summary>
+/// Authentication errors — token expired, cache corrupt, re-login needed.
+/// Corresponds to AuthError in src/node/errors.js.
+/// </summary>
 public class AuthException : OutlookCliException
 {
     public AuthException(string message, string code = "AUTH_ERROR",
@@ -67,7 +77,18 @@ public class AuthException : OutlookCliException
             "Provide --client-id, set OUTLOOK_CLI_CLIENT_ID env var, or run `outlook-cli account add`.");
 }
 
-/// <summary>Graph API errors — 4xx/5xx from Microsoft Graph.</summary>
+/// <summary>
+/// Graph API errors — 4xx/5xx from Microsoft Graph.
+/// Corresponds to GraphApiError in src/node/errors.js.
+///
+/// WHY StatusCode as a property: retry logic in GraphClient checks the HTTP status
+/// code to decide behavior — 401 clears cache + retries, 429 waits Retry-After,
+/// 5xx retries with backoff. A typed property avoids parsing the message string.
+///
+/// WHY GraphRequestId: Microsoft support requires the x-ms-request-id header value
+/// from Graph API error responses. Including it in the exception lets --verbose mode
+/// display it for user bug reports.
+/// </summary>
 public class GraphApiException : OutlookCliException
 {
     public int StatusCode { get; }
@@ -81,6 +102,12 @@ public class GraphApiException : OutlookCliException
         GraphRequestId = graphRequestId;
     }
 
+    /// <summary>
+    /// Factory for Graph API errors from HTTP status codes.
+    /// WHY a factory (not constructor): the status code determines the error message,
+    /// suggested action, and error code. A switch expression centralizes all the
+    /// user-facing error text in one place — no scattered error strings in callers.
+    /// </summary>
     public static GraphApiException FromStatusCode(int statusCode, string endpoint, string? detail = null)
     {
         return statusCode switch
@@ -101,7 +128,10 @@ public class GraphApiException : OutlookCliException
     }
 }
 
-/// <summary>Configuration errors — invalid config, schema mismatch, missing file.</summary>
+/// <summary>
+/// Configuration errors — invalid config, schema mismatch, missing file.
+/// Corresponds to ConfigError in src/node/errors.js.
+/// </summary>
 public class ConfigException : OutlookCliException
 {
     public ConfigException(string message, string code = "CONFIG_ERROR",
@@ -132,7 +162,15 @@ public class ConfigException : OutlookCliException
     }
 }
 
-/// <summary>Permission errors — scope not granted or send_to whitelist violation.</summary>
+/// <summary>
+/// Permission errors — scope not granted or send_to whitelist violation.
+/// Corresponds to PermissionError in src/node/errors.js.
+///
+/// WHY SEPARATE FROM AuthException: auth errors mean `you need to log in again.''
+/// Permission errors mean `you're logged in but not allowed to do this.'' The
+/// distinction matters for error handling — auth errors trigger re-login flows,
+/// permission errors require config changes in accounts.json.
+/// </summary>
 public class PermissionException : OutlookCliException
 {
     public PermissionException(string message, string code = "PERMISSION_ERROR",
@@ -155,7 +193,10 @@ public class PermissionException : OutlookCliException
             "These scopes are forbidden. Revoke the token and reconfigure your Azure App Registration.");
 }
 
-/// <summary>Input validation errors — missing args, invalid formats.</summary>
+/// <summary>
+/// Input validation errors — missing args, invalid formats.
+/// Corresponds to InputError in src/node/errors.js.
+/// </summary>
 public class InputException : OutlookCliException
 {
     public InputException(string message, string code = "INPUT_ERROR",
@@ -168,7 +209,15 @@ public class InputException : OutlookCliException
             $"Provide {argName} as a positional argument or in --input JSON file.");
 }
 
-/// <summary>Formats errors for terminal or JSON output.</summary>
+/// <summary>
+/// Formats errors for terminal or JSON output.
+///
+/// WHY A SEPARATE FORMATTER (not ToString overrides on each exception):
+///   The same exception needs different representations depending on context —
+///   text for terminal, JSON for scripts, verbose for debugging. Putting format
+///   logic on the exception classes would violate single responsibility and make
+///   it harder to add new output formats (e.g., markdown for issue templates).
+/// </summary>
 public static class ErrorFormatter
 {
     public static string FormatText(Exception error, bool verbose = false)

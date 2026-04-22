@@ -6,17 +6,17 @@
  *   --json                                  (shorthand for --format json)
  *   default: text
  *
- * FILE OUTPUT: When --output <file> is specified, rendered content is written
- * to the file instead of stdout. This enables `outlook-cli mail inbox --format html
- * --output inbox.html` for generating reports.
+ * FILE OUTPUT: When --output <file> is specified, rendered content is written to the file instead
+ * of stdout. This enables `outlook-cli mail inbox --format html --output inbox.html` for
+ * generating reports.
  *
- * ENTITY TYPE DISPATCH: Each renderer module (formatter.js, markdown.js, html.js)
- * exports functions named after entity types (mailList, mailDetail, etc.). The
- * render() function looks up the function by name on the selected renderer module.
- * If the entity type doesn't exist on the renderer, it falls back to `generic`.
+ * ENTITY TYPE DISPATCH: Each renderer module (formatter.js, markdown.js, html.js) exports
+ * functions named after entity types (mailList, mailDetail, etc.). The render() function looks
+ * up the function by name on the selected renderer module. If the entity type doesn't exist on
+ * the renderer, it falls back to `generic`.
  *
- * C# PORT NOTE: This maps to a Strategy pattern — IOutputRenderer with
- * implementations for each format, selected at runtime.
+ * C# PORT NOTE: This maps to a Strategy pattern — IOutputRenderer with implementations for each
+ * format, selected at runtime.
  */
 
 import * as text from './formatter.js';
@@ -61,8 +61,8 @@ export function render(data, entityType, format = 'text', extra) {
 /**
  * Write rendered content to a file or stdout.
  *
- * When outputFile is specified (--output flag), writes to disk instead of stdout.
- * This enables HTML/Markdown report generation without shell redirection.
+ * When outputFile is specified (--output flag), writes to disk instead of stdout. This enables
+ * HTML/Markdown report generation without shell redirection.
  *
  * @param {string} content - The rendered string
  * @param {string} [outputFile] - File path, or undefined for stdout

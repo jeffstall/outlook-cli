@@ -32,7 +32,16 @@
 ///     const tmpFile = cacheFile + `.tmp.${process.pid}.${randomBytes(4).toString('hex')}`;
 ///     writeFileSync(tmpFile, encryptedData);
 ///     renameSync(tmpFile, cacheFile);
-///   This C# helper matches that behavior for identical reliability.
+///   This C# helper matches that behavior for identical reliability guarantees.
+///
+/// C# DIFFERENCES FROM NODE.JS:
+///   - C# uses File.Replace (NTFS atomic swap) instead of renameSync (POSIX rename).
+///     File.Replace is the correct Windows equivalent — it handles existing target
+///     files atomically, whereas File.Move(overwrite: true) may delete-then-move.
+///   - C# adds FileShare.ReadWrite|Delete on reads, which Node.js doesn't need because
+///     POSIX allows unlink/rename while a file is open by another process.
+///   - C# adds retry loops because Windows file handle release is asynchronous after
+///     process exit, unlike POSIX where handles are released synchronously.
 ///
 /// WHEN TO USE THIS:
 ///   Use AtomicFileHelper for any shared state file in ~/.outlook-cli/ that may be
