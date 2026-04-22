@@ -29,6 +29,11 @@ const SKIP = !!process.env.SKIP_STRESS;
 // Use a test-specific database file in the project directory
 const TEST_DB_PATH = join(import.meta.dirname, '..', '..', '..', 'test-stress-sqlite.db');
 
+// ── RAPID WRITES ────────────────────────────────────────────────────
+// Validates that better-sqlite3 handles high-throughput write patterns
+// matching the production operation logger (batched inserts, bulk
+// updates, bulk deletes, interleaved read-write).
+
 describe.skipIf(SKIP)('sqlite-integrity: rapid writes', () => {
   let db;
 
@@ -59,6 +64,11 @@ describe.skipIf(SKIP)('sqlite-integrity: rapid writes', () => {
     try { unlinkSync(TEST_DB_PATH + '-shm'); } catch { /* ignore */ }
   });
 
+  // WHY: The production operation logger (src/node/db/logger.js) batches
+  // writes inside a single transaction. This verifies that 10K inserts
+  // in one transaction complete under 5s — a regression here means WAL
+  // contention or fsync overhead is unacceptable for real workloads.
+  // IF THIS FAILS: Check disk I/O, WAL pragma, or transaction boundaries.
   it('should handle 10K sequential inserts', () => {
     const insert = db.prepare(
       'INSERT OR REPLACE INTO stress_operations (id, account, command, status, created_at, data) VALUES (?, ?, ?, ?, ?, ?)'
@@ -88,6 +98,11 @@ describe.skipIf(SKIP)('sqlite-integrity: rapid writes', () => {
     expect(count.c).toBe(10_000);
   });
 
+  // WHY: Confirms that none of the 10K rows were silently corrupted or
+  // lost during the bulk insert. Spot-checks specific rows to catch
+  // data shuffling bugs (e.g., wrong payload bound to wrong id).
+  // IF THIS FAILS: The INSERT binding order may have shifted, or WAL
+  // replay dropped rows.
   it('should verify all 10K rows are correct', () => {
     const rows = db.prepare('SELECT * FROM stress_operations ORDER BY id').all();
     expect(rows).toHaveLength(10_000);
@@ -103,6 +118,11 @@ describe.skipIf(SKIP)('sqlite-integrity: rapid writes', () => {
     expect(JSON.parse(row999.data).index).toBe(999);
   });
 
+  // WHY: The operation logger updates status fields (start → complete →
+  // fail) on every tracked command. This ensures 10K UPDATEs in a single
+  // transaction don't corrupt existing rows or silently skip any.
+  // IF THIS FAILS: Check for row-locking issues or partial transaction
+  // rollback under WAL mode.
   it('should handle rapid updates across all rows', () => {
     const update = db.prepare(
       'UPDATE stress_operations SET status = ?, data = ? WHERE id = ?'
@@ -122,6 +142,11 @@ describe.skipIf(SKIP)('sqlite-integrity: rapid writes', () => {
     expect(updated.c).toBe(10_000);
   });
 
+  // WHY: Telemetry and operation logs are periodically pruned. A bulk
+  // DELETE that leaves behind phantom rows would cause stale data to
+  // accumulate and inflate the database file indefinitely.
+  // IF THIS FAILS: The DELETE WHERE clause may not match the updated
+  // status, or a trigger/constraint is preventing deletion.
   it('should handle bulk delete and verify emptiness', () => {
     db.exec("DELETE FROM stress_operations WHERE status = 'updated'");
 
@@ -129,6 +154,12 @@ describe.skipIf(SKIP)('sqlite-integrity: rapid writes', () => {
     expect(count.c).toBe(0);
   });
 
+  // WHY: Simulates the production pattern where the watcher writes delta
+  // results while a CLI read command queries the same table. Each of the
+  // 1K iterations writes then immediately reads back, ensuring WAL mode
+  // provides read-after-write consistency without explicit locking.
+  // IF THIS FAILS: WAL readers may be seeing stale snapshots, or
+  // busy_timeout is too short for the write throughput.
   it('should handle concurrent-like rapid read-write cycles', () => {
     const insert = db.prepare(
       'INSERT INTO stress_operations (id, account, command, status, created_at, data) VALUES (?, ?, ?, ?, ?, ?)'
@@ -147,6 +178,12 @@ describe.skipIf(SKIP)('sqlite-integrity: rapid writes', () => {
     expect(count.c).toBe(1000);
   });
 });
+
+// ── WAL COMPACTION ──────────────────────────────────────────────────
+// Validates that WAL checkpoint (TRUNCATE) correctly merges the
+// write-ahead log back into the main database without losing data.
+// Production relies on WAL mode for concurrent access in the operation
+// logger; a broken checkpoint could silently drop committed rows.
 
 describe.skipIf(SKIP)('sqlite-integrity: WAL compaction', () => {
   let db;
@@ -174,6 +211,12 @@ describe.skipIf(SKIP)('sqlite-integrity: WAL compaction', () => {
     try { unlinkSync(TEST_DB_PATH + '-shm'); } catch { /* ignore */ }
   });
 
+  // WHY: Exercises the full WAL lifecycle: bulk insert → selective
+  // delete → TRUNCATE checkpoint → verify survivors. This catches
+  // regressions where checkpoint loses rows that should have survived
+  // the delete, or where deleted rows reappear after WAL replay.
+  // IF THIS FAILS: The WAL checkpoint may be incomplete, or the DELETE
+  // predicate (id % 2) is not evaluating correctly after replay.
   it('should write, delete, checkpoint, and verify remaining data', () => {
     // Insert 5000 rows
     const insert = db.prepare('INSERT INTO compact_test (id, value) VALUES (?, ?)');

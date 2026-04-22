@@ -77,6 +77,9 @@ async function runCli(...args) {
 describe('CLI Integration Tests', () => {
 
   describe('Help and version', () => {
+    // WHY: Verifies all top-level subcommands appear in --help output, catching
+    // forgotten .addCommand() calls in Commander.js program setup.
+    // IF THIS FAILS: a subcommand was not registered in src/node/cli/index.js.
     it('should show help text with --help', async () => {
       const result = await runCli('--help');
       expect(result.exitCode).toBe(0);
@@ -86,6 +89,8 @@ describe('CLI Integration Tests', () => {
       expect(result.stdout).toContain('account');
     });
 
+    // WHY: Ensures --version emits a valid semver string from package.json.
+    // IF THIS FAILS: package.json "version" field is missing or malformed.
     it('should show version with --version', async () => {
       const result = await runCli('--version');
       expect(result.exitCode).toBe(0);
@@ -94,6 +99,9 @@ describe('CLI Integration Tests', () => {
   });
 
   describe('Mail subcommand help', () => {
+    // WHY: Catches missing mail sub-subcommands (inbox, read, search, draft).
+    // These are the most-used commands — a broken registration here is critical.
+    // IF THIS FAILS: a mail subcommand was not added in src/node/cli/mail.js.
     it('should show mail help', async () => {
       const result = await runCli('mail', '--help');
       expect(result.exitCode).toBe(0);
@@ -105,6 +113,9 @@ describe('CLI Integration Tests', () => {
   });
 
   describe('Auth subcommand help', () => {
+    // WHY: Auth subcommands (login/logout/status) are the entry point for all
+    // authenticated operations — if these aren't registered, nothing works.
+    // IF THIS FAILS: an auth subcommand was not added in src/node/cli/auth.js.
     it('should show auth help', async () => {
       const result = await runCli('auth', '--help');
       expect(result.exitCode).toBe(0);
@@ -115,6 +126,9 @@ describe('CLI Integration Tests', () => {
   });
 
   describe('Account subcommand help', () => {
+    // WHY: Account management (add/remove/list) controls multi-account config.
+    // Missing subcommands here silently break account setup workflows.
+    // IF THIS FAILS: check src/node/cli/account.js subcommand registration.
     it('should show account help', async () => {
       const result = await runCli('account', '--help');
       expect(result.exitCode).toBe(0);
@@ -125,6 +139,9 @@ describe('CLI Integration Tests', () => {
   });
 
   describe('Calendar subcommand help', () => {
+    // WHY: Calendar today/week are the primary calendar views — ensures they're
+    // registered and visible in help output.
+    // IF THIS FAILS: check src/node/cli/calendar.js subcommand registration.
     it('should show calendar help', async () => {
       const result = await runCli('calendar', '--help');
       expect(result.exitCode).toBe(0);
@@ -134,6 +151,9 @@ describe('CLI Integration Tests', () => {
   });
 
   describe('Watch subcommand help', () => {
+    // WHY: Watch uses --interval and --jsonl flags (not subcommands), so this
+    // tests option registration rather than subcommand registration.
+    // IF THIS FAILS: check option definitions in src/node/cli/watch.js.
     it('should show watch help', async () => {
       const result = await runCli('watch', '--help');
       expect(result.exitCode).toBe(0);
@@ -144,6 +164,9 @@ describe('CLI Integration Tests', () => {
   });
 
   describe('Unknown commands', () => {
+    // WHY: Commander.js must reject unknown subcommands with non-zero exit.
+    // Without this, typos like "outlook-cli mial" silently succeed with no output.
+    // IF THIS FAILS: Commander.js error handling was overridden or disabled.
     it('should exit with error for unknown command', async () => {
       const result = await runCli('nonexistent');
       expect(result.exitCode).not.toBe(0);
@@ -151,6 +174,10 @@ describe('CLI Integration Tests', () => {
   });
 
   describe('Account list (no accounts configured)', () => {
+    // WHY: This is the only test that runs a "real" command (not --help). It
+    // guards against UnhandledPromiseRejection — the most common crash mode
+    // when ~/.outlook-cli/ config files are missing or unreadable.
+    // IF THIS FAILS: an async error path lacks try/catch in account list flow.
     it('should handle missing accounts gracefully', async () => {
       // This test assumes no accounts are configured in the test environment.
       // In CI, we'd use a temp HOME directory. For now, just verify it doesn't crash.

@@ -104,10 +104,17 @@ async function runWatchLoop({ durationMs, intervalMs }) {
   });
 }
 
+// ── SOAK: LONG-RUNNING WATCH STABILITY ──────────────────────────────
+
 describe.skipIf(SKIP)('soak: long-running watch stability', () => {
   const SOAK_DURATION_MS = parseInt(process.env.SOAK_DURATION_MS || '10000', 10);
   const INTERVAL_MS = 500;
 
+  // WHY: This is the primary health check for the watch loop — the three failure modes
+  // that matter in production are memory leaks, schedule drift, and missed events.
+  // IF THIS FAILS: check whether simulateDeltaSync is accumulating closures or
+  // references across cycles, or whether the host machine is under heavy load
+  // (which inflates drift beyond the 15% threshold).
   it('should run watch loop without errors or memory leaks', { timeout: 60000 }, async () => {
     const result = await runWatchLoop({
       durationMs: SOAK_DURATION_MS,
@@ -147,6 +154,11 @@ describe.skipIf(SKIP)('soak: long-running watch stability', () => {
     expect(result.samples.length).toBeGreaterThanOrEqual(expectedMinCycles);
   });
 
+  // WHY: The first test checks total growth rate, but a slow leak can hide behind
+  // GC bursts. Comparing quarter averages catches monotonically rising heap that
+  // stays within the 1KB/s rate but still doubles over a long run.
+  // IF THIS FAILS: a per-cycle allocation (e.g., growing array, unclosed stream)
+  // is surviving GC. Profile with --inspect and look at retained objects in Q3-Q4.
   it('should maintain stable memory across extended run', { timeout: 60000 }, async () => {
     const result = await runWatchLoop({
       durationMs: SOAK_DURATION_MS,
@@ -167,6 +179,12 @@ describe.skipIf(SKIP)('soak: long-running watch stability', () => {
     expect(q4Avg).toBeLessThan(q1Avg * 1.5);
   });
 
+  // WHY: Duplicate event processing in production causes double-moves, duplicate
+  // notifications, and phantom flag toggles. This test verifies the ID generation
+  // contract (msg-{cycle}-{index}) and that the Set-based dedup holds — set size
+  // must land in [cycles*5, cycles*10] because batch size is randomized 5–10.
+  // IF THIS FAILS: either the ID format changed or the Set is being reset
+  // between cycles instead of persisting across the full run.
   it('should process all events with unique IDs', { timeout: 60000 }, async () => {
     const result = await runWatchLoop({
       durationMs: Math.min(SOAK_DURATION_MS, 5000),

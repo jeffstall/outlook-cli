@@ -37,29 +37,39 @@ describe('Bridge Account Configuration', () => {
    *   backward compatibility. Breaking this default would disable all existing users.
    */
   describe('provider field defaults', () => {
+    // WHY: most existing accounts predate bridge — a missing field must resolve
+    // to "graph" or every legacy account breaks silently.
     it('should default to "graph" when provider field is missing', () => {
       const account = { alias: 'work', email: 'user@contoso.com', clientId: 'abc' };
       const provider = account.provider || 'graph';
       expect(provider).toBe('graph');
     });
 
+    // WHY: empty string is falsy in JS — the `|| 'graph'` fallback must
+    // handle it identically to missing.
     it('should default to "graph" when provider field is empty string', () => {
       const account = { alias: 'work', provider: '', email: 'user@contoso.com' };
       const provider = account.provider || 'graph';
       expect(provider).toBe('graph');
     });
 
+    // WHY: JSON.parse can produce null for a field — the fallback must treat
+    // null the same as missing/empty.
     it('should default to "graph" when provider field is null', () => {
       const account = { alias: 'work', provider: null, email: 'user@contoso.com' };
       const provider = account.provider || 'graph';
       expect(provider).toBe('graph');
     });
 
+    // WHY: users who write provider: "graph" explicitly should get the same
+    // result — verifies the identity case doesn't break the fallback path.
     it('should use explicit "graph" when specified', () => {
       const account = { alias: 'work', provider: 'graph', clientId: 'abc' };
       expect(account.provider).toBe('graph');
     });
 
+    // WHY: "bridge" is the opt-in value that switches the entire request
+    // pipeline from Graph REST to COM Interop — must be recognized exactly.
     it('should use "bridge" when specified', () => {
       const account = {
         alias: 'work-bridge',
@@ -72,12 +82,16 @@ describe('Bridge Account Configuration', () => {
   });
 
   describe('bridge account validation', () => {
+    // WHY: a bridge account without a URL is unroutable — validation must
+    // catch this before any request is attempted.
     it('should require bridgeUrl for bridge provider', () => {
       const account = { alias: 'work', provider: 'bridge' };
       const isValid = account.provider !== 'bridge' || !!account.bridgeUrl;
       expect(isValid).toBe(false);
     });
 
+    // WHY: confirms the happy path — a bridge account with a URL must pass
+    // the same validation that rejects missing URLs.
     it('should pass validation with bridgeUrl set', () => {
       const account = {
         alias: 'work',
@@ -88,6 +102,8 @@ describe('Bridge Account Configuration', () => {
       expect(isValid).toBe(true);
     });
 
+    // WHY: local dev uses localhost with no auth — bridgeSecret must be
+    // optional so the bridge works out-of-the-box without shared-secret setup.
     it('should allow bridge without secret (insecure local mode)', () => {
       const account = {
         alias: 'local',
@@ -99,6 +115,8 @@ describe('Bridge Account Configuration', () => {
       expect(account.bridgeSecret).toBeUndefined();
     });
 
+    // WHY: a typo like provider: "grah" must be caught — silently accepting
+    // unknown values would route requests into a void with no error.
     it('should reject unknown provider values', () => {
       const account = { alias: 'work', provider: 'unknown' };
       const validProviders = ['graph', 'bridge', '', undefined, null];
@@ -108,6 +126,8 @@ describe('Bridge Account Configuration', () => {
   });
 
   describe('bridge config fields', () => {
+    // WHY: bridgeUrl, bridgeSecret, and provider are the minimum viable
+    // config — missing any one prevents the COM bridge from authenticating.
     it('should include all required bridge fields in config', () => {
       const bridgeAccount = {
         alias: 'enterprise',
@@ -122,6 +142,8 @@ describe('Bridge Account Configuration', () => {
       expect(bridgeAccount.provider).toBe('bridge');
     });
 
+    // WHY: Outlook Desktop can have multiple mail stores (shared mailboxes,
+    // PSTs). bridgeAccount selects which store the bridge server targets.
     it('should support bridgeAccount for multi-store routing', () => {
       const account = {
         alias: 'shared',
@@ -134,6 +156,8 @@ describe('Bridge Account Configuration', () => {
       expect(account.bridgeAccount).toBe('shared-mailbox');
     });
 
+    // WHY: when omitted, the bridge uses the default Outlook profile store —
+    // this is the common single-account case and must not require extra config.
     it('should allow bridgeAccount to be omitted (uses default store)', () => {
       const account = {
         alias: 'primary',
@@ -145,6 +169,8 @@ describe('Bridge Account Configuration', () => {
       expect(account.bridgeAccount).toBeUndefined();
     });
 
+    // WHY: when the URL already has query params, bridgeAccount must be
+    // appended with "&" not "?" to avoid a malformed URL.
     it('should append account param to bridge URL when bridgeAccount is set', () => {
       const bridgeAccount = 'shared';
       const basePath = '/api/mail/inbox?top=25';
@@ -153,6 +179,8 @@ describe('Bridge Account Configuration', () => {
       expect(result).toBe('/api/mail/inbox?top=25&account=shared');
     });
 
+    // WHY: the "?" vs "&" separator logic must handle the no-query-string
+    // case — using "&" on a bare path would produce an invalid URL.
     it('should append account param with ? when path has no query string', () => {
       const bridgeAccount = 'work';
       const basePath = '/api/stores';
@@ -174,21 +202,29 @@ describe('Bridge Server Configuration', () => {
    *   - redactPii false: no data loss by default, explicit opt-in
    */
   describe('default values', () => {
+    // WHY: binding to localhost restricts the bridge to the local machine —
+    // binding to 0.0.0.0 by default would expose Outlook data on the network.
     it('should default bind to localhost', () => {
       const config = { bind: 'localhost' };
       expect(config.bind).toBe('localhost');
     });
 
+    // WHY: 8465 (M365 → 8+SMTP-465) avoids common port conflicts and is
+    // memorable — changing this default would break existing bridge installs.
     it('should default port to 8465', () => {
       const config = { port: 8465 };
       expect(config.port).toBe(8465);
     });
 
+    // WHY: "full" mode preserves backward compat — existing users expect
+    // read+write. Restricting to read-only must be an explicit opt-in.
     it('should default mode to full', () => {
       const config = { mode: 'full' };
       expect(config.mode).toBe('full');
     });
 
+    // WHY: redacting PII by default would silently strip email addresses and
+    // names from output — users must opt in to avoid unexpected data loss.
     it('should default redactPii to false', () => {
       const config = { redactPii: false };
       expect(config.redactPii).toBe(false);
@@ -196,18 +232,24 @@ describe('Bridge Server Configuration', () => {
   });
 
   describe('access modes', () => {
+    // WHY: read-only mode blocks send/delete/move — the mode check must
+    // correctly identify it so write operations are rejected at config level.
     it('should identify read-only mode', () => {
       const config = { mode: 'read-only' };
       const isReadOnly = config.mode.toLowerCase() === 'read-only';
       expect(isReadOnly).toBe(true);
     });
 
+    // WHY: "full" is the permissive mode — the check must not falsely flag
+    // it as read-only, which would block all write operations.
     it('should identify full mode', () => {
       const config = { mode: 'full' };
       const isReadOnly = config.mode.toLowerCase() === 'read-only';
       expect(isReadOnly).toBe(false);
     });
 
+    // WHY: bridge.json is hand-edited — "Read-Only" vs "read-only" must both
+    // work. A case-sensitive check would silently allow writes on a typo.
     it('should be case-insensitive for mode', () => {
       const config = { mode: 'Read-Only' };
       const isReadOnly = config.mode.toLowerCase() === 'read-only';
@@ -216,6 +258,8 @@ describe('Bridge Server Configuration', () => {
   });
 
   describe('send controls', () => {
+    // WHY: send controls enforce recipient whitelists and limits at the
+    // config layer — incorrect parsing would let restricted sends through.
     it('should parse send controls from config', () => {
       const config = {
         sendControls: {
@@ -231,6 +275,8 @@ describe('Bridge Server Configuration', () => {
       expect(config.sendControls.requireSubject).toBe(true);
     });
 
+    // WHY: send controls are optional — null must not throw when the bridge
+    // is used purely for reading mail.
     it('should allow empty send controls', () => {
       const config = { sendControls: null };
       expect(config.sendControls).toBeNull();
@@ -238,6 +284,8 @@ describe('Bridge Server Configuration', () => {
   });
 
   describe('multi-account bridge config', () => {
+    // WHY: the accounts dict maps short names to Outlook store display names
+    // — this is how a single bridge serves multiple mailboxes on one machine.
     it('should parse accounts dictionary from bridge.json', () => {
       const bridgeConfig = {
         bridgeSecret: 'secret',
@@ -253,6 +301,8 @@ describe('Bridge Server Configuration', () => {
       expect(bridgeConfig.accounts.shared.storeDisplayName).toBe('shared-mailbox@contoso.com');
     });
 
+    // WHY: single-store is the common case — requiring an accounts block
+    // would add unnecessary config for users with one Outlook profile.
     it('should allow bridge config without accounts (single-store mode)', () => {
       const bridgeConfig = {
         bridgeSecret: 'secret',
@@ -262,6 +312,9 @@ describe('Bridge Server Configuration', () => {
       expect(bridgeConfig.accounts).toBeUndefined();
     });
 
+    // WHY: the CLI sends an account name but the bridge needs the Outlook
+    // store display name — this lookup must map correctly or mail is read
+    // from the wrong store.
     it('should resolve account name to store display name', () => {
       const accounts = {
         work: { storeDisplayName: 'user@contoso.com' },
@@ -273,6 +326,8 @@ describe('Bridge Server Configuration', () => {
       expect(storeDisplayName).toBe('shared-mailbox@contoso.com');
     });
 
+    // WHY: optional chaining must return undefined (not throw) for unknown
+    // names so callers can provide a clear "account not found" error.
     it('should return undefined for unknown account names', () => {
       const accounts = {
         work: { storeDisplayName: 'user@contoso.com' }
@@ -287,6 +342,8 @@ describe('Bridge Server Configuration', () => {
 // ── Bridge Account List Display ─────────────────────────────────────────
 
 describe('Bridge Account List Display', () => {
+  // WHY: bridge accounts have no email until a health check succeeds — the
+  // display must show the bridge URL (host:port) as the identifier instead.
   it('should format bridge account with URL instead of email', () => {
     const acct = {
       alias: 'bridge',
@@ -308,6 +365,8 @@ describe('Bridge Account List Display', () => {
     expect(display).not.toContain('not yet authenticated');
   });
 
+  // WHY: when bridgeAccount targets a specific store, the display must
+  // include it so users can distinguish multiple accounts on one bridge.
   it('should include bridgeAccount in display when set', () => {
     const acct = {
       alias: 'shared',
@@ -325,6 +384,8 @@ describe('Bridge Account List Display', () => {
     expect(display).toContain('→ shared-mailbox');
   });
 
+  // WHY: the "→ store" suffix must be absent for default-store accounts —
+  // showing an empty arrow would be confusing in `account list` output.
   it('should omit bridgeAccount tag when not set', () => {
     const acct = {
       alias: 'bridge',
@@ -352,6 +413,8 @@ describe('Bridge Account List Display', () => {
     expect(displayEmail).toBe('user@contoso.com');
   });
 
+  // WHY: when no email was ever cached and the bridge is unreachable, the
+  // display must still show something useful — "(bridge)" is the fallback.
   it('should show (bridge) only when email was never cached', () => {
     const acct = {
       alias: 'work',
@@ -397,11 +460,15 @@ describe('Provider Test Matrix', () => {
    *   +──────────────+──────────────+──────────────────────────────+
    */
 
+  // WHY: OUTLOOK_CLI_PROVIDER env var selects the active backend — this
+  // verifies the test suite itself knows which provider it's testing against.
   it('should identify Graph provider from env', () => {
     const provider = process.env.OUTLOOK_CLI_PROVIDER || 'graph';
     expect(['graph', 'bridge']).toContain(provider);
   });
 
+  // WHY: Graph uses base64-like opaque IDs; Outlook uses hex EntryIDs.
+  // Code that assumes one format would break on the other provider.
   it('should identify provider-specific ID formats', () => {
     // Graph IDs are long opaque strings (AAMkAD...)
     const graphId = 'AAMkADBlMmZiZDEyLTYzODEtNDNjOC1hZjI5LWJmNjc5';
@@ -413,6 +480,8 @@ describe('Provider Test Matrix', () => {
     expect(entryId.length).toBeGreaterThan(0);
   });
 
+  // WHY: Graph paginates via @odata.nextLink URLs; bridge uses a hasMore
+  // boolean. Pagination code must branch on provider or it fetches one page.
   it('should identify provider-specific pagination models', () => {
     // Graph API pagination
     const graphResponse = {
