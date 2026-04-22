@@ -200,8 +200,17 @@ describeE2E('calendar lifecycle (E2E)', () => {
       const events = await runCliJson([
         'calendar', 'range', '--start', rangeStart, '--end', rangeEnd,
       ]);
-      return events.find((e) => e.subject === subject);
-    }, { initialDelay: 3000, maxTotal: 90_000, factor: 1.5 });
+      // Return the matching event if found, or null to keep polling. The Array.isArray guard
+      // prevents a crash on .find() if the CLI returns something unexpected.
+      return Array.isArray(events)
+        ? events.find((e) => e.subject === subject)
+        : null;
+    }, {
+      initialDelay: 5000,                              // Graph needs time to index new events
+      maxTotal: 180_000,                               // 3 minutes — some accounts take 2+ minutes
+      factor: 1.5,
+      label: `calendar range for "${subject}"`,
+    });
   }, E2E_TEST_TIMEOUT);
 
   // ── calendar delete ───────────────────────────────────────────────────

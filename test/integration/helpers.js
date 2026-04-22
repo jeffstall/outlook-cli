@@ -318,6 +318,7 @@ export async function throttle(ms = 1500) {
  * @param {number} [opts.maxDelay=30000]     cap per-iteration wait
  * @param {number} [opts.maxTotal=120000]    total time budget (ms)
  * @param {number} [opts.factor=2]           back-off multiplier
+ * @param {string} [opts.label='pollUntil']  descriptive label included in timeout errors
  * @returns {Promise<any>}  the truthy value returned by fn
  *
  * @see https://learn.microsoft.com/en-us/graph/delta-query-overview
@@ -327,10 +328,12 @@ export async function pollUntil(fn, {
   maxDelay = 30_000,
   maxTotal = 120_000,
   factor = 2,
+  label = 'pollUntil',
 } = {}) {
   const deadline = Date.now() + maxTotal;
   let delay = initialDelay;
   let lastError = null;
+  let lastResult = undefined;
   let attempts = 0;
 
   while (Date.now() < deadline) {
@@ -338,6 +341,7 @@ export async function pollUntil(fn, {
     try {
       const result = await fn();
       if (result) return result;
+      lastResult = result;                       // track what we got (null/undefined/false/empty)
     } catch (err) {
       // Bail immediately on auth/config errors — retrying won't help
       if (err.message?.startsWith('[AUTH]') || err.message?.startsWith('[CONFIG]')) {
@@ -351,11 +355,17 @@ export async function pollUntil(fn, {
     delay *= factor;
   }
 
-  const msg = `pollUntil timed out after ${maxTotal} ms (${attempts} attempts)`;
-  if (lastError) {
-    throw new Error(`${msg}\nLast error: ${lastError.message}`);
+  // Include label and last result in the error message so developers can see whether the poll
+  // function returned events that didn't match, an empty array, or something unexpected.
+  const parts = [`${label}: timed out after ${maxTotal} ms (${attempts} attempts)`];
+  if (lastResult !== undefined) {
+    const preview = JSON.stringify(lastResult);
+    parts.push(`Last result: ${preview?.length > 200 ? preview.slice(0, 200) + '...' : preview}`);
   }
-  throw new Error(msg);
+  if (lastError) {
+    parts.push(`Last error: ${lastError.message}`);
+  }
+  throw new Error(parts.join('\n'));
 }
 
 // ── test identifiers ────────────────────────────────────────────────────────
