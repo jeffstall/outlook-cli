@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Start the outlook-cli email channel for NanoClaw.
+# Start the outlook-cli email and calendar channel for NanoClaw.
 #
 # Outputs JSONL events to stdout for NanoClaw to consume as a channel.
 # Uses webhook mode for near-instant delivery, or fast-poll as fallback.
@@ -14,6 +14,7 @@
 #   --folder FOLDER      Mail folder to watch (default: Inbox)
 #   --mode MODE          Watch mode: webhook, fast-poll, or auto (default: auto)
 #   --tunnel TYPE        Tunnel type: cloudflared, localtunnel, ngrok (default: cloudflared)
+#   --no-calendar        Exclude calendar events (email-only mode)
 #
 # NanoClaw container config:
 #   channels:
@@ -29,6 +30,7 @@ ACCOUNT="nanoclaw"
 FOLDER="Inbox"
 MODE="auto"
 TUNNEL="cloudflared"
+NO_CALENDAR=false
 
 while [[ $# -gt 0 ]]; do
     case $1 in
@@ -37,6 +39,7 @@ while [[ $# -gt 0 ]]; do
         --folder) FOLDER="$2"; shift 2 ;;
         --mode) MODE="$2"; shift 2 ;;
         --tunnel) TUNNEL="$2"; shift 2 ;;
+        --no-calendar) NO_CALENDAR=true; shift ;;
         *) echo "Unknown option: $1" >&2; exit 1 ;;
     esac
 done
@@ -81,11 +84,14 @@ WATCH_ARGS=(
     watch
     --mode "$MODE"
     --jsonl
-    --no-calendar
     --folder "$FOLDER"
     --account "$ACCOUNT"
     --heartbeat
 )
+
+if [[ "$NO_CALENDAR" == "true" ]]; then
+    WATCH_ARGS+=(--no-calendar)
+fi
 
 if [[ "$MODE" == "webhook" ]]; then
     WATCH_ARGS+=(--tunnel "$TUNNEL")

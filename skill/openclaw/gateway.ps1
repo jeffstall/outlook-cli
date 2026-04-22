@@ -3,7 +3,8 @@
     Start the outlook-cli email gateway for OpenClaw.
 
 .DESCRIPTION
-    Starts outlook-cli as a real-time email channel for OpenClaw:
+    Starts outlook-cli as a real-time email and calendar channel for OpenClaw:
+    - Includes both mail and calendar change notifications by default
     - Uses webhook mode (via cloudflared tunnel) for near-instant delivery (~1-5s)
     - Falls back to fast-poll mode (5s adaptive) if no tunnel tool is available
     - Outputs JSONL events to stdout for the OpenClaw gateway to consume
@@ -31,6 +32,10 @@
 .PARAMETER GatewayUrl
     OpenClaw gateway webhook URL. If set, POST events to this URL instead of stdout.
 
+.PARAMETER NoCalendar
+    Exclude calendar events from the watch stream (email-only mode).
+    By default, both mail and calendar events are included.
+
 .PARAMETER Port
     Local port for the webhook server. Defaults to a random available port.
 
@@ -52,6 +57,7 @@ param(
     [string]$Tunnel = "cloudflared",
     [ValidateSet("webhook", "fast-poll", "auto")]
     [string]$Mode = "auto",
+    [switch]$NoCalendar,
     [string]$GatewayUrl,
     [int]$Port = 0
 )
@@ -106,11 +112,14 @@ $watchArgs = @(
     "watch",
     "--mode", $Mode,
     "--jsonl",
-    "--no-calendar",
     "--folder", $Folder,
     "--account", $Account,
     "--heartbeat"
 )
+
+if ($NoCalendar) {
+    $watchArgs += @("--no-calendar")
+}
 
 if ($Mode -eq "webhook") {
     $watchArgs += @("--tunnel", $Tunnel)

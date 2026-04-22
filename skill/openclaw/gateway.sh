@@ -2,7 +2,7 @@
 #
 # Start the outlook-cli email gateway for OpenClaw.
 #
-# Starts a real-time email channel that outputs JSONL events to stdout.
+# Starts a real-time email and calendar channel that outputs JSONL events to stdout.
 # OpenClaw consumes these events as incoming messages.
 #
 # Usage:
@@ -16,6 +16,7 @@
 #   --tunnel TYPE        Tunnel for webhook mode: cloudflared, localtunnel, ngrok
 #   --gateway-url URL    POST events to this URL instead of (in addition to) stdout
 #   --port PORT          Local port for webhook server (default: random)
+#   --no-calendar        Exclude calendar events (email-only mode)
 #
 set -euo pipefail
 
@@ -26,6 +27,7 @@ MODE="auto"
 TUNNEL="cloudflared"
 GATEWAY_URL=""
 PORT=0
+NO_CALENDAR=false
 
 while [[ $# -gt 0 ]]; do
     case $1 in
@@ -36,6 +38,7 @@ while [[ $# -gt 0 ]]; do
         --tunnel) TUNNEL="$2"; shift 2 ;;
         --gateway-url) GATEWAY_URL="$2"; shift 2 ;;
         --port) PORT="$2"; shift 2 ;;
+        --no-calendar) NO_CALENDAR=true; shift ;;
         *) echo "Unknown option: $1" >&2; exit 1 ;;
     esac
 done
@@ -84,11 +87,14 @@ WATCH_ARGS=(
     watch
     --mode "$MODE"
     --jsonl
-    --no-calendar
     --folder "$FOLDER"
     --account "$ACCOUNT"
     --heartbeat
 )
+
+if [[ "$NO_CALENDAR" == "true" ]]; then
+    WATCH_ARGS+=(--no-calendar)
+fi
 
 if [[ "$MODE" == "webhook" ]]; then
     WATCH_ARGS+=(--tunnel "$TUNNEL")
