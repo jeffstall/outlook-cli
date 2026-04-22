@@ -42,16 +42,24 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Lint (ESLint)
+        run: npm run lint
+
       - name: Run unit tests
         run: npm run test:ci
         continue-on-error: true
         id: tests
 
+      - name: Run coverage
+        if: matrix.os == 'ubuntu-latest'
+        run: npm run test:coverage -- --reporter=json --outputFile=test-results/coverage.json
+        continue-on-error: true
+
       - name: Generate test report
         if: always()
         run: |
           mkdir -p test-results 2>/dev/null || mkdir test-results 2>nul || true
-          node scripts/test-report.js --markdown > test-results/report.md 2>&1 || true
+          node scripts/test-report.js --markdown > test-results/report.md 2>&1 || echo "Report generation failed"
         shell: bash
 
       - name: Fail if tests failed
