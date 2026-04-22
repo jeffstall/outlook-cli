@@ -1,19 +1,19 @@
 /**
  * NativeAOT Binary Tests — Verify the published .NET binary works.
  *
- * These tests spawn the NativeAOT-compiled outlook-cli.exe directly and
- * verify command parsing, help text, version output, and subcommand structure.
- * They catch stale binaries, missing commands, and NativeAOT runtime failures.
+ * These tests spawn the NativeAOT-compiled outlook-cli.exe directly and verify command
+ * parsing, help text, version output, and subcommand structure. They catch stale binaries,
+ * missing commands, and NativeAOT runtime failures.
  *
  * The binary path is resolved relative to the project root at publish/win-x64/.
  * Tests are skipped on non-Windows platforms where the .exe doesn't apply.
  *
  * WHAT'S TESTED:
- *   The self-contained NativeAOT binary at publish/win-x64/outlook-cli.exe.
- *   NativeAOT strips unused code via static analysis, which can silently drop
- *   commands, options, or entire subsystems (reflection, JSON serialization).
- *   Every test here spawns the real binary as a child process — no mocks, no
- *   .NET runtime — to catch trimming regressions before users hit them.
+ *   The self-contained NativeAOT binary at publish/win-x64/outlook-cli.exe. NativeAOT strips
+ *   unused code via static analysis, which can silently drop commands, options, or entire
+ *   subsystems (reflection, JSON serialization). Every test here spawns the real binary as a
+ *   child process — no mocks, no .NET runtime — to catch trimming regressions before users
+ *   hit them.
  *
  * HOW TO DEBUG:
  *   1. Rebuild the binary: .\build.ps1 all
@@ -21,8 +21,7 @@
  *   3. If a test fails, run the command manually:
  *        .\publish\win-x64\outlook-cli.exe <args>
  *   4. Check stderr for NativeAOT-specific errors (MissingMetadataException,
- *      TypeInitializationException) that indicate trimming issues.
- *   5. Fix trimming: add [DynamicDependency] attributes or rd.xml entries.
+ *      TypeInitializationException) that indicate trimming issues. *   5. Fix trimming: add [DynamicDependency] attributes or rd.xml entries.
  *
  * RELATED FILES:
  *   - src/dotnet/                          C# implementation under test
@@ -77,20 +76,20 @@ if (skipReason) {
 describeNative('NativeAOT Binary Tests', () => {
 
   // ── Version & Help ──────────────────────────────────────────────────────
-  // Sanity-check that the binary starts, prints a version, and advertises
-  // all top-level command groups. Catches broken builds and stale binaries.
+  // Sanity-check that the binary starts, prints a version, and advertises all top-level
+  // command groups. Catches broken builds and stale binaries.
 
   describe('version and help', () => {
-    // WHY: A binary that can't print its own version is fundamentally broken.
-    // Semver format proves the version-embedding MSBuild property survived AOT.
+    // WHY: A binary that can't print its own version is fundamentally broken. Semver format
+    // proves the version-embedding MSBuild property survived AOT.
     it('should print version matching semver pattern', async () => {
       const r = await runNative('--version');
       expect(r.exitCode).toBe(0);
       expect(r.stdout.trim()).toMatch(/^\d+\.\d+\.\d+/);
     });
 
-    // WHY: If any command group is missing from help, the entire subsystem was
-    // trimmed by NativeAOT. Each group maps to a separate C# Command class.
+    // WHY: If any command group is missing from help, the entire subsystem was trimmed by
+    // NativeAOT. Each group maps to a separate C# Command class.
     it('should show top-level help', async () => {
       const r = await runNative('--help');
       expect(r.exitCode).toBe(0);
@@ -102,8 +101,8 @@ describeNative('NativeAOT Binary Tests', () => {
       expect(r.stdout).toContain('account');
     });
 
-    // WHY: Guards against accidentally shipping a v1.x binary. The C#
-    // rewrite is v2+; a lower version means the wrong binary was published.
+    // WHY: Guards against accidentally shipping a v1.x binary. The C# rewrite is v2+; a lower
+    // version means the wrong binary was published.
     it('should show version >= 2.0.0', async () => {
       const r = await runNative('--version');
       const version = r.stdout.trim().split('+')[0];
@@ -113,12 +112,12 @@ describeNative('NativeAOT Binary Tests', () => {
   });
 
   // ── Mail subcommand ─────────────────────────────────────────────────────
-  // Mail is the largest command group (12 subcommands). Each subcommand is
-  // a separate class; if any is missing, NativeAOT trimmed its registration.
+  // Mail is the largest command group (12 subcommands). Each subcommand is a separate class;
+  // if any is missing, NativeAOT trimmed its registration.
 
   describe('mail subcommand', () => {
-    // WHY: Exhaustive check of all 12 mail subcommands. A missing subcommand
-    // means the command class was trimmed or its [Command] attribute lost.
+    // WHY: Exhaustive check of all 12 mail subcommands. A missing subcommand means the command
+    // class was trimmed or its [Command] attribute lost.
     it('should show mail help with all commands', async () => {
       const r = await runNative('mail', '--help');
       expect(r.exitCode).toBe(0);
@@ -136,8 +135,8 @@ describeNative('NativeAOT Binary Tests', () => {
       expect(r.stdout).toContain('watch');
     });
 
-    // WHY: `mail watch` must behave identically to top-level `watch` so users
-    // can discover it from either path. Verifies the alias wiring survived AOT.
+    // WHY: `mail watch` must behave identically to top-level `watch` so users can discover it
+    // from either path. Verifies the alias wiring survived AOT.
     it('should support mail watch as alias for top-level watch', async () => {
       const r = await runNative('mail', 'watch', '--help');
       expect(r.exitCode).toBe(0);
@@ -150,8 +149,8 @@ describeNative('NativeAOT Binary Tests', () => {
   // Auth manages MSAL token lifecycle. If trimmed, users can't log in at all.
 
   describe('auth subcommand', () => {
-    // WHY: login/logout/status are the minimum viable auth surface. Missing
-    // any one means the MSAL integration was broken by AOT trimming.
+    // WHY: login/logout/status are the minimum viable auth surface. Missing any one means the
+    // MSAL integration was broken by AOT trimming.
     it('should show auth help', async () => {
       const r = await runNative('auth', '--help');
       expect(r.exitCode).toBe(0);
@@ -162,12 +161,12 @@ describeNative('NativeAOT Binary Tests', () => {
   });
 
   // ── Account subcommand ──────────────────────────────────────────────────
-  // Account management (add/remove/list) for multi-account support and
-  // delegate access via the --as flag.
+  // Account management (add/remove/list) for multi-account support and delegate access via
+  // the --as flag.
 
   describe('account subcommand', () => {
-    // WHY: Multi-account support is a core feature. If account subcommands
-    // are trimmed, users can't configure delegate access or switch accounts.
+    // WHY: Multi-account support is a core feature. If account subcommands are trimmed, users
+    // can't configure delegate access or switch accounts.
     it('should show account help', async () => {
       const r = await runNative('account', '--help');
       expect(r.exitCode).toBe(0);
@@ -178,12 +177,12 @@ describeNative('NativeAOT Binary Tests', () => {
   });
 
   // ── Calendar subcommand ─────────────────────────────────────────────────
-  // Calendar commands query Graph API for events. Verifies the command
-  // group and its subcommands (today/week) survived AOT trimming.
+  // Calendar commands query Graph API for events. Verifies the command group and its
+  // subcommands (today/week) survived AOT trimming.
 
   describe('calendar subcommand', () => {
-    // WHY: Calendar is a separate Graph API surface (events vs messages).
-    // Its serialization models differ from mail and are independently trimmable.
+    // WHY: Calendar is a separate Graph API surface (events vs messages). Its serialization
+    // models differ from mail and are independently trimmable.
     it('should show calendar help', async () => {
       const r = await runNative('calendar', '--help');
       expect(r.exitCode).toBe(0);
@@ -193,13 +192,13 @@ describeNative('NativeAOT Binary Tests', () => {
   });
 
   // ── Watch subcommand ────────────────────────────────────────────────────
-  // Watch uses delta queries for real-time mail monitoring. This command was
-  // historically missing from stale binaries, so we test it explicitly.
+  // Watch uses delta queries for real-time mail monitoring. This command was historically
+  // missing from stale binaries, so we test it explicitly.
 
   describe('watch subcommand', () => {
-    // WHY: Watch was the most common victim of stale binaries — it was added
-    // after initial release. Checks all key flags: --config, --interval,
-    // --jsonl (machine-readable output), and --validate (dry-run mode).
+    // WHY: Watch was the most common victim of stale binaries — it was added after initial
+    // release. Checks all key flags: --config, --interval, --jsonl (machine-readable output),
+    // and --validate (dry-run mode).
     it('should show watch help', async () => {
       const r = await runNative('watch', '--help');
       expect(r.exitCode).toBe(0);
@@ -210,9 +209,9 @@ describeNative('NativeAOT Binary Tests', () => {
       expect(r.stdout).toContain('--validate');
     });
 
-    // WHY: --validate must be accepted even without a config file so users
-    // can check `watch --help` without side effects. Catches argument-parsing
-    // regressions where the flag is treated as a required-value option.
+    // WHY: --validate must be accepted even without a config file so users can check
+    // `watch --help` without side effects. Catches argument-parsing regressions where the flag
+    // is treated as a required-value option.
     it('should accept --validate without a config file', async () => {
       const r = await runNative('watch', '--help');
       // Watch command should be recognized and show help
@@ -223,12 +222,12 @@ describeNative('NativeAOT Binary Tests', () => {
   });
 
   // ── Contacts subcommand ─────────────────────────────────────────────────
-  // Contacts is a minimal command group. Just verifies it renders help
-  // without crashing (no specific subcommands to enumerate yet).
+  // Contacts is a minimal command group. Just verifies it renders help without crashing (no
+  // specific subcommands to enumerate yet).
 
   describe('contacts subcommand', () => {
-    // WHY: Even a minimal command must render help without error. A crash
-    // here means the contacts Graph API models were trimmed by NativeAOT.
+    // WHY: Even a minimal command must render help without error. A crash here means the
+    // contacts Graph API models were trimmed by NativeAOT.
     it('should show contacts help', async () => {
       const r = await runNative('contacts', '--help');
       expect(r.exitCode).toBe(0);
@@ -236,12 +235,12 @@ describeNative('NativeAOT Binary Tests', () => {
   });
 
   // ── Global options ──────────────────────────────────────────────────────
-  // Options that apply across all commands. These are defined at the root
-  // command level and inherited by subcommands via System.CommandLine.
+  // Options that apply across all commands. These are defined at the root command level and
+  // inherited by subcommands via System.CommandLine.
 
   describe('global options', () => {
-    // WHY: -a is the short alias users type most often. If the alias binding
-    // is lost, every `-a work` invocation breaks with "unknown option."
+    // WHY: -a is the short alias users type most often. If the alias binding is lost, every
+    // `-a work` invocation breaks with "unknown option."
     it('should accept -a as alias for --account', async () => {
       const r = await runNative('mail', 'inbox', '-a', 'test-account');
       // Will fail auth, but should NOT fail with unrecognized option
@@ -249,22 +248,22 @@ describeNative('NativeAOT Binary Tests', () => {
       expect(r.stdout + r.stderr).not.toContain('Unknown option');
     });
 
-    // WHY: --json enables machine-readable output for scripting. If missing
-    // from help, the global option registration was broken.
+    // WHY: --json enables machine-readable output for scripting. If missing from help, the
+    // global option registration was broken.
     it('should accept --json flag', async () => {
       const r = await runNative('--help');
       expect(r.stdout).toContain('--json');
     });
 
-    // WHY: --verbose controls diagnostic logging. Must be visible in help
-    // so users know how to troubleshoot Graph API issues.
+    // WHY: --verbose controls diagnostic logging. Must be visible in help so users know how to
+    // troubleshoot Graph API issues.
     it('should accept --verbose flag', async () => {
       const r = await runNative('--help');
       expect(r.stdout).toContain('--verbose');
     });
 
-    // WHY: --format selects output format (text/json/markdown/html). Must
-    // match the Node.js implementation's output dispatch strategy pattern.
+    // WHY: --format selects output format (text/json/markdown/html). Must match the Node.js
+    // implementation's output dispatch strategy pattern.
     it('should accept --format flag', async () => {
       const r = await runNative('--help');
       expect(r.stdout).toContain('--format');
@@ -272,37 +271,36 @@ describeNative('NativeAOT Binary Tests', () => {
   });
 
   // ── Error handling ──────────────────────────────────────────────────────
-  // NativeAOT can surface raw .NET exceptions if error handling code is
-  // trimmed. These tests ensure user-facing errors are clean and actionable.
+  // NativeAOT can surface raw .NET exceptions if error handling code is trimmed. These tests
+  // ensure user-facing errors are clean and actionable.
 
   describe('error handling', () => {
-    // WHY: Unknown commands must exit non-zero so shell scripts detect
-    // failures. A zero exit code would silently mask typos.
+    // WHY: Unknown commands must exit non-zero so shell scripts detect failures. A zero exit
+    // code would silently mask typos.
     it('should exit non-zero for unknown commands', async () => {
       const r = await runNative('nonexistent');
       expect(r.exitCode).not.toBe(0);
     });
 
-    // WHY: NativeAOT can produce "Unhandled exception" + "System.Exception"
-    // when the top-level catch-all is trimmed. This is the #1 AOT failure mode.
+    // WHY: NativeAOT can produce "Unhandled exception" + "System.Exception" when the top-level
+    // catch-all is trimmed. This is the #1 AOT failure mode.
     it('should not crash with unhandled exception', async () => {
       const r = await runNative('nonexistent');
       expect(r.stderr).not.toContain('Unhandled exception');
       expect(r.stderr).not.toContain('System.Exception');
     });
 
-    // WHY: Auth failures are the most common real-world error. The binary
-    // must handle missing tokens gracefully, not crash with an unhandled
-    // exception from MSAL or the Graph client.
+    // WHY: Auth failures are the most common real-world error. The binary must handle missing
+    // tokens gracefully, not crash with an unhandled exception from MSAL or the Graph client.
     it('should give auth error for mail inbox without valid token', async () => {
       const r = await runNative('mail', 'inbox', '-a', 'nonexistent-account-xyz');
       expect(r.exitCode).not.toBe(0);
       expect(r.stderr + r.stdout).not.toContain('Unhandled exception');
     });
 
-    // WHY: Stack traces leak internal implementation details and confuse
-    // users. Checks for C# namespace prefixes, exception types, and async
-    // state machine artifacts (MoveNext) that indicate unformatted errors.
+    // WHY: Stack traces leak internal implementation details and confuse users. Checks for C#
+    // namespace prefixes, exception types, and async state machine artifacts (MoveNext) that
+    // indicate unformatted errors.
     it('should never show raw stack traces to the user', async () => {
       const r = await runNative('mail', 'inbox', '-a', 'nonexistent-account-xyz');
       const output = r.stdout + r.stderr;
@@ -312,9 +310,9 @@ describeNative('NativeAOT Binary Tests', () => {
       expect(output).not.toContain('MoveNext()');
     });
 
-    // WHY: Error messages must tell users HOW to fix the problem (e.g.,
-    // "Run `outlook-cli auth login`"). A raw exception gives no guidance.
-    // Uses a nonexistent account name to trigger a config-layer error.
+    // WHY: Error messages must tell users HOW to fix the problem (e.g., "Run `outlook-cli auth
+    // login`"). A raw exception gives no guidance. Uses a nonexistent account name to trigger
+    // a config-layer error.
     it('should show formatted error with fix suggestion for auth failures', async () => {
       // Use a nonexistent account to trigger a config error (account not found)
       const r = await runNative('mail', 'inbox', '--account', 'nonexistent-test-account');
@@ -330,13 +328,13 @@ describeNative('NativeAOT Binary Tests', () => {
   });
 
   // ── Feature parity with Node.js ─────────────────────────────────────────
-  // The C# binary must expose the same commands and subcommands as the
-  // Node.js reference implementation. Drift means users get different
-  // behavior depending on which binary they run.
+  // The C# binary must expose the same commands and subcommands as the Node.js reference
+  // implementation. Drift means users get different behavior depending on which binary
+  // they run.
 
   describe('feature parity with Node.js', () => {
-    // WHY: The Node.js CLI defines the canonical command surface. If the C#
-    // binary is missing any group, users switching implementations break.
+    // WHY: The Node.js CLI defines the canonical command surface. If the C# binary is missing
+    // any group, users switching implementations break.
     it('top-level help should list the same command groups', async () => {
       const r = await runNative('--help');
       for (const cmd of ['auth', 'account', 'mail', 'calendar', 'contacts', 'log', 'doctor', 'upgrade', 'watch']) {
@@ -344,8 +342,8 @@ describeNative('NativeAOT Binary Tests', () => {
       }
     });
 
-    // WHY: Mail has the most subcommands (12). Cross-checking against the
-    // Node.js list catches both missing commands and accidental renames.
+    // WHY: Mail has the most subcommands (12). Cross-checking against the Node.js list catches
+    // both missing commands and accidental renames.
     it('mail help should list the same subcommands', async () => {
       const r = await runNative('mail', '--help');
       for (const sub of ['inbox', 'read', 'search', 'draft', 'send', 'folders',
@@ -354,8 +352,8 @@ describeNative('NativeAOT Binary Tests', () => {
       }
     });
 
-    // WHY: `log` was added later and uses SQLite for operation history.
-    // search + summary subcommands exercise the DB query layer in AOT.
+    // WHY: `log` was added later and uses SQLite for operation history. search + summary
+    // subcommands exercise the DB query layer in AOT.
     it('log help should list search and summary subcommands', async () => {
       const r = await runNative('log', '--help');
       expect(r.exitCode).toBe(0);
@@ -363,23 +361,23 @@ describeNative('NativeAOT Binary Tests', () => {
       expect(r.stdout).toContain('summary');
     });
 
-    // WHY: `log search` with no args must return empty results (exit 0),
-    // not crash. Tests that SQLite initialization works in NativeAOT.
+    // WHY: `log search` with no args must return empty results (exit 0), not crash. Tests that
+    // SQLite initialization works in NativeAOT.
     it('log search should return without error', async () => {
       const r = await runNative('log', 'search');
       expect(r.exitCode).toBe(0);
     });
 
-    // WHY: `log summary` renders an aggregate report. Verifying the output
-    // contains "operations summary" proves the formatting layer wasn't trimmed.
+    // WHY: `log summary` renders an aggregate report. Verifying the output contains "operations
+    // summary" proves the formatting layer wasn't trimmed.
     it('log summary should return without error', async () => {
       const r = await runNative('log', 'summary');
       expect(r.exitCode).toBe(0);
       expect(r.stdout).toContain('operations summary');
     });
 
-    // WHY: `doctor` gathers runtime diagnostics (OS, .NET version, config
-    // paths). If it can't detect its own runtime, the AOT metadata is broken.
+    // WHY: `doctor` gathers runtime diagnostics (OS, .NET version, config paths). If it can't
+    // detect its own runtime, the AOT metadata is broken.
     it('doctor should show system health info', async () => {
       const r = await runNative('doctor');
       expect(r.exitCode).toBe(0);
