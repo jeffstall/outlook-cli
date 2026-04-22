@@ -117,6 +117,7 @@ export function validateTokenScopes(tokenOrResult, forbiddenList) {
         'Please re-register the Azure app without these scopes.'
       );
     }
+
     // Belt-and-suspenders: also decode and check the JWT if possible
     if (tokenOrResult.accessToken) {
       const jwtResult = checkScopes(tokenOrResult.accessToken, forbiddenList);

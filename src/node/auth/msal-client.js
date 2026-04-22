@@ -79,6 +79,7 @@ export async function createMsalClient(accountAlias, clientId, tenantId = 'commo
   const config = {
     auth: {
       clientId,
+
       // Authority determines which account types can authenticate. /common = personal +
       // work/school, /consumers = personal only, /organizations = work/school only,
       // /{tenant-id} = specific tenant
@@ -211,14 +212,17 @@ export async function acquireTokenSilently(msalClient, options = {}) {
       if (msg.includes('AADSTS50076') || msg.includes('AADSTS50079')) {
         return { result: null, reason: 'mfa_required' };
       }
+
       // Password changed (AADSTS50173)
       if (msg.includes('AADSTS50173')) {
         return { result: null, reason: 'password_changed' };
       }
+
       // Refresh token fully expired (AADSTS70043, AADSTS700082)
       if (msg.includes('AADSTS70043') || msg.includes('AADSTS700082')) {
         return { result: null, reason: 'refresh_token_expired' };
       }
+
       // AADSTS70000 has multiple sub-causes — check message text to differentiate
       if (msg.includes('AADSTS70000')) {
         if (msg.includes('unauthorized')) {
@@ -228,6 +232,7 @@ export async function acquireTokenSilently(msalClient, options = {}) {
           return { result: null, reason: 'rate_limited' };
         }
       }
+
       // Generic invalid_grant without a specific AADSTS code
       return { result: null, reason: 'refresh_token_expired' };
     }

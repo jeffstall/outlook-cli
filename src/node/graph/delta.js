@@ -191,6 +191,7 @@ export async function executeDeltaQuery(client, resourceKey, initialDeltaUrl, st
  */
 function isDeltaTokenExpired(err) {
   if (err.statusCode === 410 || err.statusCode === 404) return true;
+
   // GraphApiError stores the Graph error code in graphCode
   const graphCode = err.graphCode || err.graphError?.code || '';
   if (graphCode === 'resyncRequired') return true;

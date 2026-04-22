@@ -40,12 +40,14 @@
 const PII_PATTERNS = [
   {
     type: 'email',
+
     // Simplified RFC 5322: local@domain.tld
     // Avoids matching CSS selectors, URLs, or code references
     regex: /\b[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}\b/g,
   },
   {
     type: 'cc',
+
     // Credit card numbers: 13-19 digits, optionally separated by spaces or dashes
     // Patterns: Visa (4xxx), MC (5xxx/2xxx), Amex (3[47]xx), Discover (6xxx)
     regex: /\b(?:4[0-9]{3}|5[1-5][0-9]{2}|3[47][0-9]{2}|6(?:011|5[0-9]{2}))[- ]?[0-9]{4}[- ]?[0-9]{4}[- ]?[0-9]{1,7}\b/g,
@@ -69,6 +71,7 @@ const PII_PATTERNS = [
   },
   {
     type: 'ssn',
+
     // US Social Security Numbers: XXX-XX-XXXX
     // Must have dashes to reduce false positives with other number patterns
     regex: /\b[0-9]{3}-[0-9]{2}-[0-9]{4}\b/g,
@@ -80,17 +83,20 @@ const PII_PATTERNS = [
   },
   {
     type: 'phone',
+
     // International and US phone numbers
     // Matches: +1-555-123-4567, (555) 123-4567, 555.123.4567, +44 20 7946 0958
     regex: /(?:\+?1[-.\s]?)?\(?[2-9][0-9]{2}\)?[-.\s]?[0-9]{3}[-.\s]?[0-9]{4}\b|\+[1-9][0-9]{0,2}[-.\s]?[0-9]{2,4}[-.\s]?[0-9]{3,4}[-.\s]?[0-9]{3,5}\b/g,
   },
   {
     type: 'ip',
+
     // IPv4 addresses (not matching version numbers like 1.2.3 or common numbers)
     regex: /\b(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\b/g,
     validate: (match) => {
       // Exclude common non-IP patterns like version numbers
       const parts = match.split('.').map(Number);
+
       // All zeros or all 255s are not real IPs
       if (parts.every(p => p === 0) || parts.every(p => p === 255)) return false;
       return true;
@@ -98,22 +104,26 @@ const PII_PATTERNS = [
   },
   {
     type: 'key',
+
     // GitHub personal access tokens
     regex: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{36,255}\b/g,
   },
   {
     type: 'key',
+
     // AWS access key IDs
     regex: /\bAKIA[0-9A-Z]{16}\b/g,
   },
   {
     type: 'key',
+
     // Generic long hex strings (32+ chars) that look like API keys/tokens
     // Must be standalone (not part of a URL path or Graph ID)
     regex: /\b[0-9a-f]{32,64}\b/gi,
     validate: (match) => {
       // Exclude common non-key hex strings (all same digit, sequential)
       if (/^(.)\1+$/.test(match)) return false;
+
       // Must have reasonable entropy (not just "0000...0001")
       const unique = new Set(match.toLowerCase()).size;
       return unique >= 6;
@@ -134,6 +144,7 @@ const PII_PATTERNS = [
 export function createRedactor() {
   /** @type {Map<string, string>} original → token */
   const forwardMap = new Map();
+
   /** @type {Map<string, string>} token → original */
   const reverseMap = new Map();
   let nextId = 1;

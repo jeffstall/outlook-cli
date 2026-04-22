@@ -363,9 +363,11 @@ export function runUpgrade() {
       break;
 
     case 'needs_migration':
+
       // Trigger database migration by importing and calling getDatabase
       try {
         const { getDatabase, closeDatabase } = require('../db/database.js');
+
         // getDatabase() runs migrations automatically
         getDatabase();
         closeDatabase();

@@ -49,6 +49,7 @@ export function registerTelemetryCommands(program) {
           limit,
           event: options.event,
         });
+
         // Populate buffer from DB so getSummary() works correctly
         if (collector.buffer.length === 0) {
           collector.buffer = collector.export({ fromDb: true, limit: 1000 });

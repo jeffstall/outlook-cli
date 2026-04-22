@@ -53,6 +53,7 @@ export function saveResultIds(items, accountAlias, type) {
     count: items.length,
     ids: mapping,
   };
+
   // Only include accountAlias and type if provided — backward compatibility
   // with older code that doesn't pass them yet.
   if (accountAlias) data.accountAlias = accountAlias;
@@ -99,6 +100,7 @@ export function resolveId(idOrShort) {
       console.error(`Error: ${cleaned} not found in last results (had ${data.count} items). Run a list command again.`);
       process.exit(1);
     }
+
     // Return the account that produced these results so the calling command can
     // automatically use the right account without requiring --account again.
     return { id: fullId, accountAlias: data.accountAlias || null };

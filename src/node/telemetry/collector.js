@@ -53,6 +53,7 @@ export class TelemetryCollector {
       timestamp: new Date().toISOString(),
       ...event,
     };
+
     // Ring buffer: add to end, evict from front if over capacity
     this.buffer.push(entry);
     if (this.buffer.length > this.bufferSize) {
@@ -168,6 +169,7 @@ export class TelemetryCollector {
       sql += ' ORDER BY timestamp DESC';
       if (options.limit) { sql += ' LIMIT ?'; params.push(options.limit); }
       const rows = this.db.prepare(sql).all(...params);
+
       // Map snake_case DB columns to camelCase JS properties
       return rows.map(r => {
         const meta = r.metadata ? JSON.parse(r.metadata) : {};

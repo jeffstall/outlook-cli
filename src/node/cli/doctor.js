@@ -70,6 +70,7 @@ export async function runDoctor(opts = {}) {
   } catch (err) {
     checks.push({ name: 'Accounts file', status: 'fail', message: err.message,
       fix: 'Check accounts.json for syntax errors, or delete it and reconfigure.' });
+
     // Can't continue checking accounts
     return { checks };
   }

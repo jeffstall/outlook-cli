@@ -312,6 +312,7 @@ async function preflightDeviceCodeCheck(clientId, authority, scopes, options) {
       console.error('');
       throw new Error(`Device code request failed: ${errBody.error || 'unknown'} — ${firstLine}`);
     }
+
     // If we get here, the endpoint returned 200 with a valid device code.
     // We discard it — MSAL will request its own. We just wanted to verify
     // the endpoint works before handing off to MSAL.
@@ -319,6 +320,7 @@ async function preflightDeviceCodeCheck(clientId, authority, scopes, options) {
     if (err.message.startsWith('Device code request failed:') || err.correctTenant) {
       throw err; // Re-throw our own errors
     }
+
     // Network error (DNS failure, timeout, etc.) — let MSAL try anyway.
     // The pre-flight is a best-effort diagnostic, not a gate.
     if (options.verbose) {

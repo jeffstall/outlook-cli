@@ -53,6 +53,7 @@ export function htmlToText(html) {
   text = text.replace(/<a[^>]+href="([^"]*)"[^>]*>([^<]*)<\/a>/gi, (_, url, linkText) => {
     const trimmedText = linkText.trim();
     const trimmedUrl = url.trim();
+
     // Skip if link text IS the URL (common in emails)
     if (trimmedText === trimmedUrl || trimmedText === '') return trimmedUrl;
     return `${trimmedText} (${trimmedUrl})`;

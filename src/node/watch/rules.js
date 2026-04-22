@@ -93,6 +93,7 @@ function matchMailCondition(event, key, expected) {
     case 'importance':
       return (event.importance || '').toLowerCase() === String(expected).toLowerCase();
     default:
+
       // Unknown condition — ignore (don't fail)
       return true;
   }

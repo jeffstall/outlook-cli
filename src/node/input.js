@@ -100,10 +100,12 @@ export async function resolveBody(options) {
   if (options.bodyFile) {
     const { readFile } = await import('fs/promises');
     content = await readFile(options.bodyFile, 'utf-8');
+
     // Auto-detect HTML from file extension if not explicitly set
     if (!options.bodyContentType && (options.bodyFile.endsWith('.html') || options.bodyFile.endsWith('.htm'))) {
       contentType = 'HTML';
     }
+
     // Auto-detect markdown template from .md extension. When a .md file is used as body-file,
     // convert it to email-safe HTML. Template variables from --template-vars or templateVars in
     // JSON input are substituted before conversion. This enables rich email composition from

@@ -19,6 +19,7 @@ const DB_PATH = join(CONFIG_DIR, 'outlook-cli.db');
 let _db = null;
 
 const migrations = [
+
   // Version 1: Operations log + delta state + cache metadata
   (db) => {
     db.exec(`

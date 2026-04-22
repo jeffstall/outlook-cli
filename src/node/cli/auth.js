@@ -42,6 +42,7 @@ export function registerAuthCommands(program) {
 
       try {
         let account = manager.getAccount(accountAlias);
+
         // Resolve tenant with fallback chain: CLI flag > saved account > default
         let tenantId = options.tenant || account?.tenantId || 'common';
         const clientId = options.clientId || account?.clientId || process.env.OUTLOOK_CLI_CLIENT_ID;
@@ -116,6 +117,7 @@ export function registerAuthCommands(program) {
           console.error(`Login failed: ${msg}`);
         }
         if (globalOpts.verbose) console.error(err);
+
         // Use exitCode instead of process.exit() to let pending async handles
         // (e.g., MSAL HTTP requests, token cache writes) close cleanly before
         // the Node.js process exits. process.exit() would terminate immediately.

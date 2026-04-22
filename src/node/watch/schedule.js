@@ -182,6 +182,7 @@ function allValues(min, max) {
  */
 function computeNextCronRun(parsed) {
   const now = new Date();
+
   // Start from the next minute boundary
   const candidate = new Date(now);
   candidate.setSeconds(0, 0);

@@ -112,6 +112,7 @@ export function getAlias(name) {
 export function resolveAlias(nameOrEmail) {
   if (!nameOrEmail) return nameOrEmail;
   const trimmed = nameOrEmail.trim();
+
   // "@" presence is the heuristic that distinguishes emails from alias names
   if (trimmed.includes('@')) return trimmed;
 

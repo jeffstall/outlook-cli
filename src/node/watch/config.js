@@ -113,6 +113,7 @@ function validateWatch(watch, index, seenIds) {
   if (!watch.schedule || typeof watch.schedule !== 'string') {
     throw new Error(`watches[${index}]: "schedule" is required and must be a string`);
   }
+
   // Validate schedule string parses correctly
   parseSchedule(watch.schedule);
 

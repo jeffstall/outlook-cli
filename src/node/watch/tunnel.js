@@ -157,6 +157,7 @@ function killProcess(child) {
   try {
     if (!child.killed) {
       child.kill('SIGTERM');
+
       // Force kill after 5 seconds if it doesn't exit
       setTimeout(() => {
         if (!child.killed) child.kill('SIGKILL');

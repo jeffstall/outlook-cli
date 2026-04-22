@@ -96,6 +96,7 @@ export function createCachePlugin(accountAlias) {
       if (cacheContext.cacheHasChanged) {
         const serialized = cacheContext.tokenCache.serialize();
         const encryptedData = encrypt(serialized, passphrase);
+
         // Atomic write: write to a unique temp file then rename to prevent corruption when
         // multiple CLI processes access the cache concurrently.
         const tmpFile = cacheFile + `.tmp.${process.pid}.${randomBytes(4).toString('hex')}`;

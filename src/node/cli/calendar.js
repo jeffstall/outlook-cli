@@ -154,6 +154,7 @@ export function registerCalendarCommands(program) {
 
       const resolved = resolveId(rawId);
       const id = resolved.id;
+
       // Use the stored account from last-results when the user passed a short index and didn't explicitly specify --account.
       if (resolved.accountAlias && !globalOpts.account) {
         globalOpts.account = resolved.accountAlias;
@@ -271,6 +272,7 @@ export function registerCalendarCommands(program) {
 
       const resolved = resolveId(rawId);
       const id = resolved.id;
+
       // Use the stored account from last-results when the user passed a short index and didn't explicitly specify --account.
       if (resolved.accountAlias && !globalOpts.account) {
         globalOpts.account = resolved.accountAlias;

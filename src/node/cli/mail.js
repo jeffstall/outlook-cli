@@ -99,6 +99,7 @@ function parseRecipients(value, accountEmail) {
       return { emailAddress: { address: resolved } };
     });
   }
+
   // String path: split on comma, resolve each token, then convert
   return value.split(',').map(token => {
     const resolved = resolveRecipientToken(token, accountEmail);
@@ -244,6 +245,7 @@ export function registerMailCommands(program) {
       });
       const resolved = resolveId(messageId || opts.messageId);
       const id = resolved.id;
+
       // If resolveId returned an account (short ID lookup) and user didn't explicitly pass --account, use the stored account so the command targets the right mailbox automatically.
       if (resolved.accountAlias && !globalOpts.account) {
         globalOpts.account = resolved.accountAlias;
@@ -307,6 +309,7 @@ export function registerMailCommands(program) {
           const { redacted } = redactor.redact(message.subject);
           message.subject = redacted;
         }
+
         // Include mapping in JSON output for agent round-trips
         if (globalOpts.format === 'json') {
           message._redactionMapping = redactor.getMapping();
@@ -450,6 +453,7 @@ export function registerMailCommands(program) {
       const globalOpts = program.opts();
       const resolved = resolveId(messageId);
       const id = resolved.id;
+
       // If resolveId returned an account (short ID lookup) and user didn't explicitly pass --account, use the stored account so the command targets the right mailbox automatically.
       if (resolved.accountAlias && !globalOpts.account) {
         globalOpts.account = resolved.accountAlias;
@@ -467,6 +471,7 @@ export function registerMailCommands(program) {
       const globalOpts = program.opts();
       const resolved = resolveId(messageId);
       const msgId = resolved.id;
+
       // If resolveId returned an account (short ID lookup) and user didn't explicitly pass --account, use the stored account so the command targets the right mailbox automatically.
       if (resolved.accountAlias && !globalOpts.account) {
         globalOpts.account = resolved.accountAlias;
@@ -594,6 +599,7 @@ export function registerMailCommands(program) {
             const fileData = readFileSync(filePath);
             const fileName = basename(filePath);
             const ext = extname(filePath).toLowerCase();
+
             // Common MIME type mapping for frequently-attached file types
             const mimeTypes = {
               '.pdf': 'application/pdf', '.doc': 'application/msword',
@@ -681,6 +687,7 @@ export function registerMailCommands(program) {
 
       const resolved = resolveId(messageId || opts.messageId);
       const id = resolved.id;
+
       // If resolveId returned an account (short ID lookup) and user didn't explicitly pass --account, use the stored account so the command targets the right mailbox automatically.
       if (resolved.accountAlias && !globalOpts.account) {
         globalOpts.account = resolved.accountAlias;
@@ -755,6 +762,7 @@ export function registerMailCommands(program) {
 
       const resolved = resolveId(messageId || opts.messageId);
       const id = resolved.id;
+
       // If resolveId returned an account (short ID lookup) and user didn't explicitly pass --account, use the stored account so the command targets the right mailbox automatically.
       if (resolved.accountAlias && !globalOpts.account) {
         globalOpts.account = resolved.accountAlias;
@@ -814,6 +822,7 @@ export function registerMailCommands(program) {
       const opts = mergeInput(jsonInput, { folder: options.folder, yes: options.yes });
       const resolved = resolveId(messageId || opts.messageId);
       const id = resolved.id;
+
       // If resolveId returned an account (short ID lookup) and user didn't explicitly pass --account, use the stored account so the command targets the right mailbox automatically.
       if (resolved.accountAlias && !globalOpts.account) {
         globalOpts.account = resolved.accountAlias;
@@ -854,6 +863,7 @@ export function registerMailCommands(program) {
       const opts = mergeInput(jsonInput, { unflag: options.unflag });
       const resolved = resolveId(messageId || opts.messageId);
       const id = resolved.id;
+
       // If resolveId returned an account (short ID lookup) and user didn't explicitly pass --account, use the stored account so the command targets the right mailbox automatically.
       if (resolved.accountAlias && !globalOpts.account) {
         globalOpts.account = resolved.accountAlias;
@@ -884,6 +894,7 @@ export function registerMailCommands(program) {
       const opts = mergeInput(jsonInput, { unread: options.unread });
       const resolved = resolveId(messageId || opts.messageId);
       const id = resolved.id;
+
       // If resolveId returned an account (short ID lookup) and user didn't explicitly pass --account, use the stored account so the command targets the right mailbox automatically.
       if (resolved.accountAlias && !globalOpts.account) {
         globalOpts.account = resolved.accountAlias;
@@ -918,6 +929,7 @@ export function registerMailCommands(program) {
       const opts = mergeInput(jsonInput, { yes: options.yes });
       const resolved = resolveId(messageId || opts.messageId);
       const id = resolved.id;
+
       // If resolveId returned an account (short ID lookup) and user didn't explicitly pass --account, use the stored account so the command targets the right mailbox automatically.
       if (resolved.accountAlias && !globalOpts.account) {
         globalOpts.account = resolved.accountAlias;
@@ -965,6 +977,7 @@ export function registerMailCommands(program) {
       const opts = mergeInput(jsonInput, { yes: options.yes });
       const resolved = resolveId(messageId || opts.messageId);
       const id = resolved.id;
+
       // If resolveId returned an account (short ID lookup) and user didn't explicitly pass --account, use the stored account so the command targets the right mailbox automatically.
       if (resolved.accountAlias && !globalOpts.account) {
         globalOpts.account = resolved.accountAlias;

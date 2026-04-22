@@ -84,6 +84,7 @@ export function substituteVariables(template, templateVars) {
     if (Object.prototype.hasOwnProperty.call(templateVars, varName)) {
       return escapeHtml(String(templateVars[varName]));
     }
+
     // Leave unresolved variables as-is so the user can see what's missing
     return match;
   });
@@ -129,6 +130,7 @@ export function markdownToHtml(markdown) {
   const codeBlocks = [];
   html = html.replace(/```(\w*)\n([\s\S]*?)```/g, (_match, _lang, code) => {
     const idx = codeBlocks.length;
+
     // Escape HTML inside code blocks so <div> etc. render as text
     codeBlocks.push(escapeHtml(code.replace(/\n$/, '')));
     return `\n%%CODEBLOCK_${idx}%%\n`;
@@ -231,6 +233,7 @@ function processLists(text) {
     // WHY NOT JUST *: We check for "* " (with space) to avoid matching horizontal rules (***)
     // or bold markers (**)
     const ulMatch = line.match(/^[\t ]*[-*]\s+(.+)/);
+
     // Ordered list item: starts with digits, dot, space
     const olMatch = line.match(/^[\t ]*(\d+)\.\s+(.+)/);
 

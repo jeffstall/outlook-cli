@@ -108,6 +108,7 @@ class GraphClient {
    */
   async getToken() {
     const now = Date.now();
+
     // Use cached token if it's still valid (with 60s safety buffer)
     if (this._cachedToken && now < this._tokenExpiry - 60_000) {
       return this._cachedToken;
@@ -253,6 +254,7 @@ class GraphClient {
    */
   async request(method, path, body, options = {}) {
     const maxRetries = options.maxRetries ?? 2;
+
     // Support both relative paths (/me/messages) and full URLs (@odata.nextLink)
     const url = path.startsWith('http') ? path : `${GRAPH_BASE}${path}`;
     const timeoutMs = options.timeout ?? 30_000;

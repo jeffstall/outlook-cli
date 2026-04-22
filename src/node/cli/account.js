@@ -199,6 +199,7 @@ export function registerAccountCommands(program) {
                 clearTimeout(timeout);
                 if (resp.ok) {
                   bridgeStatus = '✓ healthy';
+
                   // WHY parse health JSON: the bridge returns the Outlook user's email
                   // in the health response so we can display it without separate auth.
                   const json = await resp.json();
@@ -216,11 +217,13 @@ export function registerAccountCommands(program) {
               }
             }
             const accountTag = acct.bridgeAccount ? ` → ${acct.bridgeAccount}` : '';
+
             // WHY show host:port (not full URL): keeps the provider column compact.
             let hostPort = '';
             if (acct.bridgeUrl) {
               try { const u = new URL(acct.bridgeUrl); hostPort = u.host; } catch { hostPort = acct.bridgeUrl; }
             }
+
             // WHY fallback chain: live email → cached email → "(bridge)"
             // WHY filter placeholder: legacy bridge accounts stored "(not yet authenticated)"
             const cachedEmail = acct.email === '(not yet authenticated)' ? null : acct.email;

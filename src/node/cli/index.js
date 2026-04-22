@@ -37,8 +37,10 @@ export function createProgram() {
     .name('outlook-cli')
     .description('Cross-platform CLI for Microsoft Outlook via Graph API')
     .version(`${versionInfo.version} (node)`)
+
     // --account selects which authenticated account to use (each has its own token cache)
     .option('-a, --account <alias>', 'use specific account (default: default account)')
+
     // --as enables delegate access: Graph API calls target /users/{email} instead of /me
     .option('--as <email>', 'access another user\'s mailbox as delegate')
     .option('--format <type>', 'output format: text, json, markdown, html (default: text)')

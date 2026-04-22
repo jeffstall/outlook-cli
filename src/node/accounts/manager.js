@@ -108,6 +108,7 @@ class AccountManager {
       ...info,
       alias,
     };
+
     // Set default if this is the first account
     if (!this.data.defaultAccount) {
       this.data.defaultAccount = alias;

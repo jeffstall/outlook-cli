@@ -21,6 +21,7 @@
 
 // Max subscription duration: 4230 minutes (~2.94 days) for mail messages
 const MAX_SUBSCRIPTION_MINUTES = 4230;
+
 // Renew when 2 hours remain
 const RENEWAL_BUFFER_MINUTES = 120;
 
