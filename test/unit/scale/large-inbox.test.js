@@ -9,13 +9,29 @@
  * - Pagination simulation with mock Graph API nextLink responses
  * - Short IDs (display indices) don't collide at scale
  * - Memory usage stays reasonable with large datasets
+ *
+ * HOW TO DEBUG:
+ *   npx vitest run test/unit/scale/large-inbox.test.js
+ *   # Memory tests benefit from --expose-gc:
+ *   node --expose-gc ./node_modules/.bin/vitest run test/unit/scale/large-inbox.test.js
+ *
+ * RELATED FILES:
+ *   src/node/output/formatter.js        — mailList, mailDetail, folderList
+ *   test/stress/fixtures/generate-mail.js — generateMessages,
+ *                                           generateLargeBodyMessage helpers
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { generateMessages, generateLargeBodyMessage } from '../../stress/fixtures/generate-mail.js';
 import { mailList, mailDetail, folderList } from '../../../src/node/output/formatter.js';
 
+// ── 1000+ Message Formatting ─────────────────────────────────────────────────
+// Verifies that mailList/mailDetail don't silently truncate, crash, or corrupt
+// output when given realistic inbox sizes (1000–2000 messages).
+
 describe('large-inbox: 1000+ message formatting', () => {
+  // WHY: A user with a busy inbox easily has 1000+ messages in a folder.
+  // mailList must not throw, truncate, or produce empty output at this scale.
   it('should format 1000 messages without error', () => {
     const messages = generateMessages(1000);
     const output = mailList(messages);
@@ -28,6 +44,8 @@ describe('large-inbox: 1000+ message formatting', () => {
     expect(lines.length).toBeGreaterThanOrEqual(1000);
   });
 
+  // WHY: Doubles the baseline to catch O(n²) rendering or string-concat
+  // pathologies that only surface with larger datasets.
   it('should format 2000 messages without error', () => {
     const messages = generateMessages(2000);
     const output = mailList(messages);
@@ -37,6 +55,9 @@ describe('large-inbox: 1000+ message formatting', () => {
     expect(lines.length).toBeGreaterThanOrEqual(2000);
   });
 
+  // WHY: The footer "N message(s)" count is the only user-visible proof that
+  // no messages were silently dropped during formatting. 1500 is an odd size
+  // that is unlikely to match an off-by-one boundary.
   it('should include correct message count in footer', () => {
     const messages = generateMessages(1500);
     const output = mailList(messages);
@@ -44,6 +65,8 @@ describe('large-inbox: 1000+ message formatting', () => {
     expect(output).toContain('1500 message(s)');
   });
 
+  // WHY: Users reference messages by their display index (#1, #2, …).
+  // If indices skip or repeat, the wrong message gets acted on.
   it('should display correct indices #1 through #1000', () => {
     const messages = generateMessages(1000);
     const output = mailList(messages);
@@ -56,6 +79,9 @@ describe('large-inbox: 1000+ message formatting', () => {
     expect(lines.length).toBeGreaterThanOrEqual(1000);
   });
 
+  // WHY: mailDetail is called per-message when users read mail. It must render
+  // correctly for every message, not just the first/last. Iterating 100 catches
+  // state leaks between successive calls (e.g., shared buffers).
   it('should handle mailDetail for each of 100 messages', () => {
     const messages = generateMessages(100);
     for (const msg of messages) {
@@ -66,6 +92,11 @@ describe('large-inbox: 1000+ message formatting', () => {
     }
   });
 });
+
+// ── Pagination Simulation ────────────────────────────────────────────────────
+// Graph API returns at most ~250 messages per page. These tests simulate the
+// multi-page fetch loop in GraphClient.getAllPages to verify that all items
+// are collected, limits are respected, and termination conditions work.
 
 describe('large-inbox: pagination simulation', () => {
   let mockFetch;
@@ -90,6 +121,9 @@ describe('large-inbox: pagination simulation', () => {
     };
   }
 
+  // WHY: The most common pagination scenario — multiple full pages followed by
+  // a final page without @odata.nextLink. Verifies no messages are lost at
+  // page boundaries and that IDs stay unique across pages.
   it('should collect all items across multiple pages', async () => {
     // Simulate a client.getAllPages-like flow with 5 pages of 200 messages each
     const pages = [];
@@ -119,6 +153,9 @@ describe('large-inbox: pagination simulation', () => {
     expect(ids.size).toBe(1000);
   });
 
+  // WHY: Without a maxPages guard, a mailbox with millions of messages could
+  // paginate indefinitely, exhausting memory or hitting rate limits. This
+  // confirms the client stops after the configured page cap.
   it('should respect maxPages limit', async () => {
     const maxPages = 3;
     let pagesProcessed = 0;
@@ -141,6 +178,9 @@ describe('large-inbox: pagination simulation', () => {
     expect(allValues).toHaveLength(150);
   });
 
+  // WHY: The absence of @odata.nextLink is the canonical Graph API signal that
+  // there are no more pages. If the client ignores this, it will re-fetch the
+  // last page or throw on a null URL.
   it('should stop pagination when no nextLink', async () => {
     const allValues = [];
 
@@ -160,6 +200,9 @@ describe('large-inbox: pagination simulation', () => {
     expect(allValues).toHaveLength(35);
   });
 
+  // WHY: Graph API can return an empty value array on the last page if items
+  // were deleted between requests. The client must treat this as end-of-data,
+  // not loop forever or crash on zero-length arrays.
   it('should handle empty pages gracefully', async () => {
     const allValues = [];
 
@@ -177,7 +220,13 @@ describe('large-inbox: pagination simulation', () => {
   });
 });
 
+// ── Short ID Uniqueness at Scale ─────────────────────────────────────────────
+// Users type short numeric IDs (e.g., `outlook-cli mail read 42`) to act on
+// messages. If IDs collide or skip, the wrong message gets read/moved/deleted.
+
 describe('large-inbox: short ID uniqueness at scale', () => {
+  // WHY: Each data row must start with a sequential numeric index. Missing or
+  // duplicate indices mean the user cannot reliably reference a message.
   it('should assign sequential indices to all messages', () => {
     const messages = generateMessages(1000);
     const output = mailList(messages);
@@ -188,6 +237,8 @@ describe('large-inbox: short ID uniqueness at scale', () => {
     expect(dataLines).toHaveLength(1000);
   });
 
+  // WHY: 5× the baseline stresses string formatting and index width growth
+  // (4-digit indices). Catches off-by-one in column alignment at scale.
   it('should handle 5000 messages with data lines for each', () => {
     const messages = generateMessages(5000);
     const output = mailList(messages);
@@ -197,6 +248,9 @@ describe('large-inbox: short ID uniqueness at scale', () => {
     expect(dataLines).toHaveLength(5000);
   });
 
+  // WHY: generateMessages uses UUIDs for Graph API IDs. This confirms the
+  // fixture itself produces unique IDs — a collision here would silently
+  // invalidate every test that relies on ID uniqueness.
   it('should have unique Graph API IDs across generated messages', () => {
     const messages = generateMessages(2000);
     const ids = new Set(messages.map(m => m.id));
@@ -204,7 +258,15 @@ describe('large-inbox: short ID uniqueness at scale', () => {
   });
 });
 
+// ── Memory Usage ─────────────────────────────────────────────────────────────
+// Guards against memory regressions. Large inbox formatting must not leak
+// buffers or build intermediate structures that blow up heap usage. Thresholds
+// are generous (200 MB / 500 MB) to avoid flaky CI failures.
+
 describe('large-inbox: memory usage', () => {
+  // WHY: 5000 messages is a realistic "large folder" size. If formatting
+  // allocates per-message buffers without releasing them, heap growth will
+  // exceed 200 MB — the canary for an O(n) space regression.
   it('should keep memory growth under 200MB for 5000 messages', () => {
     // Force GC if available to get a clean baseline
     if (global.gc) global.gc();
@@ -220,6 +282,9 @@ describe('large-inbox: memory usage', () => {
     expect(growthMB).toBeLessThan(200);
   });
 
+  // WHY: 10 000 messages is the upper bound we aim to support without
+  // requiring streaming. The 500 MB cap ensures the CLI stays usable on
+  // machines with 2 GB+ free RAM — a reasonable minimum for a dev tool.
   it('should handle 10000 messages without exceeding 500MB growth', () => {
     if (global.gc) global.gc();
 
@@ -232,6 +297,9 @@ describe('large-inbox: memory usage', () => {
     expect(growthMB).toBeLessThan(500);
   });
 
+  // WHY: Some emails contain enormous HTML bodies (newsletters, embedded
+  // images as data URIs). mailDetail must render the full body without
+  // truncation or OOM. 500 KB is a realistic upper bound for rich HTML mail.
   it('should handle messages with large bodies', () => {
     const largeMsg = generateLargeBodyMessage(500_000); // 500KB body
     const detail = mailDetail(largeMsg);

@@ -1,5 +1,32 @@
 /**
- * Tests for the Microsoft Graph subscription manager.
+ * PURPOSE: Validates the Microsoft Graph webhook subscription lifecycle —
+ *          creation, renewal, deletion, automatic renewal scheduling, and
+ *          resource path construction for mail and calendar endpoints.
+ *
+ * WHAT'S TESTED:
+ *   - createSubscription: POSTs to /subscriptions with correct changeType,
+ *     notificationUrl, clientState, and expiration clamped to Graph API's
+ *     4230-minute maximum for mail resources.
+ *   - renewSubscription: PATCHes an existing subscription with a fresh
+ *     expiration to keep it alive beyond the original window.
+ *   - deleteSubscription: DELETEs a subscription, gracefully swallowing 404s
+ *     so teardown never throws on already-removed subscriptions.
+ *   - startRenewalTimer: schedules automatic PATCH renewal 2 hours before
+ *     expiry, surfaces failures via onError callback, and stops cleanly.
+ *   - buildMailResource / buildCalendarResource: construct the correct Graph
+ *     API resource paths for own-account (/me) vs delegate (/users/{email})
+ *     access, defaulting to Inbox for mail.
+ *
+ * HOW TO DEBUG:
+ *   npx vitest run test/unit/watch/subscription.test.js
+ *   npx vitest run -t "should set expiration within valid range"
+ *   Fake-timer tests: if renewal timing is wrong, check the 2-hour buffer
+ *   constant in subscription.js and the timer math here.
+ *
+ * RELATED FILES:
+ *   - src/node/watch/subscription.js   (module under test)
+ *   - src/node/watch/webhook-server.js  (receives notifications from subs)
+ *   - src/node/watch/watcher.js         (orchestrates webhook-mode subs)
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -26,7 +53,12 @@ describe('subscription', () => {
     vi.restoreAllMocks();
   });
 
+  // ── createSubscription ────────────────────────────────────────────────
+
   describe('createSubscription', () => {
+    // WHY: Verifies the happy-path POST payload — changeType, notificationUrl,
+    // clientState, and resource must all reach the Graph API exactly as passed,
+    // so a typo in field mapping doesn't silently break webhook delivery.
     it('should create a mail subscription', async () => {
       const expectedSub = {
         id: 'sub-123',
@@ -56,6 +88,9 @@ describe('subscription', () => {
       );
     });
 
+    // WHY: Graph API rejects subscriptions with expirationDateTime beyond
+    // 4230 minutes for mail resources.  This proves the module clamps the
+    // value to the maximum, preventing 400 errors at runtime.
     it('should set expiration within valid range', async () => {
       mockClient.request.mockImplementation((_method, _path, body) => {
         const expiry = new Date(body.expirationDateTime);
@@ -76,7 +111,12 @@ describe('subscription', () => {
     });
   });
 
+  // ── renewSubscription ─────────────────────────────────────────────────
+
   describe('renewSubscription', () => {
+    // WHY: Renewal extends a subscription's lifetime by PATCHing a new
+    // expirationDateTime.  Getting the HTTP method or URL wrong would
+    // silently create a duplicate subscription instead of extending it.
     it('should PATCH subscription with new expiration', async () => {
       const updatedSub = {
         id: 'sub-123',
@@ -97,7 +137,12 @@ describe('subscription', () => {
     });
   });
 
+  // ── deleteSubscription ────────────────────────────────────────────────
+
   describe('deleteSubscription', () => {
+    // WHY: Ensures the correct HTTP verb and subscription-specific URL are
+    // used; a wrong path would leave orphaned subscriptions consuming the
+    // tenant's limited subscription quota.
     it('should DELETE subscription', async () => {
       mockClient.request.mockResolvedValue(undefined);
 
@@ -109,6 +154,9 @@ describe('subscription', () => {
       );
     });
 
+    // WHY: During shutdown a subscription may already be gone (expired or
+    // deleted by another process).  Swallowing the error prevents teardown
+    // crashes from masking the real reason the watcher stopped.
     it('should not throw on delete failure', async () => {
       mockClient.request.mockRejectedValue(new Error('Not Found'));
 
@@ -116,7 +164,13 @@ describe('subscription', () => {
     });
   });
 
+  // ── startRenewalTimer ─────────────────────────────────────────────────
+
   describe('startRenewalTimer', () => {
+    // WHY: The 2-hour buffer before expiry gives the renewal request time
+    // to complete even under transient failures.  This test proves the
+    // timer fires at the right offset, not too early (wasting quota) or
+    // too late (letting the subscription lapse).
     it('should schedule renewal before expiry', async () => {
       vi.useFakeTimers();
 
@@ -151,6 +205,9 @@ describe('subscription', () => {
       vi.useRealTimers();
     });
 
+    // WHY: If renewal fails silently the watcher would keep running with
+    // an expired subscription, missing all new notifications.  The
+    // onError callback lets the watcher re-register or alert the user.
     it('should call onError when renewal fails', async () => {
       vi.useFakeTimers();
 
@@ -175,6 +232,10 @@ describe('subscription', () => {
       vi.useRealTimers();
     });
 
+    // WHY: On graceful shutdown the timer must release its resources so
+    // the process can exit.  This also verifies getSubscription() still
+    // returns data after stop — callers may need the subscription id for
+    // a final deleteSubscription call.
     it('should stop cleanly', () => {
       const subscription = {
         id: 'sub-123',
@@ -189,30 +250,48 @@ describe('subscription', () => {
     });
   });
 
+  // ── buildMailResource ─────────────────────────────────────────────────
+
   describe('buildMailResource', () => {
+    // WHY: Own-account (/me) vs delegate (/users/{email}) paths use
+    // different Graph API prefixes.  A wrong prefix would subscribe to
+    // the wrong mailbox — or fail with 403.
     it('should build resource path for own mailbox', () => {
       const result = buildMailResource(mockClient, 'Inbox');
       expect(result).toBe("me/mailFolders('Inbox')/messages");
     });
 
+    // WHY: Delegate access substitutes a different userPath prefix.  This
+    // proves that the resource path builder honours the client's userPath
+    // rather than hardcoding /me.
     it('should build resource path for delegate mailbox', () => {
       mockClient.userPath = 'users/delegate@example.com';
       const result = buildMailResource(mockClient, 'Inbox');
       expect(result).toBe("users/delegate@example.com/mailFolders('Inbox')/messages");
     });
 
+    // WHY: Most callers just want Inbox.  Omitting the folder argument
+    // must still produce a valid Graph resource path, not an undefined
+    // segment that would cause a 400 from the API.
     it('should default to Inbox', () => {
       const result = buildMailResource(mockClient);
       expect(result).toBe("me/mailFolders('Inbox')/messages");
     });
   });
 
+  // ── buildCalendarResource ─────────────────────────────────────────────
+
   describe('buildCalendarResource', () => {
+    // WHY: Calendar events live at /me/events — a simpler path than mail
+    // but the same /me vs /users/{email} prefix logic applies.
     it('should build resource path for own calendar', () => {
       const result = buildCalendarResource(mockClient);
       expect(result).toBe('me/events');
     });
 
+    // WHY: Mirrors the delegate-mailbox test for calendar — delegate
+    // calendar access is a distinct Graph permission and must use the
+    // /users/{email} prefix to reach the right calendar.
     it('should build resource path for delegate calendar', () => {
       mockClient.userPath = 'users/delegate@example.com';
       const result = buildCalendarResource(mockClient);

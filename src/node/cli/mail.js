@@ -455,6 +455,7 @@ export function registerMailCommands(program) {
     .option('--cc <addresses>', 'CC recipients (comma-separated)')
     .option('--bcc <addresses>', 'BCC recipients (comma-separated)')
     .option('--importance <level>', 'importance: low, normal, high', 'normal')
+    .option('--template-vars <vars>', 'template variables as key=value pairs (comma-separated)')
     .option('--attach <file...>', 'attach file(s) to the draft')
     .option('--send', 'send the draft immediately after creating it')
     .option('--yes', 'skip confirmation')
@@ -466,7 +467,22 @@ export function registerMailCommands(program) {
         bodyFile: options.bodyFile, bodyContentType: options.bodyContentType,
         cc: options.cc, bcc: options.bcc, importance: options.importance,
         attach: options.attach, send: options.send, yes: options.yes,
+        templateVars: options.templateVars,
       });
+
+      // Parse --template-vars "name=Jeff,date=Today" into { name: "Jeff", date: "Today" }.
+      // This runs AFTER mergeInput so CLI key=value pairs overlay any templateVars
+      // object from JSON input, matching the "CLI flags always win" convention.
+      if (options.templateVars && typeof options.templateVars === 'string') {
+        const vars = {};
+        for (const pair of options.templateVars.split(',')) {
+          const eqIdx = pair.indexOf('=');
+          if (eqIdx > 0) {
+            vars[pair.substring(0, eqIdx).trim()] = pair.substring(eqIdx + 1).trim();
+          }
+        }
+        opts.templateVars = { ...(opts.templateVars || {}), ...vars };
+      }
 
       if (!opts.to) {
         console.error('Error: --to is required (or "to" in --input JSON)');
@@ -571,8 +587,8 @@ export function registerMailCommands(program) {
     .option('--body <body>', 'reply body text')
     .option('--body-file <path>', 'read body from file (text or HTML)')
     .option('--body-content-type <type>', 'body content type: Text or HTML (auto-detected from .html/.htm file extension)')
-    .option('--all', 'reply to all recipients')
-    .option('--yes', 'skip confirmation')
+    .option('--template-vars <vars>', 'template variables as key=value pairs (comma-separated)')
+    .option('--all', 'reply to all recipients')    .option('--yes', 'skip confirmation')
     .action(async (messageId, options) => {
       const globalOpts = program.opts();
       const jsonInput = await loadInput(options.input);
@@ -580,7 +596,22 @@ export function registerMailCommands(program) {
         body: options.body, bodyFile: options.bodyFile,
         bodyContentType: options.bodyContentType,
         replyAll: options.all, yes: options.yes,
+        templateVars: options.templateVars,
       });
+
+      // Parse --template-vars "name=Jeff,date=Today" into { name: "Jeff", date: "Today" }.
+      // Runs AFTER mergeInput so CLI key=value pairs overlay JSON input templateVars.
+      if (options.templateVars && typeof options.templateVars === 'string') {
+        const vars = {};
+        for (const pair of options.templateVars.split(',')) {
+          const eqIdx = pair.indexOf('=');
+          if (eqIdx > 0) {
+            vars[pair.substring(0, eqIdx).trim()] = pair.substring(eqIdx + 1).trim();
+          }
+        }
+        opts.templateVars = { ...(opts.templateVars || {}), ...vars };
+      }
+
       const id = resolveId(messageId || opts.messageId);
 
       if (!id) {
@@ -626,6 +657,7 @@ export function registerMailCommands(program) {
     .option('--comment <text>', 'add a comment')
     .option('--body-file <path>', 'read comment from file')
     .option('--body-content-type <type>', 'comment content type: Text or HTML (auto-detected from .html/.htm file extension)')
+    .option('--template-vars <vars>', 'template variables as key=value pairs (comma-separated)')
     .option('--yes', 'skip confirmation')
     .action(async (messageId, options) => {
       const globalOpts = program.opts();
@@ -633,8 +665,22 @@ export function registerMailCommands(program) {
       const opts = mergeInput(jsonInput, {
         to: options.to, comment: options.comment,
         bodyFile: options.bodyFile, bodyContentType: options.bodyContentType,
-        yes: options.yes,
+        yes: options.yes, templateVars: options.templateVars,
       });
+
+      // Parse --template-vars "name=Jeff,date=Today" into { name: "Jeff", date: "Today" }.
+      // Runs AFTER mergeInput so CLI key=value pairs overlay JSON input templateVars.
+      if (options.templateVars && typeof options.templateVars === 'string') {
+        const vars = {};
+        for (const pair of options.templateVars.split(',')) {
+          const eqIdx = pair.indexOf('=');
+          if (eqIdx > 0) {
+            vars[pair.substring(0, eqIdx).trim()] = pair.substring(eqIdx + 1).trim();
+          }
+        }
+        opts.templateVars = { ...(opts.templateVars || {}), ...vars };
+      }
+
       const id = resolveId(messageId || opts.messageId);
 
       if (!id) {

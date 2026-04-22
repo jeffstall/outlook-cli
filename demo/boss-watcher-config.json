@@ -1,0 +1,21 @@
+{
+  "jobs": [
+    {
+      "name": "boss-emails",
+      "account": "default",
+      "folder": "Inbox",
+      "interval": 30,
+      "mode": "poll",
+      "rules": [
+        {
+          "condition": { "from": "*@company.com" },
+          "actions": [
+            "flag",
+            { "move": "Boss" },
+            { "run": "powershell -NoProfile -Command \"Write-Output 'Boss email: ${subject} from ${from}' | Out-File -Append boss-alerts.log\"" }
+          ]
+        }
+      ]
+    }
+  ]
+}

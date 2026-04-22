@@ -193,6 +193,53 @@ outlook-cli log summary                                          # Recent operat
 
 Use `--top N` and `--skip N` for manual control, or `--page next` / `--page prev` for automatic cursor-based navigation.
 
+## Email — Templates
+
+Write email in markdown with `{{variables}}`, auto-converted to professional HTML:
+
+```bash
+# Create a markdown template file, then use it as the body
+outlook-cli mail draft --to "a@x.com" --subject "Follow-up" \
+  --body-file template.md \
+  --template-vars "name=Alice,topic=Q3 Planning,date=2026-04-21" \
+  --yes --json
+
+# Reply using a template (variables are substituted, markdown → HTML)
+outlook-cli mail reply MSG_ID \
+  --body-file reply-template.md \
+  --template-vars "action_items=Review budget,deadline=Friday" \
+  --yes --json
+
+# Forward with a template comment
+outlook-cli mail forward MSG_ID --to "team@x.com" \
+  --body-file forward-note.md \
+  --template-vars "context=See attached report" \
+  --yes --json
+```
+
+**Template format:** Standard markdown with `{{variableName}}` placeholders:
+
+```markdown
+# Meeting Follow-up: {{topic}}
+
+Hi {{name}},
+
+Thank you for the discussion about **{{topic}}** on {{date}}.
+
+## Action Items
+
+{{action_items}}
+
+Please review by **{{deadline}}** and reply with questions.
+```
+
+**How it works:**
+- `.md` files are auto-detected — no need to set `--body-content-type HTML`
+- Variables from `--template-vars` replace `{{placeholders}}` before conversion
+- Markdown is converted to email-safe HTML with inline styles
+- Unreferenced `{{variables}}` are left as-is (not stripped, not errored)
+- Variable values are HTML-escaped to prevent injection
+
 ## Workflow Patterns
 
 ### Read and Summarize Inbox

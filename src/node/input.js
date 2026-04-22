@@ -106,6 +106,17 @@ export async function resolveBody(options) {
     if (!options.bodyContentType && (options.bodyFile.endsWith('.html') || options.bodyFile.endsWith('.htm'))) {
       contentType = 'HTML';
     }
+    // Auto-detect markdown template from .md extension.
+    // When a .md file is used as body-file, convert it to email-safe HTML.
+    // Template variables from --template-vars or templateVars in JSON input
+    // are substituted before conversion. This enables rich email composition
+    // from simple markdown files without manual HTML authoring.
+    if (!options.bodyContentType && options.bodyFile.endsWith('.md')) {
+      const { processTemplate } = await import('./output/template.js');
+      const result = processTemplate(content, options.templateVars || {});
+      content = result.content;
+      contentType = result.contentType;
+    }
   } else if (options.body) {
     content = options.body;
   }
