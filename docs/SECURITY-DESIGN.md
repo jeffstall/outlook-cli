@@ -776,6 +776,24 @@ When the CLI is configured with `provider: "bridge"`, requests are routed throug
 - HTTP transport (not HTTPS by default). Production deployments should use TLS via reverse proxy.
 - The shared secret is symmetric — both parties hold the same key. Rotate periodically.
 
+### 9.6 Bridge Secret Rotation
+
+Rotating the HMAC shared secret is a critical operational procedure. Both the bridge server and ALL CLI clients must be updated simultaneously to avoid authentication failures.
+
+**Rotation procedure:**
+
+1. **Generate new secret**: Run `.\bridge-config.ps1` to generate a new cryptographically random secret
+2. **Update bridge.json**: Replace `bridgeSecret` with the new value
+3. **Stop and restart bridge**: `.\bridge-stop.ps1` then `.\bridge-start.ps1`
+4. **Update ALL CLI clients**: Update `bridgeSecret` in each client's `accounts.json`
+5. **Verify**: Run `outlook-cli account list --json` from each client to confirm connectivity
+
+**Risk during rotation**: Between steps 3 and 4, CLI clients will receive 401 errors. Minimize this window by preparing the client configs before restarting the bridge.
+
+**Automation recommendation**: Use a secrets manager (Azure Key Vault, HashiCorp Vault) to distribute the secret. The bridge-config.ps1 script can be extended to push to Key Vault.
+
+> **For operational deployment guidance** (Task Scheduler setup, health monitoring, troubleshooting), see [docs/BRIDGE-DEPLOYMENT.md](BRIDGE-DEPLOYMENT.md).
+
 ---
 
 ## 10. Supply Chain & Dependencies
@@ -979,6 +997,24 @@ read this file can likely also read the (more valuable) encrypted cache file.
 13. **Use read-only accounts** for CI monitoring tasks. Only use write-capable
     accounts for explicitly approved automation workflows.
 
+### 13.4 Operational Security Monitoring
+
+**Bridge-specific monitoring:**
+- Poll `/health` endpoint every 60 seconds — alert on `status != "ok"` or `outlook != "connected"`
+- Monitor bridge process uptime — unexpected restarts may indicate COM failures
+- Track HMAC auth failures (401 responses) — spike may indicate secret compromise or misconfiguration
+- Monitor bridge log output for error patterns
+
+**Token and auth monitoring:**
+- Watch for AADSTS70000 errors (rate limit/abuse detection) — indicates token request storms
+- Monitor token cache file timestamps — stale cache may indicate auth failures being silently ignored
+- Track `auth login` frequency — excessive re-auth may indicate token storage issues
+
+**File integrity monitoring:**
+- `~/.outlook-cli/accounts.json` — changes should be intentional and audited
+- `~/.outlook-cli/bridge.json` — secret changes should follow rotation procedure (§9.6)
+- `~/.outlook-cli/cache-*.enc` — presence indicates active authentication
+
 ---
 
 ## Appendix A: References
@@ -992,6 +1028,7 @@ read this file can likely also read the (more valuable) encrypted cache file.
 | RFC 8628 (Device Authorization Grant) | https://datatracker.ietf.org/doc/html/rfc8628 |
 | RFC 6750 (Bearer Token Usage) | https://datatracker.ietf.org/doc/html/rfc6750 |
 | OWASP Password Storage Cheat Sheet | https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html |
+| OWASP Key Management Cheat Sheet | https://cheatsheetseries.owasp.org/cheatsheets/Key_Management_Cheat_Sheet.html |
 | OWASP Top 10 (2021) | https://owasp.org/Top10/ |
 | Microsoft Graph API Reference | https://learn.microsoft.com/graph/api/overview |
 | MSAL.js Documentation | https://learn.microsoft.com/entra/msal/js/ |
