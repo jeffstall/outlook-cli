@@ -19,7 +19,9 @@
     "test:report:json": "vitest run --exclude 'test/integration/**' && node scripts/test-report.js --json",
     "test:report:markdown": "vitest run --exclude 'test/integration/**' && node scripts/test-report.js --markdown",
     "test:ci": "vitest run --exclude 'test/integration/**' --exclude 'test/stress/soak/**' --reporter=json --reporter=default --outputFile=test-results/vitest-report.json",
-    "start": "node bin/outlook-cli.js"
+    "start": "node bin/outlook-cli.js",
+    "lint": "eslint src/node/ test/ bin/ scripts/",
+    "lint:fix": "eslint --fix src/node/ test/ bin/ scripts/"
   },
   "engines": {
     "node": ">=20.0.0"
@@ -49,6 +51,8 @@
     "commander": "^14.0.3"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.2.1",
     "vitest": "^4.1.4"
   }
 }
