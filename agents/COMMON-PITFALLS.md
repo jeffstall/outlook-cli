@@ -935,3 +935,17 @@ See: `test/unit/bridge/mock-server.test.js` — route ordering comments
 **Fix:** Use `$PSScriptRoot` for all path resolution: `$bridgeExe = Join-Path $PSScriptRoot "publish-bridge\outlook-bridge.exe"`. This works regardless of the caller's working directory.
 
 **See:** `bridge-start.ps1`, `bridge-stop.ps1`, `bridge-config.ps1`
+
+---
+
+## 60. global.json `rollForward` Policy Breaks on SDK Major Version Upgrades
+
+**Symptoms:** `dotnet build` fails with "A compatible .NET SDK was not found" even though a .NET SDK is clearly installed. The error shows `global.json` requesting a version that doesn't match the installed SDK.
+
+**Why it happens:** `global.json` with `"rollForward": "latestFeature"` only rolls forward within the same major.minor version (e.g., 8.0.100 → 8.0.400). When a developer upgrades to a new major SDK version (e.g., .NET 10), the old policy refuses it. The projects target `net8.0` but the SDK version and target framework are independent — any SDK ≥ 8.0 can build `net8.0` projects.
+
+**Fix:** Use `"rollForward": "latestMajor"` in `global.json`. This accepts any SDK version ≥ the specified minimum while the `<TargetFramework>net8.0</TargetFramework>` in each `.csproj` still controls the actual build target.
+
+**Rule:** Never change `rollForward` back to `"latestFeature"` or `"latestPatch"`. If you need to pin to a specific SDK version for reproducible builds, do so in CI only — developer machines should always use `latestMajor`.
+
+**See:** `global.json`, `src/dotnet/OutlookCli.csproj`, `src/bridge/Microsoft.M365Tool.Bridge.csproj`

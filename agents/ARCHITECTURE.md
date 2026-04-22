@@ -607,7 +607,7 @@ If a bug appears in one runtime but not the other, the issue is in the implement
 | Component | Minimum | Tested/Recommended | Notes |
 |-----------|---------|-------------------|-------|
 | **Node.js** | 18.0 | 20+ | ESM, fetch API, crypto.subtle required |
-| **.NET SDK** | 8.0 | 8.0.x (pinned in global.json) | NativeAOT publish target |
+| **.NET SDK** | 8.0 | 8.0+ (global.json uses `latestMajor` roll-forward) | NativeAOT publish target; projects target `net8.0` but any SDK ≥ 8.0 works |
 | **Windows** | 10 (1903+) | 11 23H2, Server 2022 | COM Bridge requires desktop session |
 | **Outlook** | Desktop (classic) 2019+ | Microsoft 365 (classic) | Bridge only — New Outlook and web NOT supported |
 | **Exchange** | Online (Microsoft 365) | Microsoft 365 E3/E5 | Graph API and COM both require Exchange Online or on-premises 2019+ |

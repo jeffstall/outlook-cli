@@ -17,7 +17,7 @@ npx vitest run test/node/security/crypto.test.js   # Single file
 npx vitest run -t "should encrypt"                 # By test name pattern
 npx vitest run test/node/graph/                    # All tests in a directory
 
-# ── C# (.NET 8) ─────────────────────────────────────────────────────────
+# ── C# (.NET 8+) ────────────────────────────────────────────────────────
 dotnet build src\dotnet\OutlookCli.csproj                    # Build CLI
 dotnet build src\bridge\Microsoft.M365Tool.Bridge.csproj     # Build COM Bridge
 dotnet run --project src\dotnet\OutlookCli.csproj -- --help  # Run from source
