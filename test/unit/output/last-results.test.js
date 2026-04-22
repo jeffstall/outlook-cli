@@ -143,11 +143,14 @@ describe('last-results', () => {
   describe('resolveId', () => {
     // WHY: The canonical usage — `mail read #1` — must expand the hash-prefix form to the full
     // Graph ID. Tests both #1 and #2 to confirm the lookup is index-accurate, not just "returns
-    // something".
+    // something". resolveId now returns { id, accountAlias } so commands can auto-select the
+    // account that produced these results.
     it('should resolve #1 to the first saved ID', () => {
       saveResultIds([{ id: 'AAMkFirst' }, { id: 'AAMkSecond' }]);
-      expect(resolveId('#1')).toBe('AAMkFirst');
-      expect(resolveId('#2')).toBe('AAMkSecond');
+      const r1 = resolveId('#1');
+      expect(r1.id).toBe('AAMkFirst');
+      const r2 = resolveId('#2');
+      expect(r2.id).toBe('AAMkSecond');
     });
 
     // WHY: For convenience the CLI also accepts `mail read 1` (no hash). This test ensures the
@@ -155,30 +158,31 @@ describe('last-results', () => {
     // hash when typing quickly.
     it('should resolve bare number 1 to the first saved ID', () => {
       saveResultIds([{ id: 'AAMkFirst' }]);
-      expect(resolveId('1')).toBe('AAMkFirst');
+      const result = resolveId('1');
+      expect(result.id).toBe('AAMkFirst');
     });
 
     // WHY: When a user pastes a full Graph ID (e.g., from the web UI or a script), resolveId must
     // return it verbatim — it should never try to interpret a base64 string as a short-ID
-    // reference.
+    // reference. accountAlias is null because there is no index context for full IDs.
     it('should pass through full Graph IDs unchanged', () => {
       const fullId = 'AAMkAGI2TG9jYWwAAAA=';
-      expect(resolveId(fullId)).toBe(fullId);
+      expect(resolveId(fullId)).toEqual({ id: fullId, accountAlias: null });
     });
 
     // WHY: Some commands accept optional IDs. Passing null/undefined through unchanged lets
     // callers distinguish "no ID given" from "ID was invalid" without wrapping every resolveId
-    // call in a nullish guard.
+    // call in a nullish guard. The return shape is always { id, accountAlias }.
     it('should pass through null/undefined', () => {
-      expect(resolveId(null)).toBeNull();
-      expect(resolveId(undefined)).toBeUndefined();
+      expect(resolveId(null)).toEqual({ id: null, accountAlias: null });
+      expect(resolveId(undefined)).toEqual({ id: undefined, accountAlias: null });
     });
 
     // WHY: Short IDs are 1–3 digits (#1 to #999). A 4+ digit number like "1234" is ambiguous — it
     // could be a numeric external ID. The module must treat it as a literal passthrough to avoid
     // false-positive lookups.
     it('should pass through IDs with 4+ digits (not short IDs)', () => {
-      expect(resolveId('1234')).toBe('1234');
+      expect(resolveId('1234')).toEqual({ id: '1234', accountAlias: null });
     });
 
     // WHY: Boundary test at the upper limit of the short-ID range. A listing with 999 items
@@ -188,8 +192,79 @@ describe('last-results', () => {
     it('should handle ID #999 (max short ID)', () => {
       const messages = Array.from({ length: 999 }, (_, i) => ({ id: `msg-${i + 1}` }));
       saveResultIds(messages);
-      expect(resolveId('#999')).toBe('msg-999');
-      expect(resolveId('#1')).toBe('msg-1');
+      expect(resolveId('#999').id).toBe('msg-999');
+      expect(resolveId('#1').id).toBe('msg-1');
+    });
+  });
+
+  // ── account-aware saveResultIds ───────────────────────────────────────────
+  describe('account-aware saveResultIds', () => {
+    // WHY: The account alias and result type must be persisted alongside the ID mapping so that
+    // follow-up commands (e.g., `mail read 1`) can auto-select the account without requiring
+    // the user to re-specify --account every time.
+    it('should store accountAlias and type in last-results.json', () => {
+      saveResultIds([{ id: 'msg-1' }, { id: 'msg-2' }], 'work', 'mail');
+      const file = join(tempDir, '.outlook-cli', 'last-results.json');
+      const data = JSON.parse(readFileSync(file, 'utf-8'));
+      expect(data.accountAlias).toBe('work');
+      expect(data.type).toBe('mail');
+      expect(data.ids['1']).toBe('msg-1');
+    });
+
+    // WHY: When resolveId looks up a short ID, it should return the account that produced those
+    // results so the calling command can auto-select the account without requiring --account.
+    it('should return accountAlias when resolving a short ID', () => {
+      saveResultIds([{ id: 'msg-1' }], 'work', 'mail');
+      const result = resolveId('1');
+      expect(result.id).toBe('msg-1');
+      expect(result.accountAlias).toBe('work');
+    });
+
+    // WHY: Full Graph IDs bypass the index lookup entirely, so there's no account context to
+    // return — the caller must use --account or the default.
+    it('should return null accountAlias for full Graph IDs', () => {
+      const result = resolveId('AAMkAGE0M2I5Y2I0LTZm...');
+      expect(result.id).toBe('AAMkAGE0M2I5Y2I0LTZm...');
+      expect(result.accountAlias).toBeNull();
+    });
+
+    // WHY: Old files written before the accountAlias enhancement don't have the field. resolveId
+    // should still resolve the ID but return null for accountAlias — backward compatibility is
+    // critical because users may upgrade mid-session with a stale last-results.json on disk.
+    it('should handle old last-results.json without accountAlias (backward compat)', () => {
+      const file = join(tempDir, '.outlook-cli', 'last-results.json');
+      mkdirSync(join(tempDir, '.outlook-cli'), { recursive: true });
+      writeFileSync(file, JSON.stringify({
+        timestamp: new Date().toISOString(),
+        count: 1,
+        ids: { '1': 'old-msg-id' },
+      }));
+      const result = resolveId('1');
+      expect(result.id).toBe('old-msg-id');
+      expect(result.accountAlias).toBeNull();
+    });
+
+    // WHY: Calendar list commands save with type='calendar'. Verify the type is stored and
+    // resolveId still works correctly regardless of type — the type field is informational but
+    // must not interfere with ID resolution.
+    it('should work with calendar type', () => {
+      saveResultIds([{ id: 'event-1' }, { id: 'event-2' }], 'personal', 'calendar');
+      const file = join(tempDir, '.outlook-cli', 'last-results.json');
+      const data = JSON.parse(readFileSync(file, 'utf-8'));
+      expect(data.type).toBe('calendar');
+      const result = resolveId('2');
+      expect(result.id).toBe('event-2');
+      expect(result.accountAlias).toBe('personal');
+    });
+
+    // WHY: Old code that calls saveResultIds(items) without account should still work — the
+    // accountAlias and type fields are optional parameters. When omitted, resolveId must return
+    // null for accountAlias so the caller falls back to the default account.
+    it('should work without accountAlias parameter (backward compat call)', () => {
+      saveResultIds([{ id: 'msg-1' }]);
+      const result = resolveId('1');
+      expect(result.id).toBe('msg-1');
+      expect(result.accountAlias).toBeNull();
     });
   });
 });

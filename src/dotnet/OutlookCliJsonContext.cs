@@ -81,6 +81,9 @@ namespace Microsoft.M365Tool.Cli;
 [JsonSerializable(typeof(AliasListResponse))]
 [JsonSerializable(typeof(ErrorResponse))]
 
+// Last-results mapping (last-results.json with account tracking)
+[JsonSerializable(typeof(Output.LastResultsData))]
+
 // WHY CamelCase: Graph API uses camelCase JSON, and our CLI output must match Node.js output
 // exactly (camelCase keys). Without this, C# PascalCase properties serialize as "Success" not "success".
 // WHY WriteIndented: Human-readable JSON output for --json mode and config files.

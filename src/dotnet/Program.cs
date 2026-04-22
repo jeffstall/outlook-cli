@@ -1008,7 +1008,7 @@ inboxCommand.SetAction(async (parseResult) =>
         var mail = BuildMailProvider(acct, asEmail);
         var (messages, hasNextLink) = await mail.ListMessagesAsync(folder, top, unread, skip);
 
-        if (messages.HasValue) LastResults.SaveResultIds(messages.Value);
+        if (messages.HasValue) LastResults.SaveResultIds(messages.Value, acct, "mail");
         PageState.Save("mail-inbox", skip, top,
             messages.HasValue && messages.Value.ValueKind == JsonValueKind.Array ? messages.Value.GetArrayLength() : 0,
             hasNextLink);
@@ -1050,7 +1050,10 @@ readCommand.SetAction(async (parseResult) =>
     var fmt = parseResult.GetValue(formatOption);
     var isJson = parseResult.GetValue(jsonOption);
     var outFile = parseResult.GetValue(outputOption);
-    var msgId = LastResults.ResolveId(parseResult.GetValue(readMsgIdArg));
+    var (msgId, resolvedAccount) = LastResults.ResolveId(parseResult.GetValue(readMsgIdArg));
+    // If the short ID resolved to an account and the user didn't explicitly pass --account,
+    // use the stored account so the command targets the correct mailbox automatically.
+    var effectiveAccount = acct ?? resolvedAccount;
     var plain = parseResult.GetValue(plainOption);
     var usePreview = parseResult.GetValue(bodyPreviewOption);
     var truncateLen = parseResult.GetValue(truncateOption);
@@ -1067,7 +1070,7 @@ readCommand.SetAction(async (parseResult) =>
 
     try
     {
-        var mail = BuildMailProvider(acct, asEmail);
+        var mail = BuildMailProvider(effectiveAccount, asEmail);
         var message = await mail.GetMessageAsync(msgId, plain);
 
         // Apply body transformations for large email handling
@@ -1226,7 +1229,7 @@ searchCommand.SetAction(async (parseResult) =>
         var client = BuildClient(acct, asEmail);
         var (messages, hasNextLink) = await MailService.SearchMessagesAsync(client, query ?? "", top, searchSkip);
 
-        if (messages.HasValue) LastResults.SaveResultIds(messages.Value);
+        if (messages.HasValue) LastResults.SaveResultIds(messages.Value, acct, "mail");
         PageState.Save("mail-search", searchSkip, top,
             messages.HasValue && messages.Value.ValueKind == JsonValueKind.Array ? messages.Value.GetArrayLength() : 0,
             hasNextLink);
@@ -1262,6 +1265,34 @@ foldersCommand.SetAction(async (parseResult) =>
     catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
 });
 mailCommand.Subcommands.Add(foldersCommand);
+
+// mail drafts — list draft emails (matches Node.js `mail drafts` command)
+var draftsCommand = new Command("drafts", "List draft emails");
+var draftsTopOption = new Option<int?>("--top") { Description = "Number of drafts" };
+var draftsSkipOption = new Option<int?>("--skip") { Description = "Skip first N drafts" };
+draftsCommand.Options.Add(draftsTopOption);
+draftsCommand.Options.Add(draftsSkipOption);
+
+draftsCommand.SetAction(async (parseResult) =>
+{
+    var acct = parseResult.GetValue(accountOption);
+    var asEmail = parseResult.GetValue(asOption);
+    var fmt = parseResult.GetValue(formatOption);
+    var isJson = parseResult.GetValue(jsonOption);
+    var outFile = parseResult.GetValue(outputOption);
+    var top = parseResult.GetValue(draftsTopOption) ?? 25;
+    var skip = parseResult.GetValue(draftsSkipOption) ?? 0;
+
+    try
+    {
+        var (client, _, _) = BuildClientWithEmail(acct, asEmail);
+        var (messages, _) = await MailService.ListMessagesAsync(client, "Drafts", top, false, skip);
+        if (messages.HasValue) LastResults.SaveResultIds(messages.Value, acct, "mail");
+        await RenderOutput(messages, "mailList", fmt, isJson, outFile);
+    }
+    catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
+});
+mailCommand.Subcommands.Add(draftsCommand);
 
 // mail draft
 var draftCommand = new Command("draft", "Create a draft email");
@@ -1364,6 +1395,22 @@ draftCommand.SetAction(async (parseResult) =>
             draft["bccRecipients"] = ParseRecipients(bcc, accountEmail);
 
         var result = await MailService.CreateDraftAsync(client, draft.ToJsonString());
+
+        // Save the draft to last-results so `mail send 1` works immediately
+        if (result.HasValue) LastResults.SaveResultIds(
+            JsonDocument.Parse($"[{result.Value.GetRawText()}]").RootElement, acct, "mail");
+
+        if (!isJson)
+        {
+            var draftSubject = result?.GetProperty("subject").GetString() ?? "(no subject)";
+            Console.WriteLine($"\n✅ Draft created: 1");
+            Console.WriteLine($"   To:      {to ?? "(none)"}");
+            Console.WriteLine($"   Subject: {draftSubject}");
+            Console.WriteLine($"   Send it: outlook-cli mail send 1");
+            Console.WriteLine();
+            return;
+        }
+
         await RenderOutput(result, "generic", fmt, isJson, outFile);
     }
     catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
@@ -1394,7 +1441,10 @@ replyCommand.SetAction(async (parseResult) =>
     var fmt = parseResult.GetValue(formatOption);
     var isJson = parseResult.GetValue(jsonOption);
     var outFile = parseResult.GetValue(outputOption);
-    var msgId = LastResults.ResolveId(parseResult.GetValue(replyMsgIdArg));
+    var (msgId, resolvedAccount) = LastResults.ResolveId(parseResult.GetValue(replyMsgIdArg));
+    // If the short ID resolved to an account and the user didn't explicitly pass --account,
+    // use the stored account so the command targets the correct mailbox automatically.
+    var effectiveAccount = acct ?? resolvedAccount;
     var body = parseResult.GetValue(replyBodyOption);
     var bodyFile = parseResult.GetValue(replyBodyFileOption);
     var bodyContentType = parseResult.GetValue(replyBodyTypeOption);
@@ -1410,8 +1460,8 @@ replyCommand.SetAction(async (parseResult) =>
 
     try
     {
-        AssertWriteAllowed(acct, "reply");
-        var client = BuildClient(acct, asEmail);
+        AssertWriteAllowed(effectiveAccount, "reply");
+        var client = BuildClient(effectiveAccount, asEmail);
 
         var bodyContent = body ?? "";
         if (!string.IsNullOrEmpty(bodyFile) && File.Exists(bodyFile))
@@ -1461,7 +1511,10 @@ forwardCommand.SetAction(async (parseResult) =>
     var fmt = parseResult.GetValue(formatOption);
     var isJson = parseResult.GetValue(jsonOption);
     var outFile = parseResult.GetValue(outputOption);
-    var msgId = LastResults.ResolveId(parseResult.GetValue(fwdMsgIdArg));
+    var (msgId, resolvedAccount) = LastResults.ResolveId(parseResult.GetValue(fwdMsgIdArg));
+    // If the short ID resolved to an account and the user didn't explicitly pass --account,
+    // use the stored account so the command targets the correct mailbox automatically.
+    var effectiveAccount = acct ?? resolvedAccount;
     var to = parseResult.GetValue(fwdToOption);
     var comment = parseResult.GetValue(fwdCommentOption) ?? "";
     var bodyFile = parseResult.GetValue(fwdBodyFileOption);
@@ -1482,8 +1535,8 @@ forwardCommand.SetAction(async (parseResult) =>
 
     try
     {
-        AssertWriteAllowed(acct, "forward");
-        var (client, accountEmail, _) = BuildClientWithEmail(acct, asEmail);
+        AssertWriteAllowed(effectiveAccount, "forward");
+        var (client, accountEmail, _) = BuildClientWithEmail(effectiveAccount, asEmail);
 
         if (!string.IsNullOrEmpty(bodyFile) && File.Exists(bodyFile))
             comment = await File.ReadAllTextAsync(bodyFile);
@@ -1525,7 +1578,10 @@ moveCommand.SetAction(async (parseResult) =>
     var fmt = parseResult.GetValue(formatOption);
     var isJson = parseResult.GetValue(jsonOption);
     var outFile = parseResult.GetValue(outputOption);
-    var msgId = LastResults.ResolveId(parseResult.GetValue(moveMsgIdArg));
+    var (msgId, resolvedAccount) = LastResults.ResolveId(parseResult.GetValue(moveMsgIdArg));
+    // If the short ID resolved to an account and the user didn't explicitly pass --account,
+    // use the stored account so the command targets the correct mailbox automatically.
+    var effectiveAccount = acct ?? resolvedAccount;
     var folder = parseResult.GetValue(moveFolderOption);
 
     if (string.IsNullOrEmpty(msgId))
@@ -1543,8 +1599,8 @@ moveCommand.SetAction(async (parseResult) =>
 
     try
     {
-        AssertWriteAllowed(acct, "move message");
-        var client = BuildClient(acct, asEmail);
+        AssertWriteAllowed(effectiveAccount, "move message");
+        var client = BuildClient(effectiveAccount, asEmail);
         var result = await MailService.MoveMessageAsync(client, msgId, folder);
         await RenderOutput(result, "generic", fmt, isJson, outFile);
     }
@@ -1566,7 +1622,10 @@ flagCommand.SetAction(async (parseResult) =>
     var fmt = parseResult.GetValue(formatOption);
     var isJson = parseResult.GetValue(jsonOption);
     var outFile = parseResult.GetValue(outputOption);
-    var msgId = LastResults.ResolveId(parseResult.GetValue(flagMsgIdArg));
+    var (msgId, resolvedAccount) = LastResults.ResolveId(parseResult.GetValue(flagMsgIdArg));
+    // If the short ID resolved to an account and the user didn't explicitly pass --account,
+    // use the stored account so the command targets the correct mailbox automatically.
+    var effectiveAccount = acct ?? resolvedAccount;
     var unflag = parseResult.GetValue(unflagOption);
 
     if (string.IsNullOrEmpty(msgId))
@@ -1578,8 +1637,8 @@ flagCommand.SetAction(async (parseResult) =>
 
     try
     {
-        AssertWriteAllowed(acct, "flag message");
-        var client = BuildClient(acct, asEmail);
+        AssertWriteAllowed(effectiveAccount, "flag message");
+        var client = BuildClient(effectiveAccount, asEmail);
         var flagged = !unflag;
         await MailService.FlagMessageAsync(client, msgId, flagged);
         await RenderOutput(ToJsonElement(new SuccessResponse(true, MessageId: msgId, Flagged: flagged), OutlookCliJsonContext.Default.SuccessResponse), "generic", fmt, isJson, outFile);
@@ -1602,7 +1661,10 @@ markReadCommand.SetAction(async (parseResult) =>
     var fmt = parseResult.GetValue(formatOption);
     var isJson = parseResult.GetValue(jsonOption);
     var outFile = parseResult.GetValue(outputOption);
-    var msgId = LastResults.ResolveId(parseResult.GetValue(markReadMsgIdArg));
+    var (msgId, resolvedAccount) = LastResults.ResolveId(parseResult.GetValue(markReadMsgIdArg));
+    // If the short ID resolved to an account and the user didn't explicitly pass --account,
+    // use the stored account so the command targets the correct mailbox automatically.
+    var effectiveAccount = acct ?? resolvedAccount;
     var markUnread = parseResult.GetValue(markUnreadOption);
 
     if (string.IsNullOrEmpty(msgId))
@@ -1614,8 +1676,8 @@ markReadCommand.SetAction(async (parseResult) =>
 
     try
     {
-        AssertWriteAllowed(acct, "mark message read/unread");
-        var client = BuildClient(acct, asEmail);
+        AssertWriteAllowed(effectiveAccount, "mark message read/unread");
+        var client = BuildClient(effectiveAccount, asEmail);
         var isRead = !markUnread;
         await MailService.MarkReadAsync(client, msgId, isRead);
         await RenderOutput(ToJsonElement(new SuccessResponse(true, MessageId: msgId, IsRead: isRead), OutlookCliJsonContext.Default.SuccessResponse), "generic", fmt, isJson, outFile);
@@ -1638,7 +1700,10 @@ sendCommand.SetAction(async (parseResult) =>
     var fmt = parseResult.GetValue(formatOption);
     var isJson = parseResult.GetValue(jsonOption);
     var outFile = parseResult.GetValue(outputOption);
-    var msgId = LastResults.ResolveId(parseResult.GetValue(sendMsgIdArg));
+    var (msgId, resolvedAccount) = LastResults.ResolveId(parseResult.GetValue(sendMsgIdArg));
+    // If the short ID resolved to an account and the user didn't explicitly pass --account,
+    // use the stored account so the command targets the correct mailbox automatically.
+    var effectiveAccount = acct ?? resolvedAccount;
 
     if (string.IsNullOrEmpty(msgId))
     {
@@ -1649,8 +1714,8 @@ sendCommand.SetAction(async (parseResult) =>
 
     try
     {
-        AssertWriteAllowed(acct, "send draft");
-        var client = BuildClient(acct, asEmail);
+        AssertWriteAllowed(effectiveAccount, "send draft");
+        var client = BuildClient(effectiveAccount, asEmail);
         await MailService.SendDraftAsync(client, msgId);
         await RenderOutput(NodeToElement(new JsonObject { ["success"] = true, ["messageId"] = msgId, ["sent"] = true }), "generic", fmt, isJson, outFile);
     }
@@ -1672,7 +1737,10 @@ deleteCommand.SetAction(async (parseResult) =>
     var fmt = parseResult.GetValue(formatOption);
     var isJson = parseResult.GetValue(jsonOption);
     var outFile = parseResult.GetValue(outputOption);
-    var msgId = LastResults.ResolveId(parseResult.GetValue(deleteMsgIdArg));
+    var (msgId, resolvedAccount) = LastResults.ResolveId(parseResult.GetValue(deleteMsgIdArg));
+    // If the short ID resolved to an account and the user didn't explicitly pass --account,
+    // use the stored account so the command targets the correct mailbox automatically.
+    var effectiveAccount = acct ?? resolvedAccount;
 
     if (string.IsNullOrEmpty(msgId))
     {
@@ -1683,8 +1751,8 @@ deleteCommand.SetAction(async (parseResult) =>
 
     try
     {
-        AssertWriteAllowed(acct, "delete message");
-        var client = BuildClient(acct, asEmail);
+        AssertWriteAllowed(effectiveAccount, "delete message");
+        var client = BuildClient(effectiveAccount, asEmail);
         await MailService.DeleteMessageAsync(client, msgId);
         await RenderOutput(NodeToElement(new JsonObject { ["success"] = true, ["messageId"] = msgId, ["deleted"] = true }), "generic", fmt, isJson, outFile);
     }
@@ -1703,7 +1771,10 @@ attachmentsCommand.SetAction(async (parseResult) =>
     var fmt = parseResult.GetValue(formatOption);
     var isJson = parseResult.GetValue(jsonOption);
     var outFile = parseResult.GetValue(outputOption);
-    var msgId = LastResults.ResolveId(parseResult.GetValue(attMsgIdArg));
+    var (msgId, resolvedAccount) = LastResults.ResolveId(parseResult.GetValue(attMsgIdArg));
+    // If the short ID resolved to an account and the user didn't explicitly pass --account,
+    // use the stored account so the command targets the correct mailbox automatically.
+    var effectiveAccount = acct ?? resolvedAccount;
 
     if (string.IsNullOrEmpty(msgId))
     {
@@ -1714,7 +1785,7 @@ attachmentsCommand.SetAction(async (parseResult) =>
 
     try
     {
-        var client = BuildClient(acct, asEmail);
+        var client = BuildClient(effectiveAccount, asEmail);
         var attachments = await MailService.ListAttachmentsAsync(client, msgId);
         await RenderOutput(attachments, "attachmentList", fmt, isJson, outFile);
     }
@@ -1734,7 +1805,10 @@ downloadAttachmentCommand.SetAction(async (parseResult) =>
 {
     var acct = parseResult.GetValue(accountOption);
     var asEmail = parseResult.GetValue(asOption);
-    var msgId = LastResults.ResolveId(parseResult.GetValue(dlMsgIdArg));
+    var (msgId, resolvedAccount) = LastResults.ResolveId(parseResult.GetValue(dlMsgIdArg));
+    // If the short ID resolved to an account and the user didn't explicitly pass --account,
+    // use the stored account so the command targets the correct mailbox automatically.
+    var effectiveAccount = acct ?? resolvedAccount;
     var attId = parseResult.GetValue(dlAttIdArg)!;
     var dir = parseResult.GetValue(outputDirOption)!;
 
@@ -1747,7 +1821,7 @@ downloadAttachmentCommand.SetAction(async (parseResult) =>
 
     try
     {
-        var client = BuildClient(acct, asEmail);
+        var client = BuildClient(effectiveAccount, asEmail);
         var attachment = await MailService.GetAttachmentAsync(client, msgId, attId);
 
         if (!attachment.HasValue ||
@@ -1801,6 +1875,7 @@ todayCommand.SetAction(async (parseResult) =>
     {
         var cal = BuildCalendarProvider(acct, asEmail);
         var events = await cal.GetTodayEventsAsync(tz);
+        if (events.HasValue) LastResults.SaveResultIds(events.Value, acct, "calendar");
         await RenderOutput(events, "eventList", fmt, isJson, outFile, "Today");
     }
     catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
@@ -1825,6 +1900,7 @@ weekCommand.SetAction(async (parseResult) =>
     {
         var client = BuildClient(acct, asEmail);
         var events = await CalendarService.GetWeekEventsAsync(client, tz);
+        if (events.HasValue) LastResults.SaveResultIds(events.Value, acct, "calendar");
         await RenderOutput(events, "eventList", fmt, isJson, outFile, "This Week");
     }
     catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
@@ -1862,6 +1938,7 @@ rangeCommand.SetAction(async (parseResult) =>
     {
         var client = BuildClient(acct, asEmail);
         var events = await CalendarService.GetEventsInRangeAsync(client, start, end, tz);
+        if (events.HasValue) LastResults.SaveResultIds(events.Value, acct, "calendar");
         await RenderOutput(events, "eventList", fmt, isJson, outFile, $"{start} to {end}");
     }
     catch (Exception ex) { Console.Error.WriteLine(ErrorFormatter.FormatText(ex, parseResult.GetValue(verboseOption))); Environment.ExitCode = 1; }
@@ -1880,7 +1957,10 @@ viewCalCommand.SetAction(async (parseResult) =>
     var fmt = parseResult.GetValue(formatOption);
     var isJson = parseResult.GetValue(jsonOption);
     var outFile = parseResult.GetValue(outputOption);
-    var eventId = parseResult.GetValue(viewEventIdArg);
+    var (eventId, resolvedAccount) = LastResults.ResolveId(parseResult.GetValue(viewEventIdArg));
+    // If the short ID resolved to an account and the user didn't explicitly pass --account,
+    // use the stored account so the command targets the correct mailbox automatically.
+    var effectiveAccount = acct ?? resolvedAccount;
 
     if (string.IsNullOrEmpty(eventId))
     {
@@ -1891,7 +1971,7 @@ viewCalCommand.SetAction(async (parseResult) =>
 
     try
     {
-        var client = BuildClient(acct, asEmail);
+        var client = BuildClient(effectiveAccount, asEmail);
         var evt = await CalendarService.GetEventAsync(client, eventId);
         await RenderOutput(evt, "eventDetail", fmt, isJson, outFile);
     }
@@ -2035,7 +2115,10 @@ deleteEventCommand.SetAction(async (parseResult) =>
     var fmt = parseResult.GetValue(formatOption);
     var isJson = parseResult.GetValue(jsonOption);
     var outFile = parseResult.GetValue(outputOption);
-    var eventId = parseResult.GetValue(deleteEventIdArg);
+    var (eventId, resolvedAccount) = LastResults.ResolveId(parseResult.GetValue(deleteEventIdArg));
+    // If the short ID resolved to an account and the user didn't explicitly pass --account,
+    // use the stored account so the command targets the correct mailbox automatically.
+    var effectiveAccount = acct ?? resolvedAccount;
 
     if (string.IsNullOrEmpty(eventId))
     {
@@ -2046,8 +2129,8 @@ deleteEventCommand.SetAction(async (parseResult) =>
 
     try
     {
-        AssertWriteAllowed(acct, "delete event");
-        var client = BuildClient(acct, asEmail);
+        AssertWriteAllowed(effectiveAccount, "delete event");
+        var client = BuildClient(effectiveAccount, asEmail);
         await CalendarService.DeleteEventAsync(client, eventId);
         await RenderOutput(NodeToElement(new JsonObject { ["success"] = true, ["eventId"] = eventId, ["deleted"] = true }), "generic", fmt, isJson, outFile);
     }

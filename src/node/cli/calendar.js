@@ -20,6 +20,7 @@ import { loadInput, mergeInput, resolveBody } from '../input.js';
 import { resolveAlias } from '../contacts/aliases.js';
 import { createInterface } from 'readline';
 import { assertWriteAllowed } from '../security/write-guard.js';
+import { saveResultIds, resolveId } from '../output/last-results.js';
 
 function confirm(question) {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
@@ -85,9 +86,10 @@ export function registerCalendarCommands(program) {
       const jsonInput = await loadInput(options.input);
       const opts = mergeInput(jsonInput, { timezone: options.timezone });
 
-      const { client } = await buildClient(globalOpts);
+      const { client, accountAlias } = await buildClient(globalOpts);
       const events = await calendarApi.getTodayEvents(client, { timezone: opts.timezone });
 
+      saveResultIds(events, accountAlias, 'calendar');
       await output(events, 'eventList', globalOpts, 'Today');
     });
 
@@ -101,9 +103,10 @@ export function registerCalendarCommands(program) {
       const jsonInput = await loadInput(options.input);
       const opts = mergeInput(jsonInput, { timezone: options.timezone });
 
-      const { client } = await buildClient(globalOpts);
+      const { client, accountAlias } = await buildClient(globalOpts);
       const events = await calendarApi.getWeekEvents(client, { timezone: opts.timezone });
 
+      saveResultIds(events, accountAlias, 'calendar');
       await output(events, 'eventList', globalOpts, 'This Week');
     });
 
@@ -126,11 +129,12 @@ export function registerCalendarCommands(program) {
         process.exit(1);
       }
 
-      const { client } = await buildClient(globalOpts);
+      const { client, accountAlias } = await buildClient(globalOpts);
       const events = await calendarApi.getEventsInRange(client, {
         start: opts.start, end: opts.end, timezone: opts.timezone,
       });
 
+      saveResultIds(events, accountAlias, 'calendar');
       await output(events, 'eventList', globalOpts, `${opts.start} to ${opts.end}`);
     });
 
@@ -141,11 +145,18 @@ export function registerCalendarCommands(program) {
     .action(async (eventId, options) => {
       const globalOpts = program.opts();
       const jsonInput = await loadInput(options.input);
-      const id = eventId || jsonInput.eventId;
+      const rawId = eventId || jsonInput.eventId;
 
-      if (!id) {
+      if (!rawId) {
         console.error('Error: eventId is required (positional arg or "eventId" in --input JSON)');
         process.exit(1);
+      }
+
+      const resolved = resolveId(rawId);
+      const id = resolved.id;
+      // Use the stored account from last-results when the user passed a short index and didn't explicitly specify --account.
+      if (resolved.accountAlias && !globalOpts.account) {
+        globalOpts.account = resolved.accountAlias;
       }
 
       const { client } = await buildClient(globalOpts);
@@ -251,11 +262,18 @@ export function registerCalendarCommands(program) {
     .action(async (eventId, options) => {
       const globalOpts = program.opts();
       const jsonInput = await loadInput(options.input);
-      const id = eventId || jsonInput.eventId;
+      const rawId = eventId || jsonInput.eventId;
 
-      if (!id) {
+      if (!rawId) {
         console.error('Error: eventId is required (positional arg or "eventId" in --input JSON)');
         process.exit(1);
+      }
+
+      const resolved = resolveId(rawId);
+      const id = resolved.id;
+      // Use the stored account from last-results when the user passed a short index and didn't explicitly specify --account.
+      if (resolved.accountAlias && !globalOpts.account) {
+        globalOpts.account = resolved.accountAlias;
       }
 
       const { client, accountAlias } = await buildClient(globalOpts);

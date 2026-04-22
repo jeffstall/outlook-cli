@@ -160,7 +160,7 @@ export function registerMailCommands(program) {
         unread: options.unread, folder: options.folder,
       });
 
-      const { client } = await buildClient(globalOpts);
+      const { client, accountAlias } = await buildClient(globalOpts);
       const top = parseInt(opts.top || '25');
       let skip = parseInt(opts.skip || '0');
 
@@ -200,7 +200,7 @@ export function registerMailCommands(program) {
         resultCount: result.messages.length,
       });
 
-      saveResultIds(result.messages);
+      saveResultIds(result.messages, accountAlias, 'mail');
 
       // Redact PII from subjects and previews if requested
       if (options.redact) {
@@ -242,7 +242,12 @@ export function registerMailCommands(program) {
         plain: options.plain, bodyPreview: options.bodyPreview, truncate: options.truncate,
         latestReply: options.latestReply, attachments: options.attachments,
       });
-      const id = resolveId(messageId || opts.messageId);
+      const resolved = resolveId(messageId || opts.messageId);
+      const id = resolved.id;
+      // If resolveId returned an account (short ID lookup) and user didn't explicitly pass --account, use the stored account so the command targets the right mailbox automatically.
+      if (resolved.accountAlias && !globalOpts.account) {
+        globalOpts.account = resolved.accountAlias;
+      }
 
       if (!id) {
         console.error('Error: messageId is required (positional arg or "messageId" in --input JSON)');
@@ -330,7 +335,7 @@ export function registerMailCommands(program) {
         process.exit(1);
       }
 
-      const { client } = await buildClient(globalOpts);
+      const { client, accountAlias } = await buildClient(globalOpts);
       const top = parseInt(opts.top || '25');
       let skip = parseInt(opts.skip || '0');
 
@@ -366,7 +371,7 @@ export function registerMailCommands(program) {
         resultCount: result.messages.length,
       });
 
-      saveResultIds(result.messages);
+      saveResultIds(result.messages, accountAlias, 'mail');
 
       // Redact PII from results if requested
       if (options.redact) {
@@ -400,6 +405,42 @@ export function registerMailCommands(program) {
       await output(folders, 'folderList', globalOpts);
     });
 
+  mail
+    .command('drafts')
+    .description('List draft emails')
+    .option('--input <file>', 'load options from JSON file (use "-" for stdin)')
+    .option('--top <n>', 'number of drafts')
+    .option('--skip <n>', 'skip first N drafts')
+    .option('--redact', 'redact PII from subject and preview')
+    .action(async (options) => {
+      const globalOpts = program.opts();
+      const jsonInput = await loadInput(options.input);
+      const opts = mergeInput(jsonInput, {
+        top: options.top, skip: options.skip,
+      });
+
+      const { client, accountAlias } = await buildClient(globalOpts);
+      const top = parseInt(opts.top || '25');
+      const skip = parseInt(opts.skip || '0');
+
+      // List messages from the Drafts folder — same API as inbox but different folder. This dedicated command is more discoverable than `mail inbox --folder Drafts`.
+      const result = await mailApi.listMessages(client, {
+        folder: 'Drafts', top, skip,
+      });
+
+      saveResultIds(result.messages, accountAlias, 'mail');
+
+      if (options.redact) {
+        const redactor = createRedactor();
+        for (const msg of result.messages) {
+          if (msg.subject) msg.subject = redactor.redact(msg.subject).redacted;
+          if (msg.bodyPreview) msg.bodyPreview = redactor.redact(msg.bodyPreview).redacted;
+        }
+      }
+
+      await output(result.messages, 'mailList', globalOpts);
+    });
+
   // ── Attachment commands ─────────────────────────────────
 
   mail
@@ -407,7 +448,12 @@ export function registerMailCommands(program) {
     .description('List attachments on a message')
     .action(async (messageId, options) => {
       const globalOpts = program.opts();
-      const id = resolveId(messageId);
+      const resolved = resolveId(messageId);
+      const id = resolved.id;
+      // If resolveId returned an account (short ID lookup) and user didn't explicitly pass --account, use the stored account so the command targets the right mailbox automatically.
+      if (resolved.accountAlias && !globalOpts.account) {
+        globalOpts.account = resolved.accountAlias;
+      }
       const { client } = await buildClient(globalOpts);
       const attachments = await mailApi.listAttachments(client, id);
       await output(attachments, 'attachmentList', globalOpts);
@@ -419,7 +465,12 @@ export function registerMailCommands(program) {
     .option('--output-dir <dir>', 'directory to save attachment (default: current directory)', '.')
     .action(async (messageId, attachmentId, options) => {
       const globalOpts = program.opts();
-      const msgId = resolveId(messageId);
+      const resolved = resolveId(messageId);
+      const msgId = resolved.id;
+      // If resolveId returned an account (short ID lookup) and user didn't explicitly pass --account, use the stored account so the command targets the right mailbox automatically.
+      if (resolved.accountAlias && !globalOpts.account) {
+        globalOpts.account = resolved.accountAlias;
+      }
       const { client } = await buildClient(globalOpts);
 
       const attachment = await mailApi.getAttachment(client, msgId, attachmentId);
@@ -575,6 +626,24 @@ export function registerMailCommands(program) {
         result.sent = true;
       }
 
+      // Save the draft to last-results so `mail send 1` works immediately
+      saveResultIds([result], accountAlias, 'mail');
+
+      // Friendly output for interactive use (skip in JSON mode — callers parse the full object)
+      if (!globalOpts.json) {
+        const to = opts.to || '(none)';
+        console.log(`\n✅ Draft created: 1`);
+        console.log(`   To:      ${to}`);
+        console.log(`   Subject: ${result.subject || '(no subject)'}`);
+        if (result.sent) {
+          console.log(`   Status:  ✉️  Sent!`);
+        } else {
+          console.log(`   Send it: outlook-cli mail send 1`);
+        }
+        console.log('');
+        return;
+      }
+
       await output(result, 'generic', globalOpts);
     });
 
@@ -610,7 +679,12 @@ export function registerMailCommands(program) {
         opts.templateVars = { ...(opts.templateVars || {}), ...vars };
       }
 
-      const id = resolveId(messageId || opts.messageId);
+      const resolved = resolveId(messageId || opts.messageId);
+      const id = resolved.id;
+      // If resolveId returned an account (short ID lookup) and user didn't explicitly pass --account, use the stored account so the command targets the right mailbox automatically.
+      if (resolved.accountAlias && !globalOpts.account) {
+        globalOpts.account = resolved.accountAlias;
+      }
 
       if (!id) {
         console.error('Error: messageId is required (positional arg or "messageId" in --input JSON)');
@@ -679,7 +753,12 @@ export function registerMailCommands(program) {
         opts.templateVars = { ...(opts.templateVars || {}), ...vars };
       }
 
-      const id = resolveId(messageId || opts.messageId);
+      const resolved = resolveId(messageId || opts.messageId);
+      const id = resolved.id;
+      // If resolveId returned an account (short ID lookup) and user didn't explicitly pass --account, use the stored account so the command targets the right mailbox automatically.
+      if (resolved.accountAlias && !globalOpts.account) {
+        globalOpts.account = resolved.accountAlias;
+      }
 
       if (!id) {
         console.error('Error: messageId is required (positional arg or "messageId" in --input JSON)');
@@ -733,7 +812,12 @@ export function registerMailCommands(program) {
       const globalOpts = program.opts();
       const jsonInput = await loadInput(options.input);
       const opts = mergeInput(jsonInput, { folder: options.folder, yes: options.yes });
-      const id = resolveId(messageId || opts.messageId);
+      const resolved = resolveId(messageId || opts.messageId);
+      const id = resolved.id;
+      // If resolveId returned an account (short ID lookup) and user didn't explicitly pass --account, use the stored account so the command targets the right mailbox automatically.
+      if (resolved.accountAlias && !globalOpts.account) {
+        globalOpts.account = resolved.accountAlias;
+      }
 
       if (!id) {
         console.error('Error: messageId is required (positional arg or "messageId" in --input JSON)');
@@ -768,7 +852,12 @@ export function registerMailCommands(program) {
       const globalOpts = program.opts();
       const jsonInput = await loadInput(options.input);
       const opts = mergeInput(jsonInput, { unflag: options.unflag });
-      const id = resolveId(messageId || opts.messageId);
+      const resolved = resolveId(messageId || opts.messageId);
+      const id = resolved.id;
+      // If resolveId returned an account (short ID lookup) and user didn't explicitly pass --account, use the stored account so the command targets the right mailbox automatically.
+      if (resolved.accountAlias && !globalOpts.account) {
+        globalOpts.account = resolved.accountAlias;
+      }
 
       if (!id) {
         console.error('Error: messageId is required (positional arg or "messageId" in --input JSON)');
@@ -793,7 +882,12 @@ export function registerMailCommands(program) {
       const globalOpts = program.opts();
       const jsonInput = await loadInput(options.input);
       const opts = mergeInput(jsonInput, { unread: options.unread });
-      const id = resolveId(messageId || opts.messageId);
+      const resolved = resolveId(messageId || opts.messageId);
+      const id = resolved.id;
+      // If resolveId returned an account (short ID lookup) and user didn't explicitly pass --account, use the stored account so the command targets the right mailbox automatically.
+      if (resolved.accountAlias && !globalOpts.account) {
+        globalOpts.account = resolved.accountAlias;
+      }
 
       if (!id) {
         console.error('Error: messageId is required (positional arg or "messageId" in --input JSON)');
@@ -822,7 +916,12 @@ export function registerMailCommands(program) {
       const globalOpts = program.opts();
       const jsonInput = await loadInput(options.input);
       const opts = mergeInput(jsonInput, { yes: options.yes });
-      const id = resolveId(messageId || opts.messageId);
+      const resolved = resolveId(messageId || opts.messageId);
+      const id = resolved.id;
+      // If resolveId returned an account (short ID lookup) and user didn't explicitly pass --account, use the stored account so the command targets the right mailbox automatically.
+      if (resolved.accountAlias && !globalOpts.account) {
+        globalOpts.account = resolved.accountAlias;
+      }
 
       if (!id) {
         console.error('Error: messageId is required (positional arg or "messageId" in --input JSON)');
@@ -864,7 +963,12 @@ export function registerMailCommands(program) {
       const globalOpts = program.opts();
       const jsonInput = await loadInput(options.input);
       const opts = mergeInput(jsonInput, { yes: options.yes });
-      const id = resolveId(messageId || opts.messageId);
+      const resolved = resolveId(messageId || opts.messageId);
+      const id = resolved.id;
+      // If resolveId returned an account (short ID lookup) and user didn't explicitly pass --account, use the stored account so the command targets the right mailbox automatically.
+      if (resolved.accountAlias && !globalOpts.account) {
+        globalOpts.account = resolved.accountAlias;
+      }
 
       if (!id) {
         console.error('Error: messageId is required (positional arg or "messageId" in --input JSON)');
