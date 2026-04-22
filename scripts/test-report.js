@@ -49,8 +49,10 @@ function categorize(filePath) {
 function extractModule(filePath) {
   const rel = relative(PROJECT_ROOT, filePath).replace(/\\/g, '/');
   const parts = rel.split('/');
+
   // test/<category>/<module>/file.test.js → module
   if (parts.length >= 4) return parts[2];
+
   // test/<category>/file.test.js → file
   if (parts.length >= 3) return parts[2].replace(/\.test\.\w+$/, '');
   return 'unknown';

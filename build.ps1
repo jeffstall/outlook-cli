@@ -402,6 +402,7 @@ function Invoke-Package {
             Copy-Item $_.FullName $usageCliDir
         }
     }
+
     # Also include CLI-relevant docs from the main docs folder
     foreach ($f in @('DELEGATE-ACCESS.md', 'JSON-INPUT.md', 'MULTI-ACCOUNT.md',
                      'WATCH-MODE.md', 'DIAGNOSTICS.md', 'troubleshooting.md')) {

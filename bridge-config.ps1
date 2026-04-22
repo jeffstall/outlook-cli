@@ -158,6 +158,7 @@ if ($ListAccounts) {
     } else {
         foreach ($name in $accounts.Keys) {
             $storeId = $accounts[$name].storeId
+
             # Show truncated storeId for readability
             $shortId = if ($storeId.Length -gt 20) { $storeId.Substring(0, 20) + "..." } else { $storeId }
             Write-Host "  $name -> storeId: $shortId" -ForegroundColor White
@@ -178,6 +179,7 @@ if ($ListAccounts) {
             for ($i = 0; $i -lt $storeList.Count; $i++) {
                 $s = $storeList[$i]
                 $defaultTag = if ($s.isDefault) { " (default)" } else { "" }
+
                 # Check if this store is already mapped
                 $mapped = ""
                 if ($accounts) {

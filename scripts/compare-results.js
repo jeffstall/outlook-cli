@@ -77,6 +77,7 @@ function main() {
     const display = f.length;
     if (display > maxPathLen) maxPathLen = display;
   }
+
   // Cap path width for readability
   maxPathLen = Math.min(maxPathLen, 65);
 
