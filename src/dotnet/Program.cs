@@ -1034,12 +1034,14 @@ var bodyPreviewOption = new Option<bool>("--body-preview") { Description = "Show
 var truncateOption = new Option<int?>("--truncate") { Description = "Truncate body to N characters" };
 var readAttachmentsOption = new Option<bool>("--attachments") { Description = "Include attachment list in output" };
 var readRedactOption = new Option<bool>("--redact") { Description = "Redact PII (emails, phones, SSNs, etc.)" };
+var latestReplyOption = new Option<bool>("--latest-reply") { Description = "Extract only the latest reply, stripping quoted thread content" };
 readCommand.Arguments.Add(readMsgIdArg);
 readCommand.Options.Add(plainOption);
 readCommand.Options.Add(bodyPreviewOption);
 readCommand.Options.Add(truncateOption);
 readCommand.Options.Add(readAttachmentsOption);
 readCommand.Options.Add(readRedactOption);
+readCommand.Options.Add(latestReplyOption);
 
 readCommand.SetAction(async (parseResult) =>
 {
@@ -1054,6 +1056,7 @@ readCommand.SetAction(async (parseResult) =>
     var truncateLen = parseResult.GetValue(truncateOption);
     var showAttachments = parseResult.GetValue(readAttachmentsOption);
     var redactPii = parseResult.GetValue(readRedactOption);
+    var useLatestReply = parseResult.GetValue(latestReplyOption);
 
     if (string.IsNullOrEmpty(msgId))
     {
@@ -1099,6 +1102,37 @@ readCommand.SetAction(async (parseResult) =>
             catch (Exception attEx)
             {
                 Console.Error.WriteLine($"Warning: Could not fetch attachments: {attEx.Message}");
+            }
+        }
+
+        // Apply --latest-reply extraction: strip quoted thread content so LLM agents
+        // only see the most recent reply, saving tokens on long threads.
+        if (useLatestReply && message.HasValue)
+        {
+            var obj = JsonNode.Parse(message.Value.GetRawText())?.AsObject();
+            if (obj != null)
+            {
+                var body = obj["body"]?.AsObject();
+                if (body != null)
+                {
+                    var contentType = body["contentType"]?.GetValue<string>() ?? "Text";
+                    var content = body["content"]?.GetValue<string>() ?? "";
+                    var (latestReply, wasStripped) = Microsoft.M365Tool.Cli.Output.ReplyExtractor.ExtractLatestReply(content, contentType);
+
+                    // In JSON mode, preserve the full body AND add latestReply field so
+                    // callers can access both. In non-JSON mode, replace the body content
+                    // with just the extracted reply for cleaner display.
+                    if (isJson || fmt == "json")
+                    {
+                        obj["latestReply"] = latestReply;
+                        obj["_replyWasStripped"] = wasStripped;
+                    }
+                    else
+                    {
+                        body["content"] = latestReply;
+                    }
+                    message = JsonDocument.Parse(obj.ToJsonString()).RootElement.Clone();
+                }
             }
         }
 

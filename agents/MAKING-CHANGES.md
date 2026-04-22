@@ -572,6 +572,17 @@ if (FORBIDDEN_SCOPES.includes(scope)) { ... }
 - Standard language patterns (null checks, for loops)
 - Code that is literally described by its function/variable name
 
+### Test Files — Extra Requirements
+
+Test files need MORE commenting than production code, not less. A failing test is the most common entry point for a developer who didn't write the code. Every test file must include:
+
+1. **File-level header**: PURPOSE, WHAT'S TESTED, HOW TO DEBUG, RELATED FILES
+2. **Section separators**: `// ── SECTION NAME ──────` between logical groups
+3. **Per-test WHY**: What regression does this test catch? What does failure mean?
+4. **Diagnostic guidance**: "If this fails, check X first" — specific to each test
+
+See TESTING.md "Test Comment Requirements" for the full standard and `test/node/output/reply-extract.test.js` for a gold-standard example.
+
 ---
 
 ## Test Commenting Standard

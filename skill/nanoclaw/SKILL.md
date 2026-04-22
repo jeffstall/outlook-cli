@@ -193,6 +193,74 @@ outlook-cli log summary                                          # Recent operat
 
 Use `--top N` and `--skip N` for manual control, or `--page next` / `--page prev` for automatic cursor-based navigation.
 
+## Workflow Patterns
+
+### Read and Summarize Inbox
+
+```bash
+outlook-cli mail inbox --unread --json                           # Get unread messages
+outlook-cli mail read MSG_ID --json --latest-reply --plain       # Read each one efficiently
+```
+
+### Real-Time Watcher: Auto-Sort Emails from Important Senders
+
+Use `outlook-cli watch` to monitor the inbox in real time and react to new emails as they arrive. This example sorts emails from a specific sender into a dedicated folder:
+
+```bash
+# Step 1: Start the watcher in JSONL mode (outputs one JSON event per line)
+outlook-cli watch --mode fast-poll --jsonl --json
+
+# Step 2: For each incoming mail.changed event, the agent should:
+# 2a. Read the latest reply (not the entire thread) to determine the sender
+outlook-cli mail read MSG_ID --json --latest-reply
+
+# 2b. Check if it's from the target sender (e.g., boss@company.org)
+# 2c. If yes, check if the target folder exists
+outlook-cli mail folders --json
+
+# 2d. If the folder exists, move the email into it:
+outlook-cli mail move MSG_ID "From boss" --json --yes
+```
+
+**How watcher JSONL events work:**
+- Each line on stdout is a self-contained JSON object: `{"type":"mail.changed","timestamp":"...","data":{...}}`
+- Event types: `mail.changed` (new/modified), `mail.removed` (deleted), `calendar.changed`, `calendar.removed`, `heartbeat`
+- The `data` field contains the message/event summary (subject, from, receivedDateTime)
+- Use `--latest-reply` when reading the full message to save tokens
+
+### Watcher: Read and Respond to Urgent Emails
+
+```bash
+# Start watching for new mail
+outlook-cli watch --mode fast-poll --jsonl --json
+
+# When a mail.changed event arrives with high importance:
+outlook-cli mail read MSG_ID --json --latest-reply --plain       # Read only the latest reply
+# Analyze the content, then draft a response:
+outlook-cli mail reply MSG_ID --body "Acknowledged, working on it." --yes --json
+```
+
+### Watcher: Calendar Change Notifications
+
+```bash
+# Watch both mail AND calendar (default — calendar is included)
+outlook-cli watch --mode fast-poll --jsonl --json
+
+# When a calendar.changed event arrives:
+outlook-cli calendar view EVENT_ID --json                        # Get full event details
+# React to new meeting invites, cancellations, or time changes
+```
+
+### Monitor, Extract Attachments, Upload to OneDrive
+
+```bash
+outlook-cli mail inbox --unread --json                           # Check for new mail
+outlook-cli mail attachments MSG_ID --json                       # List attachments
+outlook-cli mail download-attachment MSG_ID ATT_ID --output-dir /tmp
+outlook-cli drive upload /tmp/report.pdf "/Inbox Attachments/"   # Upload to OneDrive
+outlook-cli mail mark-read MSG_ID --json                         # Mark as processed
+```
+
 ## Scheduled Task Patterns
 
 NanoClaw's task scheduler can automate periodic outlook-cli operations.

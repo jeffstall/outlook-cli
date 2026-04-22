@@ -130,6 +130,38 @@ Tests must not take shortcuts that give false confidence:
 
 **The standard**: Every assertion should fail if the behavior it tests is broken, AND pass only when the behavior is correct. If your assertion passes for both correct and incorrect output, it's not testing anything.
 
+### Test Comment Requirements
+
+Every test file must be self-documenting — a developer encountering a failing test for the first time should be able to diagnose and fix it without reading any other file. This applies to ALL tests (unit, integration, stress, skill validation), not just integration tests.
+
+**File-level header** (required for every test file):
+```javascript
+/**
+ * PURPOSE: What this test file validates and why it exists
+ * WHAT'S TESTED: Bullet list of test categories
+ * HOW TO DEBUG: Step-by-step guide for diagnosing failures
+ * RELATED FILES: Source files under test, paired files in other runtime
+ */
+```
+
+**Section separators** (required between logical groups):
+```javascript
+// ── SECTION NAME ────────────────────────────────────────────────────
+// Brief explanation of what this group tests and WHY it matters.
+```
+
+**Per-test comments** (required for non-obvious tests):
+- **WHY this test exists**: What bug/regression does it catch?
+- **What failure means**: "If this fails, you probably..." with a specific diagnosis
+- **Key assertions explained**: When an assertion isn't self-evident, explain what it verifies and what a failure indicates
+
+**What NOT to comment**:
+- Obvious assertions like `expect(result).toBe(true)` after a clearly-named test
+- Standard test boilerplate (imports, describe blocks)
+- Tests where the test name fully explains everything
+
+**Gold standard examples**: See the annotated test examples in the "Annotated Test Examples" section below. Also see `test/node/output/reply-extract.test.js` and `test/node/skill/skill-validation.test.js` for real-world examples of well-commented tests.
+
 ### Mocking External Dependencies
 
 Tests are **fully offline** — no network calls, no real Microsoft auth. Mock everything external:

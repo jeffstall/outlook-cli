@@ -38,6 +38,56 @@ if ($existingBridge) {
     exit 0
 }
 
+# ── Ensure Outlook Classic is running (minimized) ────────────────────
+# WHY auto-launch: The COM Bridge requires an active Outlook process to
+# communicate with. If Outlook isn't running, COM's Activator.CreateInstance
+# will start it — but as a normal window. Pre-launching minimized gives
+# the user a cleaner experience and ensures Outlook is fully initialized
+# before the bridge attempts to connect.
+#
+# WHY "OUTLOOK" process name: Outlook Classic uses "OUTLOOK" as its process
+# name. The new Outlook (olk.exe) uses "olk" — we specifically need Classic.
+$outlookProcess = Get-Process -Name "OUTLOOK" -ErrorAction SilentlyContinue
+if (-not $outlookProcess) {
+    Write-Host "Outlook Classic is not running. Starting minimized..." -ForegroundColor Cyan
+
+    # WHY Start-Process with -WindowStyle Minimized: This starts Outlook
+    # in the system tray area. The user can open it later if needed, but
+    # it won't take focus away from the terminal.
+    $outlookPath = "${env:ProgramFiles}\Microsoft Office\root\Office16\OUTLOOK.EXE"
+    $outlookPathX86 = "${env:ProgramFiles(x86)}\Microsoft Office\root\Office16\OUTLOOK.EXE"
+
+    if (Test-Path $outlookPath) {
+        Start-Process -FilePath $outlookPath -WindowStyle Minimized
+    } elseif (Test-Path $outlookPathX86) {
+        Start-Process -FilePath $outlookPathX86 -WindowStyle Minimized
+    } else {
+        # Try the Start Menu shortcut as a fallback (works with Microsoft 365)
+        try {
+            Start-Process "outlook" -WindowStyle Minimized -ErrorAction Stop
+        } catch {
+            Write-Warning "Could not find Outlook Classic. The bridge requires Outlook Desktop."
+            Write-Warning "Install Outlook Classic or start it manually before running bridge-start.ps1."
+        }
+    }
+
+    # WHY 5 second wait: Outlook needs time to initialize its COM server.
+    # Without this delay, the bridge may connect before Outlook finishes
+    # loading profiles, causing intermittent COM errors.
+    Write-Host "Waiting for Outlook to initialize..." -ForegroundColor Cyan
+    Start-Sleep -Seconds 5
+
+    # Verify Outlook actually started
+    $outlookProcess = Get-Process -Name "OUTLOOK" -ErrorAction SilentlyContinue
+    if ($outlookProcess) {
+        Write-Host "Outlook Classic started (PID: $($outlookProcess.Id))" -ForegroundColor Green
+    } else {
+        Write-Warning "Outlook may not have started. The bridge will attempt to connect anyway."
+    }
+} else {
+    Write-Host "Outlook Classic is running (PID: $($outlookProcess.Id))" -ForegroundColor Green
+}
+
 # Resolve bridge executable path
 # WHY two-step lookup: in the dist package, outlook-bridge.exe is in the same
 # directory as this script. In the repo, it's in publish-bridge/.
