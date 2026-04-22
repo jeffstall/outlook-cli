@@ -140,8 +140,10 @@ to ALL tests (unit, integration, stress, skill validation), not just integration
 and what a failure means. A good test name is necessary but not sufficient — the WHY comment
 provides context that names cannot (e.g., rejected alternatives, historical bugs, edge cases).
 
-**100-column rule**: All comment text (both `//` and `/** */`) must wrap at column 100. See
-MAKING-CHANGES.md §Comment Formatting Standard for examples and details.
+**100-column rule**: All comment text (both `//` and `/** */`) MUST extend to approximately
+column 100 before wrapping. Do NOT wrap early at 70-80 columns — this is the most common
+formatting mistake. Each line should use ~95-100 columns of width. See MAKING-CHANGES.md
+§Comment Formatting Standard for examples and details.
 
 **File-level header** (required for every test file):
 ```javascript

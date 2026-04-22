@@ -52,10 +52,11 @@ Every change must satisfy all applicable rules. Link targets have full details.
 6. **Zero compiler warnings** — C# builds must be warning-free; `npm run lint` must pass with 0 errors. Warnings are tomorrow's bugs.
 7. **Security review** — check forbidden scopes, atomic I/O, no secrets in logs, token validation on every request. This tool handles enterprise credentials. (→ `agents/MAKING-CHANGES.md` §Security Constraints)
 8. **Test commenting standard** — every test must explain what it verifies, why that matters, and how to debug failures. Uncommented tests become unmaintainable.
-9. **Documentation update** — if user-facing behavior changes, update `docs/usage/` in the same commit. Docs that lag behind code are worse than no docs. (→ `agents/MAKING-CHANGES.md` §Documentation Update Rule)
-10. **Test dashboard** — run `node scripts/test-report.js` after changes, report pass/fail/skip metrics. Quantify test health, don't guess.
-11. **Real-world validation** for auth/crypto/network changes — mocks systematically miss real bugs (token expiry, TLS errors, COM threading). (→ `agents/REAL-WORLD-VALIDATION.md`)
-12. **Actionable error messages** — every error must tell the user what happened AND what to do about it. "Access denied" is not actionable; "Access denied — run `outlook-cli auth login --account work`" is.
+9. **100-column comment width** — all comments must extend to ~95-100 columns before wrapping. Do NOT wrap at 70-80 columns. (→ `agents/MAKING-CHANGES.md` §Comment Formatting Standard)
+10. **Documentation update** — if user-facing behavior changes, update `docs/usage/` in the same commit. Docs that lag behind code are worse than no docs. (→ `agents/MAKING-CHANGES.md` §Documentation Update Rule)
+11. **Test dashboard** — run `node scripts/test-report.js` after changes, report pass/fail/skip metrics. Quantify test health, don't guess.
+12. **Real-world validation** for auth/crypto/network changes — mocks systematically miss real bugs (token expiry, TLS errors, COM threading). (→ `agents/REAL-WORLD-VALIDATION.md`)
+13. **Actionable error messages** — every error must tell the user what happened AND what to do about it. "Access denied" is not actionable; "Access denied — run `outlook-cli auth login --account work`" is.
 
 ## Architecture
 

@@ -532,6 +532,10 @@ Every non-trivial code block must explain WHY, not just WHAT. This is especially
 
 ### Comment Formatting Standard
 
+> **⚠️ CRITICAL: Extend comments to USE the full 100-column width. Do NOT wrap early at column 70
+> or 80. Comments that wrap at 70-80 columns are incorrect and must be reflowed to ~100 columns.
+> The goal is readable, full-width comments — not narrow columns with excessive line breaks.**
+
 All comment text must wrap at **column 100**. This applies to both `//` line comments and
 `/** */` block comments, across the entire project:
 
@@ -541,19 +545,24 @@ All comment text must wrap at **column 100**. This applies to both `//` line com
 - **PowerShell scripts**
 
 **Line-width rule**: Start counting from column 1 of the line (including leading whitespace).
-The closing characters of the line must not extend past column 100.
+The closing characters of the line must not extend past column 100. Each line should use
+**approximately 95-100 columns** before wrapping — do not leave 20-30 columns of unused space.
 
 **Before (too wide — runs past column 100):**
 ```javascript
 // This is a really long comment that explains something important about the authentication flow and why we need to handle token refresh carefully to avoid race conditions in concurrent requests
 ```
 
-**After (wrapped at 100 columns):**
+**After (wrapped at ~100 columns — each line extends close to column 100):**
 ```javascript
-// This is a really long comment that explains something important about the authentication
-// flow and why we need to handle token refresh carefully to avoid race conditions in
-// concurrent requests.
+// This is a really long comment that explains something important about the authentication flow
+// and why we need to handle token refresh carefully to avoid race conditions in concurrent
+// requests to the Graph API.
 ```
+
+> **Common Mistake:** AI-generated comments often wrap at 70-80 columns. This is WRONG. When
+> writing or reviewing comments, ensure each line uses approximately 95-100 columns before wrapping
+> to the next line. Short lines waste vertical space and make comments harder to read.
 
 **Block comment example (also wraps at 100 columns):**
 ```javascript
