@@ -17,9 +17,9 @@
 $ErrorActionPreference = 'Stop'
 $CLI = "outlook-cli"
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 0: List inbox to get short IDs
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 0: List Inbox ===" -ForegroundColor Cyan
 Write-Host "We need short IDs from the inbox to know which message to reply to."
 
@@ -27,9 +27,9 @@ Write-Host "`nCommand:" -ForegroundColor Yellow
 Write-Host "  $CLI mail inbox --top 5" -ForegroundColor White
 & $CLI mail inbox --top 5
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 1: Create a reply draft
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 1: Create a Reply Draft ===" -ForegroundColor Cyan
 Write-Host @"
 The 'mail reply' command creates a reply to the specified message. By
@@ -47,16 +47,16 @@ Write-Host "`nCommand:" -ForegroundColor Yellow
 Write-Host "  $CLI mail reply 1 --body `"Thanks for the update!`" --yes" `
     -ForegroundColor White
 
-# NOTE: Uncomment the line below to actually create the draft. This is safe — it creates a
-# draft, not a sent message.
+# NOTE: Uncomment the line below to actually create the draft. This is safe — it creates a draft,
+# not a sent message.
 # & $CLI mail reply 1 --body "Thanks for the update!" --yes
 
 Write-Host "`n(Command commented out for safety — uncomment to run)" `
     -ForegroundColor DarkYellow
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 2: Verify the draft was created
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 2: Check Drafts Folder ===" -ForegroundColor Cyan
 Write-Host @"
 After creating a reply draft, it appears in the Drafts folder. You can
@@ -67,9 +67,9 @@ Write-Host "`nCommand:" -ForegroundColor Yellow
 Write-Host "  $CLI mail inbox --folder Drafts --top 5" -ForegroundColor White
 & $CLI mail inbox --folder Drafts --top 5
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 3: Reply-all example
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 3: Reply All ===" -ForegroundColor Cyan
 Write-Host @"
 Use --all to reply to all recipients (sender + To + CC). Without --all,
@@ -81,9 +81,9 @@ Write-Host "  $CLI mail reply 1 --all --body `"Noted, thanks everyone.`" --yes" 
     -ForegroundColor White
 Write-Host "(Not executed — shown for reference)" -ForegroundColor DarkYellow
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Cleanup note
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Cleanup ===" -ForegroundColor Cyan
 Write-Host @"
 To delete a draft you created during this demo:

@@ -17,9 +17,9 @@
 $ErrorActionPreference = 'Stop'
 $CLI = "outlook-cli"
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 0: List inbox to populate short IDs
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 0: Populate Short IDs ===" -ForegroundColor Cyan
 Write-Host @"
 Short IDs (1, 2, 3...) are assigned by 'mail inbox' or 'mail search'.
@@ -30,9 +30,9 @@ Write-Host "`nCommand:" -ForegroundColor Yellow
 Write-Host "  $CLI mail inbox --top 5" -ForegroundColor White
 & $CLI mail inbox --top 5
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 1: Read the latest email (short ID 1)
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 1: Read the Latest Email ===" -ForegroundColor Cyan
 Write-Host @"
 Short ID '1' is always the most recent message from the last inbox listing.
@@ -43,9 +43,9 @@ Write-Host "`nCommand:" -ForegroundColor Yellow
 Write-Host "  $CLI mail read 1" -ForegroundColor White
 & $CLI mail read 1
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 2: Read by full Graph ID
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 2: Read by Full Graph ID ===" -ForegroundColor Cyan
 Write-Host @"
 For scripts that need stable references, use the full Microsoft Graph
@@ -61,9 +61,9 @@ $id = (& $CLI mail inbox --top 1 --format json | ConvertFrom-Json)[0].id
 Write-Host "`nMessage ID: $id" -ForegroundColor Gray
 & $CLI mail read $id
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 3: Truncated preview
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 3: Truncated Preview ===" -ForegroundColor Cyan
 Write-Host @"
 Long emails (newsletters, HTML-heavy messages) can flood the terminal.
@@ -75,9 +75,9 @@ Write-Host "`nCommand:" -ForegroundColor Yellow
 Write-Host "  $CLI mail read 1 --truncate 200" -ForegroundColor White
 & $CLI mail read 1 --truncate 200
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 4: Body preview only
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 4: Body Preview ===" -ForegroundColor Cyan
 Write-Host @"
 The --body-preview flag shows only the ~255 character preview from the
@@ -88,9 +88,9 @@ Write-Host "`nCommand:" -ForegroundColor Yellow
 Write-Host "  $CLI mail read 1 --body-preview" -ForegroundColor White
 & $CLI mail read 1 --body-preview
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 5: JSON output for scripting
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 5: JSON Output ===" -ForegroundColor Cyan
 Write-Host @"
 JSON output includes every field from the Graph API response — subject,
@@ -102,9 +102,9 @@ Write-Host "`nCommand:" -ForegroundColor Yellow
 Write-Host "  $CLI mail read 1 --format json" -ForegroundColor White
 & $CLI mail read 1 --format json
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 6: Plain text rendering
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 6: Plain Text ===" -ForegroundColor Cyan
 Write-Host @"
 By default, 'mail read' shows the HTML body. Use --plain to request the

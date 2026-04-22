@@ -1,7 +1,7 @@
 # outlook-cli Walkthrough
 
-A step-by-step tutorial covering email, calendar, and automation with `outlook-cli`.
-Each section references a demo script you can run interactively.
+A step-by-step tutorial covering email, calendar, and automation with `outlook-cli`. Each section
+references a demo script you can run interactively.
 
 ---
 
@@ -26,9 +26,9 @@ Authenticate with your Microsoft account:
 outlook-cli auth login --client-id YOUR_CLIENT_ID
 ```
 
-This opens your browser for OAuth2 authentication. After signing in, tokens are encrypted
-and stored locally in `~/.outlook-cli/`. You won't need to log in again for 90 days
-(refresh tokens renew silently).
+This opens your browser for OAuth2 authentication. After signing in, tokens are encrypted and
+stored locally in `~/.outlook-cli/`. You won't need to log in again for 90 days (refresh tokens
+renew silently).
 
 For headless environments (SSH, containers):
 
@@ -46,8 +46,8 @@ outlook-cli auth login --account personal
 outlook-cli account list   # Verify
 ```
 
-You can manage multiple accounts (personal, work, shared mailboxes) — each gets its own
-alias, tokens, and configuration. See [docs/MULTI-ACCOUNT.md](../docs/MULTI-ACCOUNT.md).
+You can manage multiple accounts (personal, work, shared mailboxes) — each gets its own alias,
+tokens, and configuration. See [docs/MULTI-ACCOUNT.md](../docs/MULTI-ACCOUNT.md).
 
 > **Demo script:** [`01-setup-account.ps1`](01-setup-account.ps1)
 
@@ -64,8 +64,8 @@ outlook-cli mail inbox --unread     # Only unread messages
 outlook-cli mail inbox --format json    # JSON for scripting
 ```
 
-Each message gets a **short ID** (1, 2, 3...) that you use in subsequent commands.
-Short IDs are valid until the next `mail inbox` or `mail search` call.
+Each message gets a **short ID** (1, 2, 3...) that you use in subsequent commands. Short IDs are
+valid until the next `mail inbox` or `mail search` call.
 
 To list other folders:
 
@@ -150,8 +150,8 @@ outlook-cli mail reply 1 \
   --yes
 ```
 
-The CLI replaces variables, converts markdown to HTML, and creates the reply with a
-nicely formatted body. The `demo/templates/` directory has ready-to-use templates:
+The CLI replaces variables, converts markdown to HTML, and creates the reply with a nicely
+formatted body. The `demo/templates/` directory has ready-to-use templates:
 
 - `meeting-followup.md` — Post-meeting summary with action items
 - `weekly-update.md` — Weekly status report
@@ -196,8 +196,8 @@ outlook-cli calendar today --format markdown   # Markdown table
 
 ### Watch Mode
 
-Watch mode monitors your mailbox for changes using Microsoft Graph delta queries.
-Three modes are available:
+Watch mode monitors your mailbox for changes using Microsoft Graph delta queries. Three modes are
+available:
 
 | Mode | Latency | Best For |
 |---|---|---|
@@ -237,8 +237,7 @@ For automated actions, create a JSON config with conditions and actions:
 }
 ```
 
-Available actions: `flag`, `mark-read`, `{ "move": "FolderName" }`,
-`{ "run": "command ${subject}" }`.
+Available actions: `flag`, `mark-read`, `{ "move": "FolderName" }`, `{ "run": "command ${subject}" }`.
 
 Start the watcher:
 
@@ -247,8 +246,8 @@ outlook-cli watch --config watches.json
 outlook-cli watch --config watches.json --validate   # Validate without running
 ```
 
-Press `Ctrl+C` to stop. Delta tokens are saved to disk — the watcher picks up where
-it left off on restart.
+Press `Ctrl+C` to stop. Delta tokens are saved to disk — the watcher picks up where it left off on
+restart.
 
 > **Demo script:** [`07-boss-watcher.ps1`](07-boss-watcher.ps1)
 > **Config file:** [`boss-watcher-config.json`](boss-watcher-config.json)
@@ -259,8 +258,8 @@ it left off on restart.
 
 ### JSON Format for Scripting
 
-Every command supports `--format json` (or `--json` shorthand). This is the key to
-scripting with `outlook-cli`:
+Every command supports `--format json` (or `--json` shorthand). This is the key to scripting with
+`outlook-cli`:
 
 ```powershell
 # Count unread messages
@@ -276,8 +275,7 @@ outlook-cli calendar today --json | jq '.[].location.displayName'
 
 ### Automation with `--yes`
 
-All write commands prompt for confirmation by default. Use `--yes` to skip the prompt
-in scripts:
+All write commands prompt for confirmation by default. Use `--yes` to skip the prompt in scripts:
 
 ```bash
 outlook-cli mail reply 1 --body "Acknowledged" --yes
@@ -296,8 +294,8 @@ outlook-cli calendar today --as colleague@company.com
 outlook-cli mail read 1 --as shared-mailbox@company.com
 ```
 
-This uses the `/users/{email}` Graph API path instead of `/me`. The account must have
-delegate or shared mailbox access configured in Exchange/Entra ID.
+This uses the `/users/{email}` Graph API path instead of `/me`. The account must have delegate or
+shared mailbox access configured in Exchange/Entra ID.
 
 ### Useful Command Patterns
 

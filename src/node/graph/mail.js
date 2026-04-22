@@ -1,19 +1,19 @@
 /**
  * Mail Graph API wrappers.
  *
- * Every function takes a `client` object created by graph/client.js. The client
- * exposes `client.userPath` which is either "/me" (own mailbox) or
- * "/users/{delegate-email}" (shared/delegate mailbox). This single property is
- * what enables delegate access — all URL construction just prepends userPath.
+ * Every function takes a `client` object created by graph/client.js. The client exposes
+ * `client.userPath` which is either "/me" (own mailbox) or "/users/{delegate-email}" (shared/
+ * delegate mailbox). This single property is what enables delegate access — all URL construction
+ * just prepends userPath.
  *
- * C# PORT NOTE: These map 1:1 to Microsoft.Graph SDK methods, but the SDK hides
- * the OData query parameters. Keep the raw REST patterns visible in the C# port
- * so the query behaviour is explicit and testable.
+ * C# PORT NOTE: These map 1:1 to Microsoft.Graph SDK methods, but the SDK hides the OData query
+ * parameters. Keep the raw REST patterns visible in the C# port so the query behaviour is
+ * explicit and testable.
  *
- * DESIGN: createDraft and sendDraft are deliberately separate functions because
- * they require different permission scopes (Mail.ReadWrite vs Mail.Send). The
- * two-step draft-then-send flow lets the app request Mail.Send ONLY when the
- * user actually sends, keeping the default permission footprint minimal.
+ * DESIGN: createDraft and sendDraft are deliberately separate functions because they require
+ * different permission scopes (Mail.ReadWrite vs Mail.Send). The two-step draft-then-send flow
+ * lets the app request Mail.Send ONLY when the user actually sends, keeping the default
+ * permission footprint minimal.
  */
 
 /** Default $select fields — keep this minimal to reduce payload size. */
@@ -57,8 +57,8 @@ export async function listMessages(client, options = {}) {
  * Get a single message by ID.
  *
  * Graph endpoint: GET {userPath}/messages/{id}
- * The Prefer header tells Graph to return the body as plain text instead of
- * HTML — useful for CLI display. Without it, body.content is HTML.
+ * The Prefer header tells Graph to return the body as plain text instead of HTML — useful for
+ * CLI display. Without it, body.content is HTML.
  */
 export async function getMessage(client, messageId, options = {}) {
   const headers = {};
@@ -75,8 +75,8 @@ export async function getMessage(client, messageId, options = {}) {
  * Search messages using Graph API $search.
  *
  * Graph endpoint: GET {userPath}/messages?$search="..."
- * $search uses KQL (Keyword Query Language) — supports from:, subject:, etc.
- * NOTE: $search and $orderby cannot be combined; Graph returns relevance-ranked results.
+ * $search uses KQL (Keyword Query Language) — supports from:, subject:, etc. NOTE: $search and
+ * $orderby cannot be combined; Graph returns relevance-ranked results.
  */
 export async function searchMessages(client, query, options = {}) {
   const top = options.top || 25;
@@ -100,8 +100,8 @@ export async function searchMessages(client, query, options = {}) {
  * List mail folders.
  *
  * Graph endpoint: GET {userPath}/mailFolders
- * $top=100 is a practical ceiling; most mailboxes have far fewer top-level folders.
- * Does NOT recurse into child folders — call mailFolders/{id}/childFolders for that.
+ * $top=100 is a practical ceiling; most mailboxes have far fewer top-level folders. Does NOT
+ * recurse into child folders — call mailFolders/{id}/childFolders for that.
  */
 export async function listFolders(client) {
   const path = `${client.userPath}/mailFolders?$top=100`;
@@ -113,9 +113,9 @@ export async function listFolders(client) {
  * Create a draft message in the Drafts folder.
  *
  * Graph endpoint: POST {userPath}/messages
- * POSTing to /messages (without /send) creates a draft. This only requires
- * Mail.ReadWrite scope, NOT Mail.Send — keeping the permission footprint small
- * until the user explicitly sends via sendDraft().
+ * POSTing to /messages (without /send) creates a draft. This only requires Mail.ReadWrite
+ * scope, NOT Mail.Send — keeping the permission footprint small until the user explicitly
+ * sends via sendDraft().
  */
 export async function createDraft(client, draft) {
   return client.post(`${client.userPath}/messages`, draft);
@@ -185,9 +185,9 @@ export async function createForwardDraft(client, messageId, options = {}) {
  * Move a message to a folder (by name or ID).
  *
  * Graph endpoint: POST {userPath}/messages/{id}/move
- * The /move action requires a folder ID, not a name. For well-known folder
- * names (Inbox, Drafts, etc.) we first resolve the name to its ID via a GET.
- * If resolution fails, we pass the value through as-is — it may already be an ID.
+ * The /move action requires a folder ID, not a name. For well-known folder names (Inbox,
+ * Drafts, etc.) we first resolve the name to its ID via a GET. If resolution fails, we pass
+ * the value through as-is — it may already be an ID.
  */
 export async function moveMessage(client, messageId, folderNameOrId) {
   const wellKnown = ['Inbox', 'Drafts', 'SentItems', 'DeletedItems', 'Archive', 'JunkEmail'];
@@ -212,8 +212,8 @@ export async function moveMessage(client, messageId, folderNameOrId) {
  * Flag or unflag a message.
  *
  * Graph endpoint: PATCH {userPath}/messages/{id}
- * Uses the flag.flagStatus property — Graph only supports 'flagged' and 'notFlagged'
- * (there's also 'complete' but we don't expose it).
+ * Uses the flag.flagStatus property — Graph only supports 'flagged' and 'notFlagged' (there's
+ * also 'complete' but we don't expose it).
  */
 export async function flagMessage(client, messageId, flagged) {
   return client.patch(`${client.userPath}/messages/${encodeURIComponent(messageId)}`, {
@@ -236,10 +236,10 @@ export async function markRead(client, messageId, isRead) {
  * Send an existing draft message.
  *
  * Graph endpoint: POST {userPath}/messages/{id}/send
- * Requires Mail.Send (own mailbox) or Mail.Send.Shared (delegate mailbox).
- * The body is null because /send takes no payload — it sends the draft as-is.
- * This is intentionally separate from createDraft so the app can operate with
- * only Mail.ReadWrite until the user explicitly chooses to send.
+ * Requires Mail.Send (own mailbox) or Mail.Send.Shared (delegate mailbox). The body is null
+ * because /send takes no payload — it sends the draft as-is. This is intentionally separate
+ * from createDraft so the app can operate with only Mail.ReadWrite until the user explicitly
+ * chooses to send.
  */
 export async function sendDraft(client, messageId) {
   return client.post(`${client.userPath}/messages/${encodeURIComponent(messageId)}/send`, null);
@@ -249,8 +249,8 @@ export async function sendDraft(client, messageId) {
  * Delete a message (soft-delete).
  *
  * Graph endpoint: DELETE {userPath}/messages/{id}
- * This performs a soft-delete: the message is moved to Deleted Items.
- * If the message is already in Deleted Items, it is permanently deleted.
+ * This performs a soft-delete: the message is moved to Deleted Items. If the message is already
+ * in Deleted Items, it is permanently deleted.
  */
 export async function deleteMessage(client, messageId) {
   return client.delete(`${client.userPath}/messages/${encodeURIComponent(messageId)}`);
@@ -265,8 +265,8 @@ const ATTACHMENT_FIELDS = 'id,name,contentType,size,isInline,lastModifiedDateTim
  * List attachments on a message.
  *
  * Graph endpoint: GET {userPath}/messages/{id}/attachments
- * Returns metadata only (not content bytes) to keep payloads small.
- * Use getAttachment() to download individual attachment content.
+ * Returns metadata only (not content bytes) to keep payloads small. Use getAttachment() to
+ * download individual attachment content.
  */
 export async function listAttachments(client, messageId, options = {}) {
   const select = options.select || ATTACHMENT_FIELDS;
@@ -279,8 +279,8 @@ export async function listAttachments(client, messageId, options = {}) {
  * Get a single attachment with content bytes.
  *
  * Graph endpoint: GET {userPath}/messages/{msgId}/attachments/{attId}
- * Returns the full attachment object including contentBytes (base64-encoded).
- * For file attachments, contentBytes is the binary content of the file.
+ * Returns the full attachment object including contentBytes (base64-encoded). For file
+ * attachments, contentBytes is the binary content of the file.
  */
 export async function getAttachment(client, messageId, attachmentId) {
   const path = `${client.userPath}/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachmentId)}`;
@@ -291,8 +291,8 @@ export async function getAttachment(client, messageId, attachmentId) {
  * Add a file attachment to a draft message.
  *
  * Graph endpoint: POST {userPath}/messages/{id}/attachments
- * The attachment body must include name, contentType, and contentBytes (base64).
- * Maximum size for inline attachments is 3MB. For larger files, use upload sessions.
+ * The attachment body must include name, contentType, and contentBytes (base64). Maximum size
+ * for inline attachments is 3MB. For larger files, use upload sessions.
  *
  * @param {object} client - GraphClient instance
  * @param {string} messageId - Draft message ID
@@ -314,8 +314,8 @@ export async function addAttachment(client, messageId, attachment) {
  * Create an upload session for large attachments (>3MB).
  *
  * Graph endpoint: POST {userPath}/messages/{id}/attachments/createUploadSession
- * Returns an uploadUrl for chunked upload via PUT requests.
- * Caller must handle the chunked upload protocol (PUT with Content-Range headers).
+ * Returns an uploadUrl for chunked upload via PUT requests. Caller must handle the chunked
+ * upload protocol (PUT with Content-Range headers).
  *
  * @param {object} client - GraphClient instance
  * @param {string} messageId - Draft message ID

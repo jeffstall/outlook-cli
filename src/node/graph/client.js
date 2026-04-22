@@ -9,9 +9,9 @@
  *   - Pagination support (follow @odata.nextLink)
  *   - Delegate access (/users/{email} instead of /me when --as is used)
  *
- * All Graph API modules (mail.js, calendar.js, contacts.js) use this client.
- * They call client.get/post/patch/delete with Graph API paths, and the client
- * handles authentication, retries, and error formatting.
+ * All Graph API modules (mail.js, calendar.js, contacts.js) use this client. They call
+ * client.get/post/patch/delete with Graph API paths, and the client handles authentication,
+ * retries, and error formatting.
  */
 import { acquireTokenSilently, createMsalClient } from '../auth/msal-client.js';
 import { validateTokenScopes } from '../security/token-validator.js';
@@ -58,15 +58,14 @@ export async function createGraphClient(accountAlias, accountConfig, options = {
 /**
  * Core HTTP client for Microsoft Graph API.
  *
- * One GraphClient instance is created per CLI command invocation. It holds a
- * reference to the MSAL client for token acquisition and an in-memory token
- * cache to avoid redundant disk I/O (MSAL's encrypted cache lives on disk).
+ * One GraphClient instance is created per CLI command invocation. It holds a reference to the
+ * MSAL client for token acquisition and an in-memory token cache to avoid redundant disk I/O
+ * (MSAL's encrypted cache lives on disk).
  *
- * WHY in-memory caching on top of MSAL's cache: MSAL's acquireTokenSilent()
- * triggers beforeCacheAccess (decrypt from disk) on every call. For commands
- * that make multiple Graph API calls (e.g., list + fetch details), the disk
- * decryption overhead is noticeable. The in-memory cache short-circuits this
- * for the common case where the token is still valid.
+ * WHY in-memory caching on top of MSAL's cache: MSAL's acquireTokenSilent() triggers
+ * beforeCacheAccess (decrypt from disk) on every call. For commands that make multiple Graph
+ * API calls (e.g., list + fetch details), the disk decryption overhead is noticeable. The
+ * in-memory cache short-circuits this for the common case where the token is still valid.
  */
 class GraphClient {
   constructor(msalClient, accountAlias, delegateFor, scopeOptions = {}) {
@@ -85,9 +84,9 @@ class GraphClient {
    *   - Own account: /me (default)
    *   - Delegate:    /users/fred%40example.com
    *
-   * All graph API modules (mail.js, calendar.js, contacts.js) prepend this
-   * to their endpoint paths. Microsoft Graph handles permission enforcement
-   * server-side — if you don't have delegate access, you get 403.
+   * All graph API modules (mail.js, calendar.js, contacts.js) prepend this to their endpoint
+   * paths. Microsoft Graph handles permission enforcement server-side — if you don't have
+   * delegate access, you get 403.
    */
   get userPath() {
     if (this.delegateFor) {
@@ -425,8 +424,8 @@ class GraphClient {
   /**
    * Fetch all pages of a paginated Graph API response.
    *
-   * Microsoft Graph returns paginated results with @odata.nextLink.
-   * This method follows those links to collect all results.
+   * Microsoft Graph returns paginated results with @odata.nextLink. This method follows those
+   * links to collect all results.
    *
    * @param {string} path - Initial Graph API path
    * @param {object} options - Request options + maxPages limit (default: 10)
@@ -463,14 +462,13 @@ function sleep(ms) {
 /**
  * Detect network-level errors from MSAL or fetch.
  *
- * WHY this matters: When token refresh fails, we need to tell the user
- * "your network is down" (transient, retry later) vs "your token expired"
- * (permanent, re-login required). MSAL throws generic errors for both cases,
- * so we inspect error codes and messages to classify.
+ * WHY this matters: When token refresh fails, we need to tell the user "your network is down"
+ * (transient, retry later) vs "your token expired" (permanent, re-login required). MSAL throws
+ * generic errors for both cases, so we inspect error codes and messages to classify.
  *
- * The error codes checked are Node.js system error codes (ENOTFOUND, etc.)
- * which come from libuv. The message checks catch cases where the code is
- * wrapped in a higher-level error object.
+ * The error codes checked are Node.js system error codes (ENOTFOUND, etc.) which come from
+ * libuv. The message checks catch cases where the code is wrapped in a higher-level error
+ * object.
  */
 function isNetworkError(err) {
   const msg = err?.message || '';

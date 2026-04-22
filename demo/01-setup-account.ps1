@@ -8,16 +8,16 @@
     2. Register an account alias for convenient access
     3. Verify the account is configured and working
 
-    You need an Azure app registration client ID before running this script. See
-    docs/AZURE-SETUP.md for instructions on creating one.
+    You need an Azure app registration client ID before running this script. See docs/AZURE-SETUP.md
+    for instructions on creating one.
 #>
 
 $ErrorActionPreference = 'Stop'
 $CLI = "outlook-cli"
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 1: Authenticate with Microsoft
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 1: Authenticate with Microsoft ===" -ForegroundColor Cyan
 Write-Host @"
 The 'auth login' command starts an OAuth2 flow. It opens your browser to
@@ -35,9 +35,9 @@ Write-Host ""
 # Uncomment and replace YOUR_CLIENT_ID to run:
 # & $CLI auth login --client-id YOUR_CLIENT_ID
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 2: Create an account alias
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 2: Create an Account Alias ===" -ForegroundColor Cyan
 Write-Host @"
 Accounts let you manage multiple Microsoft accounts (personal, work, etc.).
@@ -60,9 +60,9 @@ Write-Host "Then authenticate the new account:" -ForegroundColor Yellow
 Write-Host "  $CLI auth login --account personal" -ForegroundColor White
 Write-Host ""
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 3: Verify the account works
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 3: Verify Your Account ===" -ForegroundColor Cyan
 Write-Host @"
 The 'account list' command shows all configured accounts, their email
@@ -83,9 +83,9 @@ Write-Host @"
     personal (default) — you@outlook.com [common]
 "@
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Bonus: Check auth status
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Bonus: Check Auth Status ===" -ForegroundColor Cyan
 Write-Host @"
 You can verify token status at any time with 'auth status'. This shows

@@ -1,18 +1,17 @@
 /**
  * Mail CLI commands — inbox, read, search, draft, reply, forward, send, etc.
  *
- * DELEGATE ACCESS: The --as global flag enables send-on-behalf-of access. When --as is
- * specified, buildClient() resolves the alias to an email and passes it as delegateFor to
- * createGraphClient, which sets userPath to "/users/{email}" instead of "/me". This routes all
- * Graph API calls through the delegate's mailbox.
+ * DELEGATE ACCESS: The --as global flag enables send-on-behalf-of access. When --as is specified,
+ * buildClient() resolves the alias to an email and passes it as delegateFor to createGraphClient,
+ * which sets userPath to "/users/{email}" instead of "/me". This routes all Graph API calls
+ * through the delegate's mailbox.
  *
- * MAIL SEND SAFETY GATE: The `mail send` command intentionally REQUIRES --as.
- * Direct sending from your own account is disabled for safety — this prevents
- * accidental sends from automation scripts. The rationale: drafts are safe to
- * create (they can be deleted), but sends are irreversible.
+ * MAIL SEND SAFETY GATE: The `mail send` command intentionally REQUIRES --as. Direct sending from
+ * your own account is disabled for safety — this prevents accidental sends from automation scripts.
+ * The rationale: drafts are safe to create (they can be deleted), but sends are irreversible.
  *
- * CONFIRMATION FLOW: Write operations (draft, reply, forward, send, move) show
- * a confirmation prompt before executing. Confirmations are skipped when:
+ * CONFIRMATION FLOW: Write operations (draft, reply, forward, send, move) show a confirmation
+ * prompt before executing. Confirmations are skipped when:
  *   - --yes flag is set (for scripting)
  *   - --output flag is set (output is going to a file, not interactive)
  *   - Format is not "text" (JSON/markdown/html imply non-interactive use)
@@ -62,8 +61,8 @@ function confirm(question) {
  *   2. "me" keyword → current account's email (requires accountEmail)
  *   3. Alias lookup → ~/.outlook-cli/aliases.json
  *
- * The "me" keyword is resolved here (not in generic alias resolution) because
- * it depends on account context — which account is active via --account flag.
+ * The "me" keyword is resolved here (not in generic alias resolution) because it depends on
+ * account context — which account is active via --account flag.
  */
 function resolveRecipientToken(token, accountEmail) {
   const trimmed = token.trim();
@@ -83,10 +82,10 @@ function resolveRecipientToken(token, accountEmail) {
 /**
  * Parse recipients from CLI string or JSON array into Graph API format.
  *
- * Each recipient token is resolved through the alias system — if a token
- * contains "@" it's treated as an email; otherwise it's looked up as an alias.
- * This lets users write `--to fred,jane` instead of full email addresses.
- * The special keyword "me" resolves to the current account's email.
+ * Each recipient token is resolved through the alias system — if a token contains "@" it's treated
+ * as an email; otherwise it's looked up as an alias. This lets users write `--to fred,jane`
+ * instead of full email addresses. The special keyword "me" resolves to the current account's
+ * email.
  *
  * @param {string|Array} value - Comma-separated string or array of email/alias tokens
  * @param {string} [accountEmail] - Email of the active account (for "me" resolution)
@@ -257,9 +256,9 @@ export function registerMailCommands(program) {
       if (opts.bodyPreview && message.bodyPreview) {
         message.body = { contentType: 'Text', content: message.bodyPreview };
       } else if (opts.latestReply && message.body?.content) {
-        // Strip quoted reply chain — keeps only the most recent reply.
-        // In JSON mode, preserve the full body and add latestReply field so the
-        // agent can access either version. In text mode, replace body in-place.
+        // Strip quoted reply chain — keeps only the most recent reply. In JSON mode, preserve the
+        // full body and add latestReply field so the agent can access either version. In text
+        // mode, replace body in-place.
         const { latestReply, wasStripped } = extractLatestReply(
           message.body.content, message.body.contentType
         );
@@ -469,9 +468,9 @@ export function registerMailCommands(program) {
         templateVars: options.templateVars,
       });
 
-      // Parse --template-vars "name=Jeff,date=Today" into { name: "Jeff", date: "Today" }.
-      // This runs AFTER mergeInput so CLI key=value pairs overlay any templateVars
-      // object from JSON input, matching the "CLI flags always win" convention.
+      // Parse --template-vars "name=Jeff,date=Today" into { name: "Jeff", date: "Today" }. This
+      // runs AFTER mergeInput so CLI key=value pairs overlay any templateVars object from JSON
+      // input, matching the "CLI flags always win" convention.
       if (options.templateVars && typeof options.templateVars === 'string') {
         const vars = {};
         for (const pair of options.templateVars.split(',')) {
@@ -598,8 +597,8 @@ export function registerMailCommands(program) {
         templateVars: options.templateVars,
       });
 
-      // Parse --template-vars "name=Jeff,date=Today" into { name: "Jeff", date: "Today" }.
-      // Runs AFTER mergeInput so CLI key=value pairs overlay JSON input templateVars.
+      // Parse --template-vars "name=Jeff,date=Today" into { name: "Jeff", date: "Today" }. Runs
+      // AFTER mergeInput so CLI key=value pairs overlay JSON input templateVars.
       if (options.templateVars && typeof options.templateVars === 'string') {
         const vars = {};
         for (const pair of options.templateVars.split(',')) {
@@ -667,8 +666,8 @@ export function registerMailCommands(program) {
         yes: options.yes, templateVars: options.templateVars,
       });
 
-      // Parse --template-vars "name=Jeff,date=Today" into { name: "Jeff", date: "Today" }.
-      // Runs AFTER mergeInput so CLI key=value pairs overlay JSON input templateVars.
+      // Parse --template-vars "name=Jeff,date=Today" into { name: "Jeff", date: "Today" }. Runs
+      // AFTER mergeInput so CLI key=value pairs overlay JSON input templateVars.
       if (options.templateVars && typeof options.templateVars === 'string') {
         const vars = {};
         for (const pair of options.templateVars.split(',')) {
@@ -811,8 +810,8 @@ export function registerMailCommands(program) {
     });
 
   // ── Send command ────────────────────────────────────
-  // Sends an existing draft. This is irreversible — confirmation is always shown
-  // unless --yes is passed.
+  // Sends an existing draft. This is irreversible — confirmation is always shown unless --yes is
+  // passed.
 
   mail
     .command('send [messageId]')
@@ -888,8 +887,8 @@ export function registerMailCommands(program) {
     });
 
   // ── Watch alias ─────────────────────────────────────────
-  // Delegates to the top-level watch command so users can type either
-  // `outlook-cli watch` or `outlook-cli mail watch`.
+  // Delegates to the top-level watch command so users can type either `outlook-cli watch` or
+  // `outlook-cli mail watch`.
 
   mail
     .command('watch')

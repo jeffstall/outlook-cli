@@ -13,9 +13,9 @@
 $ErrorActionPreference = 'Stop'
 $CLI = "outlook-cli"
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 1: Today's events
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 1: Today's Calendar ===" -ForegroundColor Cyan
 Write-Host @"
 The 'calendar today' command shows today's events in chronological order.
@@ -27,9 +27,9 @@ Write-Host "`nCommand:" -ForegroundColor Yellow
 Write-Host "  $CLI calendar today" -ForegroundColor White
 & $CLI calendar today
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 2: This week's events
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 2: This Week's Events ===" -ForegroundColor Cyan
 Write-Host "The 'calendar week' command shows Monday through Sunday of the" `
     "current week, grouped by day."
@@ -38,9 +38,9 @@ Write-Host "`nCommand:" -ForegroundColor Yellow
 Write-Host "  $CLI calendar week" -ForegroundColor White
 & $CLI calendar week
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 3: Custom date range
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 3: Custom Date Range ===" -ForegroundColor Cyan
 Write-Host @"
 Use 'calendar range' to query a specific time window. Both --start and
@@ -57,9 +57,9 @@ Write-Host "`nCommand:" -ForegroundColor Yellow
 Write-Host "  $CLI calendar range --start $startDate --end $endDate" -ForegroundColor White
 & $CLI calendar range --start $startDate --end $endDate
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 4: JSON output for scripting
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 4: JSON Output ===" -ForegroundColor Cyan
 Write-Host @"
 JSON format includes all Graph API fields: ID, subject, start/end times,
@@ -71,9 +71,9 @@ Write-Host "`nCommand:" -ForegroundColor Yellow
 Write-Host "  $CLI calendar today --format json" -ForegroundColor White
 & $CLI calendar today --format json
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 5: View event details
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 5: View Event Details ===" -ForegroundColor Cyan
 Write-Host @"
 To see full details of a specific event (attendees, body, recurrence),
@@ -103,9 +103,9 @@ try {
     Write-Host "This is expected if you have no events today." -ForegroundColor Gray
 }
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 6: Markdown format
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 6: Markdown Format ===" -ForegroundColor Cyan
 Write-Host "Markdown output is useful for embedding in docs or chat messages."
 

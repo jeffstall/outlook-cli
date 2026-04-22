@@ -2,18 +2,16 @@
  * Tests for the watch orchestrator (startWatcher) in src/node/watch/watcher.js.
  *
  * PURPOSE:
- *   Verify that startWatcher() correctly manages the poll-based watch loop:
- *   starting/stopping via AbortSignal, emitting delta-change events to stdout,
- *   suppressing noise during initial sync, and recovering from transient
- *   errors without crashing the long-running process.
+ *   Verify that startWatcher() correctly manages the poll-based watch loop: starting/stopping
+ *   via AbortSignal, emitting delta-change events to stdout, suppressing noise during initial
+ *   sync, and recovering from transient errors without crashing the long-running process.
  *
  * WHY THIS FILE EXISTS:
- *   The watcher is a long-running event loop that agents and scripts depend on
- *   for real-time mail/calendar monitoring. Unlike request-response commands,
- *   lifecycle bugs here cause silent data loss (missed events), resource leaks
- *   (timers/handles that prevent exit), or crash loops (unhandled errors that
- *   kill the process). Each test targets a specific failure mode that would be
- *   invisible in normal usage but catastrophic in production.
+ *   The watcher is a long-running event loop that agents and scripts depend on for real-time
+ *   mail/calendar monitoring. Unlike request-response commands, lifecycle bugs here cause silent
+ *   data loss (missed events), resource leaks (timers/handles that prevent exit), or crash loops
+ *   (unhandled errors that kill the process). Each test targets a specific failure mode that
+ *   would be invisible in normal usage but catastrophic in production.
  *
  * WHAT'S TESTED:
  *   - AbortSignal lifecycle: clean start/stop without dangling timers
@@ -28,11 +26,11 @@
  *   1. Identify which lifecycle phase failed (initial sync vs incremental)
  *   2. Check callCount in the mock — it reveals which sync iteration broke
  *   3. For JSONL tests, inspect stdoutOutput[] for malformed or missing lines
- *   4. For timing-sensitive failures, increase the abort setTimeout delay
- *      and the test timeout — CI runners may be slower than local machines
- *   5. The mock returns isInitialSync: true/false to control which phase
- *      the watcher thinks it's in — verify the mock sequence matches the
- *      watcher's expected call order (mail sync, then calendar sync)
+ *   4. For timing-sensitive failures, increase the abort setTimeout delay and the test timeout —
+ *      CI runners may be slower than local machines
+ *   5. The mock returns isInitialSync: true/false to control which phase the watcher thinks it's
+ *      in — verify the mock sequence matches the watcher's expected call order (mail sync, then
+ *      calendar sync)
  *
  * RELATED FILES:
  *   - src/node/watch/watcher.js (the module under test)
@@ -58,11 +56,10 @@ vi.mock('../../../src/node/graph/delta.js', () => ({
 import { startWatcher } from '../../../src/node/watch/watcher.js';
 import { executeDeltaQuery } from '../../../src/node/graph/delta.js';
 
-// ── WATCH ORCHESTRATOR ──────────────────────────────────────────────
-// Tests for startWatcher() — the event loop that polls Microsoft Graph
-// delta endpoints and emits structured events to stdout. All tests mock
-// executeDeltaQuery to control the sync sequence and use AbortSignal
-// to cleanly terminate the loop after assertions are met.
+// ── WATCH ORCHESTRATOR ───────────────────────────────────────────────────────────────────────────
+// Tests for startWatcher() — the event loop that polls Microsoft Graph delta endpoints and emits
+// structured events to stdout. All tests mock executeDeltaQuery to control the sync sequence and
+// use AbortSignal to cleanly terminate the loop after assertions are met.
 
 describe('Watcher', () => {
   let stdoutOutput;
@@ -92,10 +89,10 @@ describe('Watcher', () => {
     vi.restoreAllMocks();
   });
 
-  // ── LIFECYCLE: AbortSignal start/stop ─────────────────────────────
-  // WHY: The watcher runs indefinitely until aborted. If AbortSignal
-  // handling is broken, the process hangs forever or throws instead of
-  // exiting cleanly. This is the most fundamental contract of the API.
+  // ── LIFECYCLE: AbortSignal start/stop ──────────────────────────────────────────────────────────
+  // WHY: The watcher runs indefinitely until aborted. If AbortSignal handling is broken, the
+  // process hangs forever or throws instead of exiting cleanly. This is the most fundamental
+  // contract of the API.
   it('should start and stop cleanly with AbortSignal', async () => {
     const controller = new AbortController();
 
@@ -122,12 +119,11 @@ describe('Watcher', () => {
     expect(executeDeltaQuery).toHaveBeenCalled();
   });
 
-  // ── OUTPUT: JSONL event format ──────────────────────────────────────
-  // WHY: JSONL mode is how agents and scripts consume watch output —
-  // each line is a self-contained JSON object. If the event structure
-  // is wrong (missing type, wrong field names), downstream parsers
-  // silently drop events. This test verifies the full mail.changed
-  // event shape including flattened "from" address extraction.
+  // ── OUTPUT: JSONL event format ─────────────────────────────────────────────────────────────────
+  // WHY: JSONL mode is how agents and scripts consume watch output — each line is a self-contained
+  // JSON object. If the event structure is wrong (missing type, wrong field names), downstream
+  // parsers silently drop events. This test verifies the full mail.changed event shape including
+  // flattened "from" address extraction.
   it('should emit JSONL events for mail changes', async () => {
     const controller = new AbortController();
     let callCount = 0;
@@ -182,13 +178,11 @@ describe('Watcher', () => {
     expect(mailEvents[0].data.from).toBe('alice@example.com');
   }, 10000);
 
-  // ── INITIAL SYNC: event suppression ────────────────────────────────
-  // WHY: On first connect, the delta endpoint returns ALL existing items
-  // (potentially hundreds). Emitting these as "new" events would flood
-  // the consumer with false positives. The watcher must treat the first
-  // sync as baseline establishment — recording delta tokens but emitting
-  // zero mail.changed events. If this fails, every watcher start
-  // triggers a storm of stale notifications.
+  // ── INITIAL SYNC: event suppression ────────────────────────────────────────────────────────────
+  // WHY: On first connect, the delta endpoint returns ALL existing items (potentially hundreds).
+  // Emitting these as "new" events would flood the consumer with false positives. The watcher must
+  // treat the first sync as baseline establishment — recording delta tokens but emitting zero
+  // mail.changed events. If this fails, every watcher start triggers a storm of stale notifications.
   it('should suppress events during initial sync', async () => {
     const controller = new AbortController();
 
@@ -227,12 +221,11 @@ describe('Watcher', () => {
     expect(statusEvents.length).toBeGreaterThan(0);
   });
 
-  // ── ERROR HANDLING: non-fatal sync errors ──────────────────────────
-  // WHY: Graph API returns 429 (rate-limit) and 503 (service unavailable)
-  // regularly in production. If the watcher throws on sync error, the
-  // entire process dies and the user loses monitoring. Errors must be
-  // caught and emitted as sync.status events so the loop continues.
-  // The key assertion is that startWatcher() resolves, not rejects.
+  // ── ERROR HANDLING: non-fatal sync errors ──────────────────────────────────────────────────────
+  // WHY: Graph API returns 429 (rate-limit) and 503 (service unavailable) regularly in production.
+  // If the watcher throws on sync error, the entire process dies and the user loses monitoring.
+  // Errors must be caught and emitted as sync.status events so the loop continues. The key
+  // assertion is that startWatcher() resolves, not rejects.
   it('should handle sync errors without crashing', async () => {
     const controller = new AbortController();
     let callCount = 0;
@@ -268,19 +261,18 @@ describe('Watcher', () => {
       e => e.type === 'sync.status' && e.data?.error === true
     );
 
-    // May or may not capture the error event depending on timing
-    // The important assertion is that startWatcher didn't throw
+    // May or may not capture the error event depending on timing — the important assertion is
+    // that startWatcher didn't throw
   }, 10000);
 
-  // ── SCALE: large delta batch ────────────────────────────────────────
-  // WHY: After a long offline period, the delta endpoint may return
-  // hundreds of accumulated changes in one response. If the watcher
-  // processes them sequentially with per-item blocking I/O, it could
-  // stall or OOM. This test sends 100 messages to verify the watcher
-  // handles bulk payloads without losing events or crashing.
+  // ── SCALE: large delta batch ───────────────────────────────────────────────────────────────────
+  // WHY: After a long offline period, the delta endpoint may return hundreds of accumulated changes
+  // in one response. If the watcher processes them sequentially with per-item blocking I/O, it
+  // could stall or OOM. This test sends 100 messages to verify the watcher handles bulk payloads
+  // without losing events or crashing.
   //
-  // Verify the watcher handles a large delta batch (100 new messages)
-  // without losing any events or crashing
+  // Verify the watcher handles a large delta batch (100 new messages) without losing any events or
+  // crashing
   it('should handle large delta batch (100 messages)', async () => {
     const controller = new AbortController();
     let callCount = 0;
@@ -332,15 +324,14 @@ describe('Watcher', () => {
     expect(mailEvents.length).toBeGreaterThan(0);
   }, 10000);
 
-  // ── RECOVERY: transient error resilience ────────────────────────────
-  // WHY: Network blips and Graph API throttling are normal in production.
-  // The watcher must survive a failed sync iteration and successfully
-  // process the next one. If recovery is broken, a single 429 or timeout
-  // permanently kills the watch loop even though the API is back. The
-  // callCount >= 3 assertion proves the loop ran past the error.
+  // ── RECOVERY: transient error resilience ───────────────────────────────────────────────────────
+  // WHY: Network blips and Graph API throttling are normal in production. The watcher must survive
+  // a failed sync iteration and successfully process the next one. If recovery is broken, a single
+  // 429 or timeout permanently kills the watch loop even though the API is back. The callCount >= 3
+  // assertion proves the loop ran past the error.
   //
-  // Verify the watcher recovers after a temporary error:
-  // first sync attempt fails, but subsequent attempts succeed
+  // Verify the watcher recovers after a temporary error: first sync attempt fails, but subsequent
+  // attempts succeed
   it('should recover after temporary sync error', async () => {
     const controller = new AbortController();
     let callCount = 0;
@@ -388,12 +379,11 @@ describe('Watcher', () => {
     expect(callCount).toBeGreaterThanOrEqual(3);
   }, 15000);
 
-  // ── RESOURCE LEAKS: rapid start/stop cycles ────────────────────────
-  // WHY: In production, a config reload or account switch triggers a
-  // stop-then-start sequence. If the watcher leaks timers, event
-  // listeners, or delta store handles on stop, 5 rapid cycles will
-  // either hang (leaked timer prevents exit) or throw (double-free).
-  // Completing all 5 iterations without hanging proves cleanup works.
+  // ── RESOURCE LEAKS: rapid start/stop cycles ────────────────────────────────────────────────────
+  // WHY: In production, a config reload or account switch triggers a stop-then-start sequence. If
+  // the watcher leaks timers, event listeners, or delta store handles on stop, 5 rapid cycles will
+  // either hang (leaked timer prevents exit) or throw (double-free). Completing all 5 iterations
+  // without hanging proves cleanup works.
   //
   // Verify multiple rapid start/stop cycles don't leak resources
   it('should handle multiple rapid start/stop cycles', async () => {

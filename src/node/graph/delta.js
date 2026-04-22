@@ -1,10 +1,9 @@
 /**
  * Delta Query engine for Microsoft Graph API.
  *
- * Delta queries are the efficient alternative to polling. Instead of re-fetching
- * all messages/events on every check, a delta query returns ONLY what changed
- * since the last call. Microsoft Graph tracks the sync state server-side and
- * encodes it in a "deltaLink" URL token.
+ * Delta queries are the efficient alternative to polling. Instead of re-fetching all
+ * messages/events on every check, a delta query returns ONLY what changed since the last call.
+ * Microsoft Graph tracks the sync state server-side and encodes it in a "deltaLink" URL token.
  *
  * HOW IT WORKS:
  *   1. INITIAL SYNC: GET {resource}/delta → returns ALL items + deltaLink token
@@ -12,27 +11,25 @@
  *   3. Deleted items come back as skeleton objects with an "@removed" property
  *
  * WHY THIS EXISTS:
- *   Mobile Outlook uses Azure push notifications (webhooks), but those require a
- *   publicly-accessible HTTPS endpoint — impractical for a CLI tool. Delta queries
- *   give us efficient "pull" updates: each call only returns net-new changes,
- *   making even frequent polling (every 30–60s) cheap in terms of data transfer
- *   and API quota.
+ *   Mobile Outlook uses Azure push notifications (webhooks), but those require a publicly-accessible
+ *   HTTPS endpoint — impractical for a CLI tool. Delta queries give us efficient "pull" updates:
+ *   each call only returns net-new changes, making even frequent polling (every 30–60s) cheap in
+ *   terms of data transfer and API quota.
  *
  * DELTA TOKEN LIFECYCLE:
  *   - Tokens are opaque URLs that include all original query parameters
  *   - They expire after ~30 days of inactivity (undocumented but observed)
- *   - If a delta token is invalid/expired, we detect the error and fall back
- *     to a full re-sync
- *   - Tokens are persisted to ~/.outlook-cli/delta-{alias}.json so the CLI
- *     can resume across restarts
+ *   - If a delta token is invalid/expired, we detect the error and fall back to a full re-sync
+ *   - Tokens are persisted to ~/.outlook-cli/delta-{alias}.json so the CLI can resume across
+ *     restarts
  *
  * SUPPORTED RESOURCES:
  *   - Messages: /me/mailFolders/{folder}/messages/delta
  *   - Calendar: /me/calendarView/delta?startDateTime=...&endDateTime=...
  *
- * C# PORT NOTE: The .NET Microsoft.Graph SDK wraps delta queries as
- * .Delta().Request().GetAsync() with a DeltaLink property on the page object.
- * The raw REST approach used here maps more cleanly to HttpClient calls.
+ * C# PORT NOTE: The .NET Microsoft.Graph SDK wraps delta queries as .Delta().Request().GetAsync()
+ * with a DeltaLink property on the page object. The raw REST approach used here maps more cleanly
+ * to HttpClient calls.
  */
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs';
@@ -161,12 +158,10 @@ export async function executeDeltaQuery(client, resourceKey, initialDeltaUrl, st
     throw err;
   }
 
-  // Classify items into added/modified vs removed.
-  // Items with "@removed" property have been deleted from the mailbox/calendar.
-  // We can't reliably distinguish "added" from "modified" on incremental syncs
-  // because Graph returns both as regular items. For initial sync, everything
-  // is "added". For incremental, the caller treats all non-removed items as
-  // "changed" events.
+  // Classify items into added/modified vs removed. Items with "@removed" property have been
+  // deleted from the mailbox/calendar. We can't reliably distinguish "added" from "modified" on
+  // incremental syncs because Graph returns both as regular items. For initial sync, everything
+  // is "added". For incremental, the caller treats all non-removed items as "changed" events.
   const removed = [];
   const changed = [];
 
@@ -218,12 +213,12 @@ export function buildMailDeltaUrl(client, folder = 'Inbox') {
 /**
  * Build the delta endpoint URL for calendar events.
  *
- * Calendar delta queries require startDateTime and endDateTime parameters
- * on the INITIAL request. These are then baked into the deltaLink token,
- * so subsequent calls automatically use the same window.
+ * Calendar delta queries require startDateTime and endDateTime parameters on the INITIAL request.
+ * These are then baked into the deltaLink token, so subsequent calls automatically use the same
+ * window.
  *
- * We use a rolling window: from "now" to "30 days from now" by default.
- * This means the watcher tracks changes to events within the next month.
+ * We use a rolling window: from "now" to "30 days from now" by default. This means the watcher
+ * tracks changes to events within the next month.
  *
  * @param {object} client - Graph client (for userPath)
  * @param {object} options - { startDateTime, endDateTime }

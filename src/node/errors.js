@@ -1,27 +1,26 @@
 /**
  * Typed error classes for outlook-cli.
  *
- * DESIGN PHILOSOPHY: Every error must be actionable. Instead of "something
- * went wrong", each error type provides:
+ * DESIGN PHILOSOPHY: Every error must be actionable. Instead of "something went wrong", each
+ * error type provides:
  *   - userMessage: Plain English for end users (the Error.message)
  *   - suggestedAction: What the user should do to fix it (the "Fix:" line)
  *   - technicalDetail: Detailed info for --verbose output
  *   - code: Machine-readable error code for programmatic handling (JSON output)
  *
  * WHY A CLASS HIERARCHY (not error codes alone):
- *   The global error handler in cli/index.js uses `instanceof` checks to
- *   determine formatting and exit codes. This is more reliable than string
- *   comparisons and lets each class define custom serialization (toJSON).
- *   The hierarchy also enables static factory methods (e.g., AuthError.noToken)
- *   which centralize error message wording — every place that throws "no token"
- *   uses the same phrasing and suggested action.
+ *   The global error handler in cli/index.js uses `instanceof` checks to determine formatting
+ *   and exit codes. This is more reliable than string comparisons and lets each class define
+ *   custom serialization (toJSON). The hierarchy also enables static factory methods (e.g.,
+ *   AuthError.noToken) which centralize error message wording — every place that throws "no
+ *   token" uses the same phrasing and suggested action.
  *
- * ERROR CODE ALIGNMENT: Error codes (e.g., GRAPH_NETWORK_ERROR, GRAPH_TIMEOUT)
- * are shared between the Node.js and C# implementations so that scripts
- * parsing JSON error output work identically regardless of runtime.
+ * ERROR CODE ALIGNMENT: Error codes (e.g., GRAPH_NETWORK_ERROR, GRAPH_TIMEOUT) are shared
+ * between the Node.js and C# implementations so that scripts parsing JSON error output work
+ * identically regardless of runtime.
  *
- * The global error handler in cli/index.js catches these and formats them
- * appropriately for the output format (text, json, etc.).
+ * The global error handler in cli/index.js catches these and formats them appropriately for
+ * the output format (text, json, etc.).
  */
 
 /**
@@ -53,9 +52,9 @@ export class OutlookCliError extends Error {
 /**
  * Authentication errors — token expired, cache corrupt, re-login needed.
  *
- * WHY separate from GraphApiError: Auth errors require different user actions
- * (re-login) vs Graph errors (retry, check permissions). The CLI exit code
- * also differs so scripts can distinguish "re-auth needed" from "API failure".
+ * WHY separate from GraphApiError: Auth errors require different user actions (re-login) vs
+ * Graph errors (retry, check permissions). The CLI exit code also differs so scripts can
+ * distinguish "re-auth needed" from "API failure".
  */
 export class AuthError extends OutlookCliError {
   constructor(userMessage, opts = {}) {
@@ -151,9 +150,9 @@ export class AuthError extends OutlookCliError {
 /**
  * Graph API errors — 4xx/5xx from Microsoft Graph.
  *
- * The fromResponse() factory translates HTTP status codes into user-friendly
- * messages with targeted fix instructions. It also extracts the Graph request
- * ID from the error body — this ID is essential for Microsoft support cases.
+ * The fromResponse() factory translates HTTP status codes into user-friendly messages with
+ * targeted fix instructions. It also extracts the Graph request ID from the error body — this
+ * ID is essential for Microsoft support cases.
  */
 export class GraphApiError extends OutlookCliError {
   constructor(userMessage, opts = {}) {
@@ -331,11 +330,10 @@ export class VersionError extends OutlookCliError {
 }
 
 /**
- * Throttle errors — rate limited by Graph API.
- * WHY separate from GraphApiError: ThrottleError carries retryAfterSeconds
- * so callers can implement automatic retry with the exact delay. The Graph
- * client (client.js) handles 429s internally, but this error surfaces when
- * max retries are exhausted.
+ * Throttle errors — rate limited by Graph API. WHY separate from GraphApiError: ThrottleError
+ * carries retryAfterSeconds so callers can implement automatic retry with the exact delay. The
+ * Graph client (client.js) handles 429s internally, but this error surfaces when max retries
+ * are exhausted.
  */
 export class ThrottleError extends OutlookCliError {
   constructor(retryAfterSeconds, opts = {}) {
@@ -352,11 +350,11 @@ export class ThrottleError extends OutlookCliError {
 /**
  * Permission errors — scope not granted or send_to whitelist violation.
  *
- * These are thrown BEFORE making Graph API calls, based on local config
- * checks (permissions.js, write-guard.js). This prevents wasted API calls
- * and gives clearer error messages than the generic 403 from Graph.
- * The securityViolation() factory is the last line of defense — it fires
- * when token-validator.js detects forbidden scopes (e.g., Mail.ReadWrite.All).
+ * These are thrown BEFORE making Graph API calls, based on local config checks
+ * (permissions.js, write-guard.js). This prevents wasted API calls and gives clearer error
+ * messages than the generic 403 from Graph. The securityViolation() factory is the last line
+ * of defense — it fires when token-validator.js detects forbidden scopes (e.g.,
+ * Mail.ReadWrite.All).
  */
 export class PermissionError extends OutlookCliError {
   constructor(userMessage, opts = {}) {
@@ -409,11 +407,11 @@ export class PermissionError extends OutlookCliError {
 /**
  * Network errors — DNS failure, connection refused, timeout.
  *
- * WHY separate from GraphApiError: Network errors are transient and retryable,
- * while Graph API errors may require user action. The connectionFailed()
- * factory inspects Node.js system error codes (ENOTFOUND, ECONNREFUSED, etc.)
- * to provide targeted diagnostic messages (e.g., "DNS resolution failed").
- * Codes aligned with C# implementation (GRAPH_NETWORK_ERROR, GRAPH_TIMEOUT).
+ * WHY separate from GraphApiError: Network errors are transient and retryable, while Graph API
+ * errors may require user action. The connectionFailed() factory inspects Node.js system error
+ * codes (ENOTFOUND, ECONNREFUSED, etc.) to provide targeted diagnostic messages (e.g., "DNS
+ * resolution failed"). Codes aligned with C# implementation (GRAPH_NETWORK_ERROR,
+ * GRAPH_TIMEOUT).
  */
 export class NetworkError extends OutlookCliError {
   constructor(userMessage, opts = {}) {

@@ -13,8 +13,8 @@
  * NOTE: Per-account settings (clientId, tenantId) in accounts.json take precedence over these
  * global defaults. This config is only used as a fallback when no account-specific value is set.
  *
- * C# PORT NOTE: Use IConfiguration with layered providers (appsettings.json,
- * environment variables, command-line args) for the same pattern.
+ * C# PORT NOTE: Use IConfiguration with layered providers (appsettings.json, environment
+ * variables, command-line args) for the same pattern.
  */
 
 import { readFileSync, existsSync } from 'fs';

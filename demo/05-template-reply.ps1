@@ -21,9 +21,9 @@
 $ErrorActionPreference = 'Stop'
 $CLI = "outlook-cli"
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 1: Create a markdown template
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 1: Create a Markdown Template ===" -ForegroundColor Cyan
 Write-Host @"
 Templates are plain markdown files with {{variable}} placeholders.
@@ -60,9 +60,9 @@ Write-Host "--- Template content ---" -ForegroundColor DarkGray
 Write-Host $templateContent -ForegroundColor White
 Write-Host "--- End template ---" -ForegroundColor DarkGray
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 2: Use the template with variable substitution
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 2: Apply Template Variables ===" -ForegroundColor Cyan
 Write-Host @"
 The --template-vars flag takes a comma-separated list of key=value pairs.
@@ -92,9 +92,9 @@ Write-Host @"
 Write-Host "(Command commented out for safety — uncomment to run)" `
     -ForegroundColor DarkYellow
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 3: Using pre-built templates
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 3: Pre-Built Templates ===" -ForegroundColor Cyan
 Write-Host @"
 The demo/templates/ directory includes ready-to-use templates:
@@ -115,9 +115,9 @@ Write-Host @"
     --yes
 "@ -ForegroundColor White
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 4: How markdown-to-HTML conversion works
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 4: How It Works Under the Hood ===" -ForegroundColor Cyan
 Write-Host @"
 The conversion pipeline:
@@ -136,9 +136,9 @@ If a variable in the template has no matching value in --template-vars,
 it remains as {{variable}} in the output (not replaced).
 "@
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Cleanup: Remove the temporary template
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Cleanup ===" -ForegroundColor Cyan
 if (Test-Path $templatePath) {
     Remove-Item $templatePath -Force

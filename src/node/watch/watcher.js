@@ -2,9 +2,9 @@
  * Watch orchestrator — runs continuous delta sync loops for mail and calendar.
  *
  * ARCHITECTURE:
- *   The watcher is a long-running foreground process that periodically calls
- *   Microsoft Graph delta queries and emits events when changes are detected.
- *   This is the CLI equivalent of "background sync" in mobile Outlook.
+ *   The watcher is a long-running foreground process that periodically calls Microsoft Graph delta
+ *   queries and emits events when changes are detected. This is the CLI equivalent of "background
+ *   sync" in mobile Outlook.
  *
  *   ┌─────────────────────────────────────────────────────┐
  *   │  Watcher (this module)                              │
@@ -25,20 +25,20 @@
  *
  * MODES:
  *   - poll (default): Delta queries at 30–60s intervals. Efficient for general use.
- *   - fast-poll: Delta queries at 5–10s with adaptive backoff. When changes are
- *     detected, polling speeds up; during quiet periods, interval backs off.
+ *   - fast-poll: Delta queries at 5–10s with adaptive backoff. When changes are detected, polling
+ *     speeds up; during quiet periods, interval backs off.
  *   - webhook: See webhook-watcher.js for push-based notifications.
  *
  * WHY DELTA QUERIES:
- *   Microsoft Graph webhooks require a publicly-reachable HTTPS endpoint for
- *   push notifications. Delta queries are the official "pull-based" alternative:
- *   each call returns only what changed since the last sync, making even frequent
- *   polling efficient — typically returning empty responses.
+ *   Microsoft Graph webhooks require a publicly-reachable HTTPS endpoint for push notifications.
+ *   Delta queries are the official "pull-based" alternative: each call returns only what changed
+ *   since the last sync, making even frequent polling efficient — typically returning empty
+ *   responses.
  *
  * OUTPUT MODES:
  *   - text (default): Human-readable event notifications with timestamps
- *   - jsonl: One JSON object per line per event — designed for piping to agents.
- *     Each line is a self-contained event object that an AI agent can parse.
+ *   - jsonl: One JSON object per line per event — designed for piping to agents. Each line is a
+ *     self-contained event object that an AI agent can parse.
  *
  * DELTA TOKEN PERSISTENCE:
  *   Delta tokens are stored in ~/.outlook-cli/delta-{alias}.json. This means:
@@ -47,9 +47,8 @@
  *   - If the token expires (~30 days), automatic fallback to full re-sync
  *
  * GRACEFUL SHUTDOWN:
- *   The watcher listens for SIGINT (Ctrl+C) and SIGTERM, completes any
- *   in-progress delta query, then exits cleanly. This prevents partial
- *   delta token writes.
+ *   The watcher listens for SIGINT (Ctrl+C) and SIGTERM, completes any in-progress delta query,
+ *   then exits cleanly. This prevents partial delta token writes.
  */
 
 import {

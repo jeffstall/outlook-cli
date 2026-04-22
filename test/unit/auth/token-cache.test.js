@@ -1,23 +1,18 @@
 /**
- * PURPOSE: Validates encrypted token cache persistence — the mechanism that
- *          keeps users logged in across CLI sessions without storing plaintext
- *          credentials on disk.
- * WHAT:    Tests the encrypt→write→read→decrypt round-trip for MSAL token
- *          caches using AES-256-GCM with PBKDF2-SHA512 key derivation
- *          (310K iterations). Covers: successful round-trip, ciphertext
- *          non-determinism (random salt/IV per encryption), passphrase
- *          mismatch rejection, missing file handling, and large payloads
- *          (~50 JWT-sized tokens).
- * HOW-TO-DEBUG: These tests use REAL crypto (~300ms each). If a round-trip
- *               test fails, check whether the binary format
- *               salt(32)+iv(16)+authTag(16)+ciphertext changed in crypto.js.
- *               If passphrase-mismatch stops throwing, AES-GCM auth tag
- *               verification may be broken — this is a security regression.
- *               If large-payload fails, look for buffer size limits in the
- *               encrypt/decrypt functions.
+ * PURPOSE: Validates encrypted token cache persistence — the mechanism that keeps users logged in
+ * across CLI sessions without storing plaintext credentials on disk.
+ * WHAT: Tests the encrypt→write→read→decrypt round-trip for MSAL token caches using AES-256-GCM
+ * with PBKDF2-SHA512 key derivation (310K iterations). Covers: successful round-trip, ciphertext
+ * non-determinism (random salt/IV per encryption), passphrase mismatch rejection, missing file
+ * handling, and large payloads (~50 JWT-sized tokens).
+ * HOW-TO-DEBUG: These tests use REAL crypto (~300ms each). If a round-trip test fails, check
+ * whether the binary format salt(32)+iv(16)+authTag(16)+ciphertext changed in crypto.js. If
+ * passphrase-mismatch stops throwing, AES-GCM auth tag verification may be broken — this is a
+ * security regression. If large-payload fails, look for buffer size limits in the encrypt/decrypt
+ * functions.
  * RELATED FILES: src/node/security/crypto.js (encrypt/decrypt under test),
- *                src/node/auth/token-cache.js (production cache plugin),
- *                test/unit/security/crypto.test.js (lower-level crypto tests).
+ * src/node/auth/token-cache.js (production cache plugin), test/unit/security/crypto.test.js
+ * (lower-level crypto tests).
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { writeFileSync, mkdirSync, rmSync, existsSync, readFileSync } from 'fs';
@@ -37,11 +32,10 @@ describe('Token Cache (encrypted file persistence)', () => {
     try { rmSync(TEST_DIR, { recursive: true, force: true }); } catch {}
   });
 
-  // WHY: The core contract — encrypt→write→read→decrypt must reproduce the
-  // original MSAL cache byte-for-byte. If this fails, users lose their auth
-  // state on every CLI restart and must re-authenticate. Validates that the
-  // binary format (salt + IV + authTag + ciphertext) survives a file
-  // round-trip and that JSON structure is preserved through encryption.
+  // WHY: The core contract — encrypt→write→read→decrypt must reproduce the original MSAL cache
+  // byte-for-byte. If this fails, users lose their auth state on every CLI restart and must
+  // re-authenticate. Validates that the binary format (salt + IV + authTag + ciphertext) survives
+  // a file round-trip and that JSON structure is preserved through encryption.
   it('should encrypt a cache to file and decrypt it back', () => {
     const cacheFile = join(TEST_DIR, 'cache-test.enc');
     const cacheData = JSON.stringify({
@@ -64,11 +58,10 @@ describe('Token Cache (encrypted file persistence)', () => {
     expect(parsed.RefreshToken['rt-key'].secret).toBe('refresh-token-value');
   });
 
-  // WHY: Each encryption MUST produce different ciphertext even for identical
-  // plaintext, because encrypt() generates a fresh random salt and IV every
-  // time. If the two encrypted files are byte-equal, the RNG is broken or
-  // salt/IV are hardcoded — this would allow ciphertext comparison attacks
-  // and compromise cross-platform interop (Node.js ↔ C# assume random IVs).
+  // WHY: Each encryption MUST produce different ciphertext even for identical plaintext, because
+  // encrypt() generates a fresh random salt and IV every time. If the two encrypted files are
+  // byte-equal, the RNG is broken or salt/IV are hardcoded — this would allow ciphertext
+  // comparison attacks and compromise cross-platform interop (Node.js ↔ C# assume random IVs).
   it('should handle cache file updates (re-encrypt with new salt/iv)', () => {
     const cacheFile = join(TEST_DIR, 'cache-update.enc');
 
@@ -90,11 +83,10 @@ describe('Token Cache (encrypted file persistence)', () => {
     expect(JSON.parse(decrypted).version).toBe(2);
   });
 
-  // WHY: AES-256-GCM must reject a wrong passphrase via auth tag verification,
-  // throwing an explicit error rather than silently returning garbage plaintext.
-  // If this stops throwing, the integrity guarantee of GCM mode is broken —
-  // an attacker who modifies the ciphertext or uses a different key would get
-  // corrupted JSON that could crash the CLI or leak partial token data.
+  // WHY: AES-256-GCM must reject a wrong passphrase via auth tag verification, throwing an
+  // explicit error rather than silently returning garbage plaintext. If this stops throwing, the
+  // integrity guarantee of GCM mode is broken — an attacker who modifies the ciphertext or uses a
+  // different key would get corrupted JSON that could crash the CLI or leak partial token data.
   it('should fail to decrypt with wrong passphrase', () => {
     const cacheFile = join(TEST_DIR, 'cache-wrong-pass.enc');
     const data = JSON.stringify({ secret: 'value' });
@@ -104,21 +96,19 @@ describe('Token Cache (encrypted file persistence)', () => {
     expect(() => decrypt(encryptedData, 'wrong-passphrase')).toThrow('Decryption failed');
   });
 
-  // WHY: On first launch (or after cache deletion), no encrypted cache file
-  // exists. The production code must detect this and start with an empty MSAL
-  // cache rather than crashing. This test validates the precondition check —
-  // existsSync returns false — that the cache plugin relies on to skip
-  // decryption and trigger a fresh login flow instead.
+  // WHY: On first launch (or after cache deletion), no encrypted cache file exists. The
+  // production code must detect this and start with an empty MSAL cache rather than crashing.
+  // This test validates the precondition check — existsSync returns false — that the cache plugin
+  // relies on to skip decryption and trigger a fresh login flow instead.
   it('should handle missing cache file gracefully', () => {
     const missingFile = join(TEST_DIR, 'does-not-exist.enc');
     expect(existsSync(missingFile)).toBe(false);
   });
 
-  // WHY: Production MSAL caches grow large — users with multiple accounts,
-  // delegated mailboxes, and long-lived sessions accumulate dozens of tokens
-  // each ~2KB (JWT size). This test encrypts/decrypts 50 such tokens (~100KB
-  // plaintext) to catch buffer allocation bugs, streaming issues, or
-  // performance regressions in the PBKDF2 + AES-GCM pipeline that only
+  // WHY: Production MSAL caches grow large — users with multiple accounts, delegated mailboxes,
+  // and long-lived sessions accumulate dozens of tokens each ~2KB (JWT size). This test
+  // encrypts/decrypts 50 such tokens (~100KB plaintext) to catch buffer allocation bugs,
+  // streaming issues, or performance regressions in the PBKDF2 + AES-GCM pipeline that only
   // surface at realistic payload sizes.
   it('should handle large MSAL cache payloads', () => {
     const cacheFile = join(TEST_DIR, 'cache-large.enc');

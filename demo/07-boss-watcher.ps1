@@ -20,9 +20,9 @@
 $ErrorActionPreference = 'Stop'
 $CLI = "outlook-cli"
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 1: Understand the watch config
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 1: Watch Configuration ===" -ForegroundColor Cyan
 Write-Host @"
 Watch mode can run multiple jobs, each with its own account, folder,
@@ -36,9 +36,9 @@ Write-Host "`nConfig file: $configPath" -ForegroundColor Gray
 Write-Host ""
 Get-Content $configPath | Write-Host
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 2: Explain each config field
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 2: Config Fields Explained ===" -ForegroundColor Cyan
 Write-Host @"
 Each job in the 'jobs' array has these fields:
@@ -65,9 +65,9 @@ Each job in the 'jobs' array has these fields:
                          `${subject}, `${from}, `${id}
 "@ -ForegroundColor White
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 3: Customize the config
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 3: Customize for Your Setup ===" -ForegroundColor Cyan
 Write-Host @"
 Before running, you should:
@@ -85,9 +85,9 @@ Before running, you should:
      $CLI watch --config boss-watcher-config.json --validate
 "@
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 4: How to start the watcher
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 4: Start the Watcher ===" -ForegroundColor Cyan
 Write-Host @"
 Start the watcher with --config pointing to your JSON file. The watcher
@@ -114,9 +114,9 @@ Write-Host @"
 Write-Host "(Command commented out — uncomment in the script to run)" `
     -ForegroundColor DarkYellow
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 5: Alternative — simple single-account watch
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 5: Simple Watch (No Config File) ===" -ForegroundColor Cyan
 Write-Host @"
 For simpler monitoring without rules, you can watch directly from the
@@ -133,9 +133,9 @@ Write-Host ""
 Write-Host "Fast-poll mode for quicker response (5-60 second adaptive):" -ForegroundColor Gray
 Write-Host "  $CLI watch --mode fast-poll --interval 15" -ForegroundColor White
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 6: Stopping the watcher
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 6: Stopping ===" -ForegroundColor Cyan
 Write-Host @"
 Press Ctrl+C in the terminal where the watcher is running. It will:

@@ -1,7 +1,7 @@
 # outlook-cli Demo Scripts
 
-Interactive PowerShell scripts that teach you the basics of `outlook-cli` — a CLI for
-Microsoft Outlook (email + calendar) via the Microsoft Graph API.
+Interactive PowerShell scripts that teach you the basics of `outlook-cli` — a CLI for Microsoft
+Outlook (email + calendar) via the Microsoft Graph API.
 
 ## Prerequisites
 
@@ -33,9 +33,9 @@ cd demo
 .\02-list-inbox.ps1
 ```
 
-Each script sets `$CLI = "outlook-cli"` at the top. Change this to match your binary
-path if needed (e.g., `$CLI = "node bin/outlook-cli.js"` for the Node.js implementation
-or `$CLI = ".\dist\outlook-cli.exe"` for the C#/NativeAOT build).
+Each script sets `$CLI = "outlook-cli"` at the top. Change this to match your binary path if
+needed (e.g., `$CLI = "node bin/outlook-cli.js"` for the Node.js implementation or `$CLI =
+".\dist\outlook-cli.exe"` for the C#/NativeAOT build).
 
 ## Templates
 

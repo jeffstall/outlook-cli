@@ -1,8 +1,8 @@
 /**
  * Defense-in-depth token scope validator.
  *
- * PURPOSE: Validates every token before use to ensure it doesn't contain
- * dangerous application-level scopes. This catches scenarios where:
+ * PURPOSE: Validates every token before use to ensure it doesn't contain dangerous application-
+ * level scopes. This catches scenarios where:
  *   - The App Registration was misconfigured with admin-granted Mail.ReadWrite.All
  *   - A token was somehow obtained through a different flow
  *   - The MSAL library behavior changes in a future version
@@ -54,8 +54,8 @@ export function decodeJwtPayload(token) {
 }
 
 /**
- * Check if any scopes in the given array are forbidden. Uses case-insensitive comparison
- * (accent-sensitive) because Microsoft may return scopes with different casing.
+ * Check if any scopes in the given array are forbidden. Uses case-insensitive comparison (accent-
+ * sensitive) because Microsoft may return scopes with different casing.
  *
  * @param {string[]} scopes - Scopes to check
  * @param {string[]} [forbiddenList] - Optional custom forbidden list; defaults to DEFAULT_FORBIDDEN_SCOPES
@@ -96,13 +96,13 @@ export function checkScopes(token, forbiddenList) {
 /**
  * Validate token scopes and throw if any forbidden scopes are present.
  *
- * Called by GraphClient.getToken() on every token acquisition as defense-in-depth.
- * Accepts two input types:
+ * Called by GraphClient.getToken() on every token acquisition as defense-in-depth. Accepts two
+ * input types:
  *   1. MSAL AuthenticationResult object (has .scopes array and .accessToken)
  *   2. Raw JWT token string (legacy path)
  *
- * For MSAL results, we check both the scopes array AND the JWT claims (if decodable).
- * For opaque tokens (personal accounts), the scopes array is the only source of truth.
+ * For MSAL results, we check both the scopes array AND the JWT claims (if decodable). For opaque
+ * tokens (personal accounts), the scopes array is the only source of truth.
  *
  * @param {string[]} [forbiddenList] - Optional custom forbidden scopes list; defaults to DEFAULT_FORBIDDEN_SCOPES
  * @throws {Error} If any forbidden scope is detected

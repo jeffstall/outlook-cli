@@ -13,9 +13,9 @@
 $ErrorActionPreference = 'Stop'
 $CLI = "outlook-cli"
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 1: Basic inbox listing (text format)
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 1: Basic Inbox Listing ===" -ForegroundColor Cyan
 Write-Host @"
 The default format is a text table showing sender, subject, and date.
@@ -27,9 +27,9 @@ Write-Host "`nCommand:" -ForegroundColor Yellow
 Write-Host "  $CLI mail inbox" -ForegroundColor White
 & $CLI mail inbox
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 2: Limit results with --top
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 2: Limit Results ===" -ForegroundColor Cyan
 Write-Host "Use --top to control how many messages are returned." -ForegroundColor Gray
 Write-Host "This is useful for quick checks or when piping to other tools."
@@ -38,9 +38,9 @@ Write-Host "`nCommand:" -ForegroundColor Yellow
 Write-Host "  $CLI mail inbox --top 5" -ForegroundColor White
 & $CLI mail inbox --top 5
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 3: JSON format for scripting
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 3: JSON Format ===" -ForegroundColor Cyan
 Write-Host @"
 JSON output includes all fields from the Graph API response. This is
@@ -51,9 +51,9 @@ Write-Host "`nCommand:" -ForegroundColor Yellow
 Write-Host "  $CLI mail inbox --top 3 --format json" -ForegroundColor White
 & $CLI mail inbox --top 3 --format json
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 4: Markdown format
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 4: Markdown Format ===" -ForegroundColor Cyan
 Write-Host "Markdown output is useful for documentation or rendering in tools" `
     "that support markdown." -ForegroundColor Gray
@@ -62,9 +62,9 @@ Write-Host "`nCommand:" -ForegroundColor Yellow
 Write-Host "  $CLI mail inbox --top 3 --format markdown" -ForegroundColor White
 & $CLI mail inbox --top 3 --format markdown
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 5: List other folders
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 5: Other Folders ===" -ForegroundColor Cyan
 Write-Host @"
 Use --folder to list messages from any mail folder. Common folder names:
@@ -76,9 +76,9 @@ Write-Host "`nCommand:" -ForegroundColor Yellow
 Write-Host "  $CLI mail inbox --folder `"Sent Items`" --top 5" -ForegroundColor White
 & $CLI mail inbox --folder "Sent Items" --top 5
 
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 # Step 6: Unread count (scripting example)
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 Write-Host "`n=== Step 6: Unread Count (Scripting) ===" -ForegroundColor Cyan
 Write-Host @"
 Combine --unread with JSON output and PowerShell to count unread messages.

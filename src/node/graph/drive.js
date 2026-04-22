@@ -1,8 +1,8 @@
 /**
  * OneDrive Graph API wrappers.
  *
- * Provides file operations for the OneDrive account paired with the
- * authenticated Outlook account. Uses the same GraphClient as mail/calendar.
+ * Provides file operations for the OneDrive account paired with the authenticated Outlook
+ * account. Uses the same GraphClient as mail/calendar.
  *
  * Graph API endpoints:
  * - List files:    GET /me/drive/root/children  (or /root:/{path}:/children)
@@ -15,19 +15,19 @@
  * - Files.Read      — list, download (read-only accounts)
  * - Files.ReadWrite — upload, create folders, share links
  *
- * DESIGN: File paths use the colon syntax (/root:/{path}:/) which lets
- * users specify human-readable paths. Item IDs are used for downloads
- * and sharing links since they're stable across renames.
+ * DESIGN: File paths use the colon syntax (/root:/{path}:/) which lets users specify
+ * human-readable paths. Item IDs are used for downloads and sharing links since they're stable
+ * across renames.
  *
  * SIZE LIMITS:
- * - Inline upload (PUT ...:/content): max 4MB. This is a Graph API hard limit.
- *   Exceeding it returns 413. For larger files, use createUploadSession() with
- *   chunked PUT requests (not yet implemented in this CLI).
+ * - Inline upload (PUT ...:/content): max 4MB. This is a Graph API hard limit. Exceeding it
+ *   returns 413. For larger files, use createUploadSession() with chunked PUT requests (not yet
+ *   implemented in this CLI).
  * - Download: no size limit — content is streamed via the `raw: true` option.
  *
  * SHARING LINK SCOPES:
- * - "organization": Link works for anyone in the same Azure AD tenant (default).
- *   Chosen as default because it's the least-privilege option for enterprise use.
+ * - "organization": Link works for anyone in the same Azure AD tenant (default). Chosen as
+ *   default because it's the least-privilege option for enterprise use.
  * - "anonymous": Link works for anyone with the URL (no sign-in required).
  *   Must be explicitly requested via --scope anonymous.
  */
@@ -124,9 +124,9 @@ export async function createFolder(client, name, parentPath) {
     path = `${client.userPath}/drive/root:/${encodeURIComponent(normalized)}:/children`;
   }
 
-  // conflictBehavior: "rename" appends a number suffix (e.g., "Reports (1)")
-  // if a folder with the same name already exists. This prevents accidental
-  // overwrites and is safer than "fail" (which throws) or "replace".
+  // conflictBehavior: "rename" appends a number suffix (e.g., "Reports (1)") if a folder with
+  // the same name already exists. This prevents accidental overwrites and is safer than "fail"
+  // (which throws) or "replace".
   return client.post(path, {
     name,
     folder: {},
