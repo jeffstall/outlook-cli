@@ -79,10 +79,9 @@ export function createCachePlugin(accountAlias) {
           cacheContext.tokenCache.deserialize(decrypted);
           lastDecryptError = null;
         } catch (err) {
-          // Decryption failure = wrong passphrase, corrupt file, or file from
-          // a different machine (machine-derived passphrase won't match).
-          // Starting fresh means the user must re-authenticate, but it's safer
-          // than crashing or using stale tokens.
+          // Decryption failure = wrong passphrase, corrupt file, or file from a different
+          // machine (machine-derived passphrase won't match). Starting fresh means the user must
+          // re-authenticate, but it's safer than crashing or using stale tokens.
           lastDecryptError = err;
           console.error(`Warning: Could not decrypt token cache for "${accountAlias}": ${err.message}`);
           console.error('Starting with empty cache. You will need to re-authenticate.');
@@ -91,9 +90,8 @@ export function createCachePlugin(accountAlias) {
       }
     },
 
-    // MSAL calls this after any token operation that changed the cache
-    // (new access token, refreshed token, etc.).
-    // We serialize MSAL's in-memory cache and encrypt it to disk.
+    // MSAL calls this after any token operation that changed the cache (new access token,
+    // refreshed token, etc.). We serialize MSAL's in-memory cache and encrypt it to disk.
     afterCacheAccess: async (cacheContext) => {
       if (cacheContext.cacheHasChanged) {
         const serialized = cacheContext.tokenCache.serialize();

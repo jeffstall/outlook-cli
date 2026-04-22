@@ -54,9 +54,8 @@ export function decodeJwtPayload(token) {
 }
 
 /**
- * Check if any scopes in the given array are forbidden.
- * Uses case-insensitive comparison (accent-sensitive) because Microsoft
- * may return scopes with different casing.
+ * Check if any scopes in the given array are forbidden. Uses case-insensitive comparison
+ * (accent-sensitive) because Microsoft may return scopes with different casing.
  *
  * @param {string[]} scopes - Scopes to check
  * @param {string[]} [forbiddenList] - Optional custom forbidden list; defaults to DEFAULT_FORBIDDEN_SCOPES

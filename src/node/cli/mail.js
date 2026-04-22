@@ -1,11 +1,10 @@
 /**
  * Mail CLI commands — inbox, read, search, draft, reply, forward, send, etc.
  *
- * DELEGATE ACCESS: The --as global flag enables send-on-behalf-of access.
- * When --as is specified, buildClient() resolves the alias to an email and
- * passes it as delegateFor to createGraphClient, which sets userPath to
- * "/users/{email}" instead of "/me". This routes all Graph API calls through
- * the delegate's mailbox.
+ * DELEGATE ACCESS: The --as global flag enables send-on-behalf-of access. When --as is
+ * specified, buildClient() resolves the alias to an email and passes it as delegateFor to
+ * createGraphClient, which sets userPath to "/users/{email}" instead of "/me". This routes all
+ * Graph API calls through the delegate's mailbox.
  *
  * MAIL SEND SAFETY GATE: The `mail send` command intentionally REQUIRES --as.
  * Direct sending from your own account is disabled for safety — this prevents

@@ -103,8 +103,8 @@ export async function startWatcher(client, accountAlias, options = {}) {
   const isFastPoll = mode === 'fast-poll';
 
   // Adaptive polling state (fast-poll mode only)
-  // After detecting changes, drop to minimum interval.
-  // When no changes are found, gradually increase toward baseInterval.
+  // After detecting changes, drop to minimum interval. When no changes are found, gradually
+  // increase toward baseInterval.
   const FAST_POLL_MIN = 5;
   const BACKOFF_MULTIPLIER = 1.5;
   let currentInterval = isFastPoll ? FAST_POLL_MIN : baseInterval;

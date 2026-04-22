@@ -1,9 +1,8 @@
 /**
  * PII Redaction Engine for outlook-cli.
  *
- * Detects and replaces personally identifiable information (PII) in text
- * with tokenized placeholders. Used when piping email content to LLM agents
- * to prevent leaking sensitive data.
+ * Detects and replaces personally identifiable information (PII) in text with tokenized
+ * placeholders. Used when piping email content to LLM agents to prevent leaking sensitive data.
  *
  * Design decisions:
  * - Zero external dependencies — uses regex patterns, not ML models

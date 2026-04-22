@@ -177,9 +177,8 @@ export async function acquireTokenSilently(msalClient, options = {}) {
   }
 
   try {
-    // accounts[0] — we store one account per PCA instance (one per alias).
-    // Multi-account is handled by having separate PCA instances, not multiple
-    // accounts in a single PCA.
+    // accounts[0] — we store one account per PCA instance (one per alias). Multi-account is
+    // handled by having separate PCA instances, not multiple accounts in a single PCA.
     const result = await msalClient.acquireTokenSilent({
       account: accounts[0],
       scopes,

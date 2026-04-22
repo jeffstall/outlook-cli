@@ -6,9 +6,8 @@
  *   2. Account is saved with placeholder email "(not yet authenticated)"
  *   3. User must then run `outlook-cli auth login --account <alias>` to authenticate
  *
- * This two-step flow (add then login) keeps account registration separate from
- * authentication, so accounts can be pre-configured in scripts before interactive
- * login happens.
+ * This two-step flow (add then login) keeps account registration separate from authentication,
+ * so accounts can be pre-configured in scripts before interactive login happens.
  *
  * CLIENT ID SOURCE: --client-id flag > OUTLOOK_CLI_CLIENT_ID env var. The client
  * ID is the Azure AD App Registration's Application (client) ID. Each account

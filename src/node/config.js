@@ -6,14 +6,12 @@
  *   2. Environment variables (OUTLOOK_CLI_CLIENT_ID, etc.)
  *   3. Config file (~/.outlook-cli/config.json) — OVERRIDES env vars
  *
- * IMPORTANT: The config file wins over env vars via Object.assign. This is
- * intentional — the config file is the user's persistent preference, while env
- * vars may be set globally for other tools. If you need env vars to win, don't
- * set the same key in config.json.
+ * IMPORTANT: The config file wins over env vars via Object.assign. This is intentional — the
+ * config file is the user's persistent preference, while env vars may be set globally for other
+ * tools. If you need env vars to win, don't set the same key in config.json.
  *
- * NOTE: Per-account settings (clientId, tenantId) in accounts.json take
- * precedence over these global defaults. This config is only used as a fallback
- * when no account-specific value is set.
+ * NOTE: Per-account settings (clientId, tenantId) in accounts.json take precedence over these
+ * global defaults. This config is only used as a fallback when no account-specific value is set.
  *
  * C# PORT NOTE: Use IConfiguration with layered providers (appsettings.json,
  * environment variables, command-line args) for the same pattern.

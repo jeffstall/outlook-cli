@@ -166,10 +166,10 @@ export async function deviceCodeLogin(msalClient, options = {}) {
   const scopes = options.scopes || getScopes();
 
   // STEP 1: Pre-flight diagnostic.
-  // Why we do this: MSAL v5 has a bug where `deviceCodeCallback` is called with
-  // { userCode: undefined, message: undefined, ... } when the server returns an
-  // error response. MSAL destructures the error JSON looking for device code fields
-  // and gets undefined for all of them. Our pre-flight catches the actual error.
+  // Why we do this: MSAL v5 has a bug where `deviceCodeCallback` is called with { userCode:
+  // undefined, message: undefined, ... } when the server returns an error response. MSAL
+  // destructures the error JSON looking for device code fields and gets undefined for all of
+  // them. Our pre-flight catches the actual error.
   const clientId = msalClient.config.auth.clientId;
   const authority = msalClient.config.auth.authority
     || 'https://login.microsoftonline.com/common';
@@ -330,9 +330,8 @@ async function preflightDeviceCodeCheck(clientId, authority, scopes, options) {
 }
 
 /**
- * Force-close an HTTP server and all its connections.
- * server.close() alone only stops accepting new connections — existing
- * keep-alive connections keep the event loop alive indefinitely.
+ * Force-close an HTTP server and all its connections. server.close() alone only stops accepting
+ * new connections — existing keep-alive connections keep the event loop alive indefinitely.
  */
 function closeServer(server) {
   if (server.closeAllConnections) {

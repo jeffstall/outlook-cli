@@ -5,11 +5,10 @@
  * The buildClient helper resolves aliases and sets up the Graph client with the
  * correct userPath ("/me" or "/users/{email}").
  *
- * ATTENDEE ALIAS RESOLUTION: The parseAttendees helper resolves each attendee
- * through the alias system (see contacts/aliases.js). This means users can write
- * `--attendees fred,jane` and each name is resolved to an email via aliases.
- * All attendees default to "required" type — "optional" attendees can be set
- * via JSON input.
+ * ATTENDEE ALIAS RESOLUTION: The parseAttendees helper resolves each attendee through the alias
+ * system (see contacts/aliases.js). This means users can write `--attendees fred,jane` and each
+ * name is resolved to an email via aliases. All attendees default to "required" type —
+ * "optional" attendees can be set via JSON input.
  */
 
 import { Command } from 'commander';
