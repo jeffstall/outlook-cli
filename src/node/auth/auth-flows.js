@@ -14,13 +14,13 @@
  *    - User enters code at https://microsoft.com/devicelogin on any device
  *    - CLI polls Microsoft until the user completes authentication
  *
- * Both flows end with MSAL caching an access token + refresh token in the
- * encrypted cache (token-cache.js → crypto.js).
+ * Both flows end with MSAL caching an access token + refresh token in the encrypted
+ * cache (token-cache.js → crypto.js).
  *
- * IMPORTANT: MSAL v5 has a bug where the device code callback receives
- * undefined values when the server returns an error instead of a device code.
- * The pre-flight check (preflightDeviceCodeCheck) works around this by hitting
- * the endpoint directly first to get actionable error messages.
+ * IMPORTANT: MSAL v5 has a bug where the device code callback receives undefined values
+ * when the server returns an error instead of a device code. The pre-flight check
+ * (preflightDeviceCodeCheck) works around this by hitting the endpoint directly first to
+ * get actionable error messages.
  */
 import { createServer } from 'http';
 import { URL } from 'url';
@@ -45,9 +45,9 @@ export async function interactiveLogin(msalClient, options = {}) {
   const redirectUri = getRedirectUri();
   const port = getRedirectPort();
 
-  // Step 1: Generate PKCE codes — this is the "proof" that the client requesting
-  // the token exchange is the same one that started the flow. Prevents auth code
-  // interception attacks (RFC 7636).
+  // Step 1: Generate PKCE codes — this is the "proof" that the client requesting the token
+  // exchange is the same one that started the flow. Prevents auth code interception attacks
+  // (RFC 7636).
   const cryptoProvider = new msal.CryptoProvider();
   const { verifier, challenge } = await cryptoProvider.generatePkceCodes();
 
@@ -122,7 +122,7 @@ export async function interactiveLogin(msalClient, options = {}) {
       }
     });
 
-    // Bind to 127.0.0.1 (loopback only) — never expose to network
+    // Bind to 127.0.0.1 (loopback only) — never expose auth callback to the network
     server.listen(port, '127.0.0.1', () => {
       console.log(`\nOpening browser for Microsoft login...`);
       console.log(`If the browser doesn't open, go to:\n${authUrl}\n`);
@@ -150,10 +150,10 @@ export async function interactiveLogin(msalClient, options = {}) {
  * Device code login — for headless environments (VMs without a browser).
  *
  * Flow order:
- *   1. Pre-flight: Hit device code endpoint directly to catch config errors
- *      (MSAL v5 swallows these errors — see preflightDeviceCodeCheck comments)
- *   2. If pre-flight detects authority mismatch, throw with correctTenant
- *      so the caller (auth.js) can retry with the right tenant
+ *   1. Pre-flight: Hit device code endpoint directly to catch config errors (MSAL v5
+ *      swallows these errors — see preflightDeviceCodeCheck comments)
+ *   2. If pre-flight detects authority mismatch, throw with correctTenant so the caller
+ *      (auth.js) can retry with the right tenant
  *   3. Call MSAL acquireTokenByDeviceCode with our callback
  *   4. Callback displays the code + URL for the user
  *   5. User goes to microsoft.com/devicelogin on ANY device and enters the code
@@ -165,11 +165,10 @@ export async function interactiveLogin(msalClient, options = {}) {
 export async function deviceCodeLogin(msalClient, options = {}) {
   const scopes = options.scopes || getScopes();
 
-  // STEP 1: Pre-flight diagnostic.
-  // Why we do this: MSAL v5 has a bug where `deviceCodeCallback` is called with { userCode:
-  // undefined, message: undefined, ... } when the server returns an error response. MSAL
-  // destructures the error JSON looking for device code fields and gets undefined for all of
-  // them. Our pre-flight catches the actual error.
+  // STEP 1: Pre-flight diagnostic. Why we do this: MSAL v5 has a bug where
+  // `deviceCodeCallback` is called with { userCode: undefined, message: undefined, ... } when
+  // the server returns an error response. MSAL destructures the error JSON looking for device
+  // code fields and gets undefined for all of them. Our pre-flight catches the actual error.
   const clientId = msalClient.config.auth.clientId;
   const authority = msalClient.config.auth.authority
     || 'https://login.microsoftonline.com/common';
@@ -238,11 +237,11 @@ export async function deviceCodeLogin(msalClient, options = {}) {
  * Pre-flight check: hit the device code endpoint directly via raw HTTP.
  *
  * Why this exists:
- *   MSAL v5's DeviceCodeClient.executePostRequestToDeviceCodeEndpoint() destructures
- *   the server response looking for { user_code, device_code, verification_uri, ... }.
- *   If the server returns an error response like { error: "invalid_request", ... },
- *   all those fields are undefined. MSAL then calls deviceCodeCallback with undefined
- *   values and the user sees "undefined" instead of an actionable error message.
+ *   MSAL v5's DeviceCodeClient.executePostRequestToDeviceCodeEndpoint() destructures the
+ *   server response looking for { user_code, device_code, verification_uri, ... }. If the
+ *   server returns an error response like { error: "invalid_request", ... }, all those fields
+ *   are undefined. MSAL then calls deviceCodeCallback with undefined values and the user sees
+ *   "undefined" instead of an actionable error message.
  *
  *   By hitting the endpoint directly first, we can:
  *   1. Show the actual AADSTS error code and description
@@ -330,8 +329,9 @@ async function preflightDeviceCodeCheck(clientId, authority, scopes, options) {
 }
 
 /**
- * Force-close an HTTP server and all its connections. server.close() alone only stops accepting
- * new connections — existing keep-alive connections keep the event loop alive indefinitely.
+ * Force-close an HTTP server and all its connections. server.close() alone only stops
+ * accepting new connections — existing keep-alive connections keep the event loop alive
+ * indefinitely.
  */
 function closeServer(server) {
   if (server.closeAllConnections) {

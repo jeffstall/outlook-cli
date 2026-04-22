@@ -12,8 +12,8 @@
  *   1. OUTLOOK_CLI_PASSPHRASE env var (recommended for shared/CI environments)
  *   2. Machine-derived string: username + hostname + account alias (zero-config default)
  *
- * This is NOT a general-purpose key-value cache — it stores the serialized
- * MSAL token cache which includes access tokens, refresh tokens, and account metadata.
+ * This is NOT a general-purpose key-value cache — it stores the serialized MSAL token cache
+ * which includes access tokens, refresh tokens, and account metadata.
  */
 import { readFileSync, writeFileSync, existsSync, chmodSync, mkdirSync, statSync, renameSync, unlinkSync } from 'fs';
 import { join, dirname } from 'path';
@@ -23,8 +23,8 @@ import { encrypt, decrypt, getPassphrase } from '../security/crypto.js';
 import { getAccountManager } from '../accounts/manager.js';
 
 /**
- * Set restrictive file permissions on Unix systems (no-op on Windows).
- * Cache files contain encrypted tokens — restrict to owner read/write only.
+ * Set restrictive file permissions on Unix systems (no-op on Windows). Cache files contain
+ * encrypted tokens — restrict to owner read/write only.
  */
 function setRestrictivePermissions(filePath) {
   if (platform() === 'win32') return;
@@ -69,8 +69,8 @@ export function createCachePlugin(accountAlias) {
   let lastDecryptError = null;
 
   return {
-    // MSAL calls this before reading/writing any tokens.
-    // We decrypt the on-disk cache and deserialize it into MSAL's in-memory cache.
+    // MSAL calls this before reading/writing any tokens. We decrypt the on-disk cache and
+    // deserialize it into MSAL's in-memory cache.
     beforeCacheAccess: async (cacheContext) => {
       if (existsSync(cacheFile)) {
         try {
@@ -79,9 +79,9 @@ export function createCachePlugin(accountAlias) {
           cacheContext.tokenCache.deserialize(decrypted);
           lastDecryptError = null;
         } catch (err) {
-          // Decryption failure = wrong passphrase, corrupt file, or file from a different
-          // machine (machine-derived passphrase won't match). Starting fresh means the user must
-          // re-authenticate, but it's safer than crashing or using stale tokens.
+          // Decryption failure = wrong passphrase, corrupt file, or file from a different machine
+          // (machine-derived passphrase won't match). Starting fresh means the user must re-auth,
+          // but it's safer than crashing or using stale tokens.
           lastDecryptError = err;
           console.error(`Warning: Could not decrypt token cache for "${accountAlias}": ${err.message}`);
           console.error('Starting with empty cache. You will need to re-authenticate.');
@@ -96,8 +96,8 @@ export function createCachePlugin(accountAlias) {
       if (cacheContext.cacheHasChanged) {
         const serialized = cacheContext.tokenCache.serialize();
         const encryptedData = encrypt(serialized, passphrase);
-        // Atomic write: write to a unique temp file then rename to prevent
-        // corruption when multiple CLI processes access the cache concurrently.
+        // Atomic write: write to a unique temp file then rename to prevent corruption when
+        // multiple CLI processes access the cache concurrently.
         const tmpFile = cacheFile + `.tmp.${process.pid}.${randomBytes(4).toString('hex')}`;
         writeFileSync(tmpFile, encryptedData);
         try {

@@ -8,8 +8,8 @@
  *   4. Silent acquisition is tried first; interactive/device-code flows are fallbacks
  *
  * Why PublicClientApplication (not ConfidentialClient)?
- *   - CLI apps are "public clients" — they run on the user's machine and can't keep
- *     a client secret safe. MSAL enforces PKCE for public clients automatically.
+ *   - CLI apps are "public clients" — they run on the user's machine and can't keep a client
+ *     secret safe. MSAL enforces PKCE for public clients automatically.
  *   - No client secret means the App Registration is safe to share across users.
  *
  * Scope design decisions:
@@ -18,17 +18,16 @@
  *   - offline_access gives us refresh tokens for long-lived sessions
  *   - *.Shared scopes enable delegate access (--as flag)
  *
- * SAFETY: The send command still prompts for confirmation before sending.
- * The permissions system (permissions.js) can restrict Mail.Send per-account.
+ * SAFETY: The send command still prompts for confirmation before sending. The permissions
+ * system (permissions.js) can restrict Mail.Send per-account.
  */
 import * as msal from '@azure/msal-node';
 import { createCachePlugin } from './token-cache.js';
 
 /**
- * Scopes requested during authentication.
- *
- * Scopes are requested at login time and cannot be changed without re-authenticating.
- * If you add scopes here, users must `auth logout` then `auth login` again.
+ * Scopes requested during authentication. Scopes are requested at login time and cannot be
+ * changed without re-authenticating. If you add scopes here, users must `auth logout` then
+ * `auth login` again.
  */
 const SCOPES = [
   'User.Read',           // Read user profile (needed for auth status display)
@@ -47,12 +46,12 @@ const SCOPES = [
 /**
  * OneDrive scopes — opt-in only.
  *
- * These must be added to the Azure App Registration's API permissions
- * before they can be requested. Including them in the default list breaks
- * existing users whose App Registration doesn't have Files permissions.
+ * These must be added to the Azure App Registration's API permissions before they can be
+ * requested. Including them in the default list breaks existing users whose App Registration
+ * doesn't have Files permissions.
  *
- * To enable: add Files.Read (or Files.ReadWrite) in Azure Portal →
- * App Registrations → API permissions, then re-login.
+ * To enable: add Files.Read (or Files.ReadWrite) in Azure Portal → App Registrations →
+ * API permissions, then re-login.
  *
  * Users can also add them per-account:
  *   outlook-cli account add myacct --scopes "User.Read,Mail.Read,...,Files.Read,Files.ReadWrite,offline_access"
@@ -69,9 +68,9 @@ const REDIRECT_URI = `http://localhost:${REDIRECT_PORT}/callback`;
  *
  * @param {string} accountAlias - Account nickname (e.g., "personal", "work")
  * @param {string} clientId - Azure App Registration Application (client) ID
- * @param {string} tenantId - Azure tenant ID. Defaults to "common" which supports
- *   both personal and organizational accounts. Auto-corrected to "consumers" or
- *   "organizations" by auth-flows.js if needed.
+ * @param {string} tenantId - Azure tenant ID. Defaults to "common" which supports both
+ *   personal and organizational accounts. Auto-corrected to "consumers" or "organizations"
+ *   by auth-flows.js if needed.
  */
 export async function createMsalClient(accountAlias, clientId, tenantId = 'common') {
   // Each account gets its own encrypted cache file (~/.outlook-cli/cache-<alias>.enc)
@@ -80,14 +79,14 @@ export async function createMsalClient(accountAlias, clientId, tenantId = 'commo
   const config = {
     auth: {
       clientId,
-      // Authority determines which account types can authenticate.
-      // /common = personal + work/school, /consumers = personal only,
-      // /organizations = work/school only, /{tenant-id} = specific tenant
+      // Authority determines which account types can authenticate. /common = personal +
+      // work/school, /consumers = personal only, /organizations = work/school only,
+      // /{tenant-id} = specific tenant
       authority: `https://login.microsoftonline.com/${tenantId}`,
     },
     cache: {
-      // MSAL calls beforeCacheAccess (decrypt from disk) and afterCacheAccess
-      // (encrypt to disk) around every token operation
+      // MSAL calls beforeCacheAccess (decrypt from disk) and afterCacheAccess (encrypt to
+      // disk) around every token operation
       cachePlugin,
     },
     system: {
@@ -102,8 +101,8 @@ export async function createMsalClient(accountAlias, clientId, tenantId = 'commo
 }
 
 /**
- * Read-only scopes preset — only read permissions, no write/send capabilities.
- * Used when an account is configured with mode: "read-only".
+ * Read-only scopes preset — only read permissions, no write/send capabilities. Used when an
+ * account is configured with mode: "read-only".
  */
 const READ_ONLY_SCOPES = [
   'User.Read',
@@ -150,8 +149,8 @@ export function getRedirectPort() {
 /**
  * Attempt silent token acquisition using the cached refresh token.
  *
- * This is the primary token acquisition path — called before every Graph API request.
- * MSAL handles refresh token rotation automatically:
+ * This is the primary token acquisition path — called before every Graph API request. MSAL
+ * handles refresh token rotation automatically:
  *   1. If access token is still valid → returns it immediately (cached in memory)
  *   2. If access token expired but refresh token is valid → exchanges for new tokens
  *   3. If both expired → returns null (caller must initiate interactive login)
