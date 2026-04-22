@@ -8,8 +8,8 @@
     - Use --yes to skip the confirmation prompt (required for scripts)
     - Verify the draft was created by listing the Drafts folder
 
-    SAFETY: This script creates a DRAFT only. It does not send anything.
-    You can review and delete the draft in Outlook or with 'mail delete'.
+    SAFETY: This script creates a DRAFT only. It does not send anything. You can review and
+    delete the draft in Outlook or with 'mail delete'.
 
     Prerequisites: Run 'outlook-cli mail inbox' first to populate short IDs.
 #>
@@ -47,8 +47,8 @@ Write-Host "`nCommand:" -ForegroundColor Yellow
 Write-Host "  $CLI mail reply 1 --body `"Thanks for the update!`" --yes" `
     -ForegroundColor White
 
-# NOTE: Uncomment the line below to actually create the draft.
-# This is safe — it creates a draft, not a sent message.
+# NOTE: Uncomment the line below to actually create the draft. This is safe — it creates a
+# draft, not a sent message.
 # & $CLI mail reply 1 --body "Thanks for the update!" --yes
 
 Write-Host "`n(Command commented out for safety — uncomment to run)" `

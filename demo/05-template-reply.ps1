@@ -8,8 +8,8 @@
     - Use --body-file and --template-vars to generate a formatted HTML reply
     - Understand the markdown-to-HTML conversion and variable substitution
 
-    The template feature lets you write email bodies in markdown with
-    {{variable}} placeholders. When you use --template-vars, the CLI:
+    The template feature lets you write email bodies in markdown with {{variable}} placeholders.
+    When you use --template-vars, the CLI:
     1. Reads the markdown file
     2. Replaces {{variable}} placeholders with your values
     3. Converts the markdown to HTML

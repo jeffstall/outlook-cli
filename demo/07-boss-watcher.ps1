@@ -9,13 +9,12 @@
     - Start and stop the watcher
     - Understand the watch config format
 
-    This script sets up a watcher that monitors for emails from your boss
-    (or any specific sender), flags them, moves them to a "Boss" folder,
-    and logs an alert.
+    This script sets up a watcher that monitors for emails from your boss (or any specific
+    sender), flags them, moves them to a "Boss" folder, and logs an alert.
 
-    Watch mode uses Microsoft Graph delta queries — an efficient pull-based
-    approach. Each poll only transfers messages that changed since the last
-    check, so it's lightweight even for large mailboxes.
+    Watch mode uses Microsoft Graph delta queries — an efficient pull-based approach. Each poll
+    only transfers messages that changed since the last check, so it's lightweight even for
+    large mailboxes.
 #>
 
 $ErrorActionPreference = 'Stop'

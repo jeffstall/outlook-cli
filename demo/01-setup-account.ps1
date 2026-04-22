@@ -8,8 +8,8 @@
     2. Register an account alias for convenient access
     3. Verify the account is configured and working
 
-    You need an Azure app registration client ID before running this script.
-    See docs/AZURE-SETUP.md for instructions on creating one.
+    You need an Azure app registration client ID before running this script. See
+    docs/AZURE-SETUP.md for instructions on creating one.
 #>
 
 $ErrorActionPreference = 'Stop'
