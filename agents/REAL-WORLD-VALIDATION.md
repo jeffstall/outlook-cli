@@ -511,3 +511,98 @@ Mock-based unit tests are essential for fast iteration and CI, but they systemat
 - **Root cause**: The `Retry-After` header sent by Microsoft Graph wasn't being read. The retry logic in `src/node/graph/client.js` used a fixed 1-second delay between retries instead of respecting the server's requested wait time (typically 5-30 seconds for Graph API throttling).
 - **Fix**: Parse the `Retry-After` header — it can be either a number of seconds (`Retry-After: 10`) or an HTTP-date (`Retry-After: Thu, 01 Jan 2024 00:00:10 GMT`). The `GraphClient` now reads the header and waits the specified duration before retrying.
 - **Why mocks missed it**: Mock tests in `test/node/graph/` do test the 429 retry path — they return a 429 with a `Retry-After: 1` header and verify the retry happens. But vitest's fake timers (`vi.useFakeTimers()`) make `setTimeout` resolve instantly. The test passed, but the actual header parsing code had a bug: it read `headers['retry-after']` (lowercase) while the mock set `headers['Retry-After']` (title case). Real Graph API responses use title case, and the `Headers` object in Node.js `fetch` normalizes to lowercase — a mismatch the mock never exposed.
+
+## Bridge Provider Real-World Validation
+
+The COM Bridge is an additional trust boundary that requires its own validation matrix. Bridge bugs are especially dangerous because they involve direct Outlook COM automation in a production mailbox.
+
+### Prerequisites
+
+1. **Bridge running**: `outlook-bridge.exe` started on a machine with Outlook Desktop (classic)
+2. **Bridge configured**: `bridge.json` with correct accounts, storeId mapping, and shared secret
+3. **CLI configured**: Account with `provider: "bridge"`, matching `bridgeUrl` and `bridgeSecret`
+
+### Validation Scenarios
+
+#### 1. Bridge Health and Connectivity
+
+```bash
+# Verify bridge is running and Outlook is connected
+curl http://localhost:8465/health
+# Expected: { "status": "ok", "outlook": "connected", "email": "user@example.com" }
+
+# Verify CLI can reach bridge
+outlook-cli account list --json
+# Bridge accounts should show status: "online" (not "not yet authenticated")
+```
+
+#### 2. Cross-Provider Parity
+
+Run the same commands against both Graph API and COM Bridge. Output should be structurally identical:
+
+```bash
+# Graph API
+outlook-cli mail inbox --account graph-account --json > inbox-graph.json
+
+# COM Bridge  
+outlook-cli mail inbox --account bridge-account --json > inbox-bridge.json
+
+# Compare: same fields, same structure (values will differ by account)
+```
+
+**Known differences** (expected, not bugs):
+- Message IDs: Graph uses long base64 IDs, COM uses EntryIDs (shorter hex)
+- Timestamps: Graph returns UTC ISO 8601, COM returns local time
+- Body content: Graph returns sanitized HTML, COM returns raw Outlook HTML
+
+#### 3. Bridge Startup Edge Cases
+
+Test these before deploying to production:
+
+```powershell
+# --help should NOT start the bridge (pitfall #46)
+.\outlook-bridge.exe --help
+
+# Port conflict should show friendly message (pitfall #47)
+# Start one bridge, then start another on same port
+.\outlook-bridge.exe
+# In another terminal:
+.\outlook-bridge.exe
+# Expected: "Port 8465 is already in use" (not a stack trace)
+
+# Outlook not running
+# Close Outlook, then:
+.\outlook-bridge.exe
+# Expected: "Cannot connect to Outlook. Ensure Outlook Desktop (classic) is running."
+```
+
+#### 4. Bridge Security Verification
+
+```bash
+# Correct secret → success
+curl -H "Authorization: HMAC $(generate-hmac)" http://localhost:8465/api/mail/inbox
+# Expected: 200 with mail data
+
+# Wrong secret → 401 (not 500, not stack trace)
+curl -H "Authorization: HMAC wrong:nonce:sig" http://localhost:8465/api/mail/inbox
+# Expected: 401 { "error": "Authentication failed" }
+
+# Read-only mode → 403 on writes
+# Configure bridge with accessMode: "read-only", then:
+curl -X POST http://localhost:8465/api/mail/draft -d '{"subject":"test"}'
+# Expected: 403 { "error": "Write operations disabled in read-only mode" }
+```
+
+#### 5. Multi-Store Routing (pitfall #56)
+
+If the bridge machine has multiple Outlook accounts or PST files:
+
+```bash
+# List available stores
+curl http://localhost:8465/api/stores
+# Expected: list of store names and IDs
+
+# Verify correct store is used for each account
+outlook-cli mail inbox --account bridge-acct1 --json | jq '.messages[0].id'
+# Verify the message exists in the expected mailbox, not the default store
+```

@@ -119,6 +119,17 @@ describe('ModuleName', () => {
 
 **Naming convention**: `should <expected behavior>` — always start test names with "should".
 
+### Test Quality Requirements
+
+Tests must not take shortcuts that give false confidence:
+
+- **HTML format tests**: Don't just check for `<` or `contains('<')`. Verify specific HTML structure: tag names, attributes, CSS classes. Real HTML rendering bugs produce valid HTML with wrong content
+- **Markdown format tests**: Don't just check for `|` (pipe character). Verify column headers, row counts, alignment. A markdown table with wrong columns still contains `|`
+- **JSON format tests**: Don't just check `JSON.parse()` succeeds. Verify specific fields, types, and values. A valid JSON response with wrong data passes parse checks
+- **Error message tests**: Verify the full user-facing message, not just that an error was thrown. The error type matters less than the actionable message shown to the user
+
+**The standard**: Every assertion should fail if the behavior it tests is broken, AND pass only when the behavior is correct. If your assertion passes for both correct and incorrect output, it's not testing anything.
+
 ### Mocking External Dependencies
 
 Tests are **fully offline** — no network calls, no real Microsoft auth. Mock everything external:
@@ -1341,6 +1352,22 @@ npx vitest run test/unit/bridge/mock-server   # Mock HTTP server tests
 - Bridge config validation (bridgeUrl required, bridgeSecret required)
 - Test matrix documentation: which tests apply to which provider
 - Config inheritance with provider override
+
+### Environment Variables for Testing
+
+| Variable | Purpose | Default | Required For |
+|----------|---------|---------|-------------|
+| `OUTLOOK_CLI_E2E` | Enable integration tests | unset (tests skip) | Integration tests |
+| `OUTLOOK_CLI_TEST_ACCOUNT` | Account alias for E2E tests | none | Integration tests |
+| `OUTLOOK_CLI_BIN` | Path to CLI binary | `node bin/outlook-cli.js` | Cross-runtime testing |
+| `OUTLOOK_CLI_PROVIDER` | Force provider type | `graph` | Bridge integration |
+| `OUTLOOK_CLI_BRIDGE_URL` | Bridge server URL | none | Bridge integration |
+| `OUTLOOK_CLI_BRIDGE_SECRET` | Bridge shared secret | none | Bridge integration |
+| `OUTLOOK_CLI_PASSPHRASE` | Override cache passphrase | auto-derived from hostname | Debugging crypto |
+| `OUTLOOK_CLI_TELEMETRY` | Enable telemetry collection | `0` (disabled) | Telemetry tests |
+| `AZURE_LOG_LEVEL` | MSAL debug logging level | none | Auth debugging |
+
+**Common mistake**: Setting `OUTLOOK_CLI_E2E=1` without `OUTLOOK_CLI_TEST_ACCOUNT` — tests will try to use the default account which may not exist or be authenticated.
 
 ### Bridge Integration Testing (Future)
 

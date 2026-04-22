@@ -601,3 +601,21 @@ outlook-cli log search --correlation-id abc123
 ```
 
 If a bug appears in one runtime but not the other, the issue is in the implementation layer (not the architecture). Check the mapping table in `agents/MAKING-CHANGES.md` to find the corresponding files.
+
+## Version Compatibility Matrix
+
+| Component | Minimum | Tested/Recommended | Notes |
+|-----------|---------|-------------------|-------|
+| **Node.js** | 18.0 | 20+ | ESM, fetch API, crypto.subtle required |
+| **.NET SDK** | 8.0 | 8.0.x (pinned in global.json) | NativeAOT publish target |
+| **Windows** | 10 (1903+) | 11 23H2, Server 2022 | COM Bridge requires desktop session |
+| **Outlook** | Desktop (classic) 2019+ | Microsoft 365 (classic) | Bridge only — New Outlook and web NOT supported |
+| **Exchange** | Online (Microsoft 365) | Microsoft 365 E3/E5 | Graph API and COM both require Exchange Online or on-premises 2019+ |
+| **PowerShell** | 7.0 | 7.4+ | Build scripts, bridge management |
+
+### What's NOT Supported
+
+- **Outlook (new)** — The new Outlook app does not expose the COM API. Bridge requires classic Outlook
+- **macOS/Linux + Bridge** — COM Bridge requires Windows + Outlook Desktop. Graph API works on all platforms
+- **Session 0 (Windows services)** — COM requires an interactive desktop. Bridge must run in a user session, not as a Windows service
+- **.NET Framework** — The project targets .NET 8.0+ only. No .NET Framework support

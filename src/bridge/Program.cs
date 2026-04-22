@@ -16,11 +16,12 @@ using Microsoft.M365Tool.Common.Security;
 ///   4. Different lifecycle — the bridge runs continuously, the CLI runs per-command.
 ///
 /// STARTUP SEQUENCE:
-///   1. Load config from ~/.outlook-cli/bridge.json
-///   2. Start STA dispatcher (dedicated COM thread with message pump)
-///   3. Connect to Outlook via COM
-///   4. Start HTTP server (Kestrel/minimal API)
-///   5. Run until Ctrl+C or SIGTERM
+///   1. Parse command-line args (--help, --version)
+///   2. Load config from ~/.outlook-cli/bridge.json
+///   3. Start STA dispatcher (dedicated COM thread with message pump)
+///   4. Connect to Outlook via COM
+///   5. Start HTTP server (Kestrel/minimal API)
+///   6. Run until Ctrl+C or SIGTERM
 ///
 /// DEPLOYMENT MODEL:
 ///   This is a PER-USER DESKTOP AGENT, not a system service.
@@ -29,6 +30,50 @@ using Microsoft.M365Tool.Common.Security;
 ///   run in the same user session as Outlook Desktop.
 ///   Start it manually, via Task Scheduler (at logon), or as a startup shortcut.
 /// </summary>
+
+// ── Command-line argument handling ──────────────────────────────────
+// WHY parsed before anything else: --help and --version should print instantly
+// without loading config, connecting to Outlook, or binding a port.
+// WHY manual parsing (not a CLI library): the bridge only needs two flags —
+// all real configuration lives in bridge.json. A library would be overkill.
+if (args.Any(a => a is "--help" or "-h" or "-?" or "/?" or "/h"))
+{
+    Console.WriteLine("Outlook COM Bridge Server");
+    Console.WriteLine("========================");
+    Console.WriteLine();
+    Console.WriteLine("Usage: outlook-bridge [options]");
+    Console.WriteLine();
+    Console.WriteLine("Options:");
+    Console.WriteLine("  --help, -h     Show this help message and exit");
+    Console.WriteLine("  --version, -v  Show version information and exit");
+    Console.WriteLine();
+    Console.WriteLine("Configuration:");
+    Console.WriteLine("  All settings are in ~/.outlook-cli/bridge.json");
+    Console.WriteLine("  See the documentation for the full config schema.");
+    Console.WriteLine();
+    Console.WriteLine("Settings in bridge.json:");
+    Console.WriteLine("  bind            Bind address (default: localhost)");
+    Console.WriteLine("  port            Port number (default: 8465)");
+    Console.WriteLine("  bridgeSecret    Shared secret for HMAC auth + AES encryption");
+    Console.WriteLine("  mode            \"full\" (default) or \"read-only\"");
+    Console.WriteLine("  redactPii       Enable PII redaction on responses (default: false)");
+    Console.WriteLine("  sendControls    Recipient restrictions and send limits");
+    Console.WriteLine("  accounts        Multi-store account mappings (alias → storeId)");
+    Console.WriteLine();
+    Console.WriteLine("Examples:");
+    Console.WriteLine("  outlook-bridge              Start with default settings");
+    Console.WriteLine("  outlook-bridge --help       Show this help message");
+    return;
+}
+
+if (args.Any(a => a is "--version" or "-v"))
+{
+    // WHY assembly version: single source of truth for the bridge version,
+    // set in the .csproj and embedded at build time.
+    var version = typeof(BridgeConfig).Assembly.GetName().Version;
+    Console.WriteLine($"outlook-bridge {version?.ToString(3) ?? "0.0.0"}");
+    return;
+}
 
 Console.WriteLine("Outlook COM Bridge Server");
 Console.WriteLine("========================");
@@ -79,9 +124,14 @@ builder.WebHost.ConfigureKestrel(options =>
     });
 });
 
-// WHY suppress ASP.NET Core startup logs:
-// The bridge is a focused tool, not a general web app. Default ASP.NET logs are noisy.
-builder.Logging.SetMinimumLevel(LogLevel.Warning);
+// WHY suppress ASP.NET Core framework logs entirely:
+// The bridge is a focused tool, not a general web app. Framework logs are noisy and
+// expose raw .NET stack traces on errors (e.g., port-in-use). Our catch blocks at the
+// bottom of Program.cs already produce user-friendly error messages for all failure cases.
+// Setting framework categories to None prevents duplicate/confusing output while keeping
+// our own Console.WriteLine messages clean.
+builder.Logging.AddFilter("Microsoft.Extensions.Hosting", LogLevel.None);
+builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.None);
 
 var app = builder.Build();
 
