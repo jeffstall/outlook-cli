@@ -1,46 +1,42 @@
 # Outlook Skill — NanoClaw
 
-Access Microsoft Outlook email, calendar, and contacts from NanoClaw agent containers.
+Access Microsoft Outlook email, calendar, contacts, and OneDrive files from NanoClaw agent containers via the `outlook-cli` command-line tool.
 
-## Quick Start
+## Important Rules
+
+1. **Always use `--json --yes`** for all commands. `--json` gives structured output; `--yes` skips confirmation prompts.
+2. **Never fabricate message/event IDs.** Always get IDs from a list or search command first.
+3. **Use `--latest-reply` when reading replies** to strip quoted thread content and save tokens.
+4. **Use `--body-preview` or `--truncate` for triage** — only `mail read` the full body when needed.
+5. **Use `--redact` when PII is not needed** for the task.
+
+## Setup
 
 ```bash
-# One-line setup inside a NanoClaw container:
+# Linux/macOS container:
 ./skill/nanoclaw/setup.sh --client-id YOUR_CLIENT_ID --bin /opt/outlook-cli/bin/outlook-cli.js
-
-# Start the email channel (webhook-based, near-instant):
-./skill/nanoclaw/gateway.sh --bin /opt/outlook-cli/bin/outlook-cli.js
 ```
+
+```powershell
+# Windows:
+.\skill\nanoclaw\setup.ps1 -ClientId YOUR_CLIENT_ID -OutlookCliBin "C:\tools\outlook-cli.exe"
+```
+
+Since containers typically don't have a browser, both setup scripts use device code flow. Go to [https://microsoft.com/devicelogin](https://microsoft.com/devicelogin) on any device, enter the code, and sign in. Tokens refresh automatically after this one-time setup.
 
 ## Security
 
 - **Configurable permissions.** Scope restrictions per account via `accounts.json`. Read-only accounts prevent all write operations.
-- **PII redaction.** Use `--redact` to strip sensitive data before the agent sees email content.
-- **All write operations use `--yes --json`** to skip interactive prompts.
-- Token cache is AES-256-GCM encrypted. Set `OUTLOOK_CLI_PASSPHRASE` for consistent encryption across container restarts.
+- **PII redaction.** `--redact` replaces emails, phones, SSNs, credit cards, API keys with `**REDACTED-N:type**` tokens. JSON output includes `_redactionMapping` for round-trip reconstruction.
+- **Forbidden scope.** `Mail.ReadWrite.All` is permanently blocked.
+- Token cache is AES-256-GCM encrypted. **Set `OUTLOOK_CLI_PASSPHRASE`** for consistent encryption across container restarts.
 
-## Channel Integration
+## Channel (Gateway)
 
-NanoClaw agents need near-instant email delivery. The `gateway.sh` script automatically:
-
-1. Starts outlook-cli in **webhook mode** (push notifications from Microsoft Graph, ~1–5 second latency)
-2. Outputs JSONL events to stdout for NanoClaw to consume as a channel
-3. Falls back to **fast-poll mode** (5-second adaptive polling) if no tunnel tool is installed
-4. Handles subscription renewal, reconciliation, and graceful shutdown
-
-**No manual watcher configuration, job files, or cron setup needed.**
-
-### NanoClaw Container Configuration
+The gateway scripts emit JSONL events to stdout. Calendar events are included by default.
 
 ```yaml
 # NanoClaw container config
-volumes:
-  - ~/.outlook-cli:/root/.outlook-cli    # Persist tokens across restarts
-
-environment:
-  OUTLOOK_CLI_CLIENT_ID: "your-client-id"
-  OUTLOOK_CLI_PASSPHRASE: "your-secure-passphrase"
-
 channels:
   - name: outlook
     type: process
@@ -48,117 +44,242 @@ channels:
     format: jsonl
 ```
 
-### Container Setup (Dockerfile or setupCommand)
+```bash
+# Start the channel:
+./skill/nanoclaw/gateway.sh --bin /opt/outlook-cli/bin/outlook-cli.js
+
+# Email only (no calendar events):
+./skill/nanoclaw/gateway.sh --bin /opt/outlook-cli/bin/outlook-cli.js --no-calendar
+```
+
+## Container Configuration
+
+```yaml
+volumes:
+  - ~/.outlook-cli:/root/.outlook-cli    # Persist tokens across restarts
+
+environment:
+  OUTLOOK_CLI_CLIENT_ID: "your-client-id"
+  OUTLOOK_CLI_PASSPHRASE: "your-secure-passphrase"
+```
+
+### Container Setup (Dockerfile)
 
 ```dockerfile
-# Option 1: Node.js runtime (install from npm or copy files)
+# Option 1: Native binary (no runtime needed, ~10 MB)
+COPY publish/linux-x64/outlook-cli /usr/local/bin/outlook-cli
+
+# Option 2: Node.js runtime
 COPY outlook-cli/ /opt/outlook-cli/
 RUN cd /opt/outlook-cli && npm install --production
-
-# Option 2: Native binary (no runtime needed, ~10 MB)
-COPY publish/linux-x64/outlook-cli /usr/local/bin/outlook-cli
 ```
 
-Or in setupCommand:
-
-```bash
-# Copy just the binary (no git clone needed):
-cp /shared/outlook-cli /usr/local/bin/outlook-cli
-chmod +x /usr/local/bin/outlook-cli
-```
-
-### Initial Authentication
-
-Since containers typically don't have a browser, use device code flow:
-
-```bash
-outlook-cli auth login --device-code --client-id YOUR_CLIENT_ID
-```
-
-Go to [https://microsoft.com/devicelogin](https://microsoft.com/devicelogin) on any device, enter the code, and sign in. After this one-time setup, tokens refresh automatically.
-
-### Environment Variables
+## Environment Variables
 
 | Variable | Purpose | Required |
 |---|---|---|
-| `OUTLOOK_CLI_CLIENT_ID` | Azure app client ID | Yes (or configure via `account add`) |
+| `OUTLOOK_CLI_CLIENT_ID` | Azure app client ID | Yes |
 | `OUTLOOK_CLI_PASSPHRASE` | Token cache encryption passphrase | Recommended |
 | `OUTLOOK_CLI_BIN` | Path to outlook-cli binary | No (auto-detected) |
 
-## CLAUDE.md Integration
+---
 
-Add to your agent's `CLAUDE.md`:
+## Email — Read
+
+```bash
+outlook-cli mail inbox --json                                   # Latest 25 messages
+outlook-cli mail inbox --unread --json                           # Unread only
+outlook-cli mail inbox --top 50 --json                           # First 50
+outlook-cli mail inbox --top 25 --skip 25 --json                 # Page 2
+outlook-cli mail inbox --page next --json                        # Next page (auto)
+outlook-cli mail inbox --redact --json                           # PII-safe output
+outlook-cli mail read MSG_ID --json --plain                      # Full message (plain text)
+outlook-cli mail read MSG_ID --json --latest-reply               # Latest reply only (stripped chain)
+outlook-cli mail read MSG_ID --json --body-preview               # Preview only (~255 chars)
+outlook-cli mail read MSG_ID --json --truncate 1000              # First 1000 chars of body
+outlook-cli mail read MSG_ID --json --attachments                # Include attachment list
+outlook-cli mail read MSG_ID --json --redact                     # PII-safe full message
+outlook-cli mail search "search query" --json                    # KQL search
+outlook-cli mail folders --json                                  # List all folders
+```
+
+### Token-Efficient Reading Strategy
+
+1. **Triage:** `mail inbox --json` — scan subjects and senders
+2. **Preview:** `mail read MSG_ID --json --body-preview` — ~255 char preview
+3. **Latest reply:** `mail read MSG_ID --json --latest-reply` — just the newest reply
+4. **Full read:** `mail read MSG_ID --json --plain` — complete body (only when needed)
+
+## Email — Attachments
+
+```bash
+outlook-cli mail attachments MSG_ID --json                       # List attachments
+outlook-cli mail download-attachment MSG_ID ATT_ID --output-dir ./downloads
+outlook-cli mail draft --to "..." --subject "..." --body "..." --attach file.pdf --yes --json
+```
+
+## Email — Write
+
+```bash
+outlook-cli mail draft --to "a@x.com" --subject "Subject" --body "Body" --yes --json
+outlook-cli mail draft --to "a@x.com,b@x.com" --cc "c@x.com" --subject "..." --body "..." --yes --json
+outlook-cli mail reply MSG_ID --body "Reply text" --yes --json
+outlook-cli mail reply MSG_ID --body "Reply text" --all --yes --json
+outlook-cli mail forward MSG_ID --to "a@x.com" --comment "FYI" --yes --json
+outlook-cli mail send MSG_ID --yes --json                        # Send a saved draft
+outlook-cli mail move MSG_ID --folder "Archive" --yes --json
+outlook-cli mail delete MSG_ID --yes --json
+outlook-cli mail flag MSG_ID --json
+outlook-cli mail mark-read MSG_ID --json
+```
+
+## Calendar — Read
+
+```bash
+outlook-cli calendar today --json                                # Today's events
+outlook-cli calendar week --json                                 # This week's events
+outlook-cli calendar range --start "2026-01-15" --end "2026-01-16" --json
+outlook-cli calendar view EVENT_ID --json                        # Event details
+outlook-cli calendar list-calendars --json                       # All calendars
+```
+
+## Calendar — Write
+
+```bash
+outlook-cli calendar create --subject "Meeting" --start "2026-01-15T14:00:00" --end "2026-01-15T15:00:00" --yes --json
+outlook-cli calendar create --subject "Lunch" --start "..." --end "..." --location "Cafe" --attendees "a@x.com,b@x.com" --yes --json
+outlook-cli calendar delete EVENT_ID --yes --json
+```
+
+## OneDrive
+
+```bash
+outlook-cli drive list --json                                    # Root folder contents
+outlook-cli drive list "/Documents" --json                       # Specific folder
+outlook-cli drive list --top 100 --json                          # More items
+outlook-cli drive search "quarterly report" --json               # Search files
+outlook-cli drive upload ./report.pdf "/Reports/Q1.pdf"          # Upload file (<4MB)
+outlook-cli drive download ITEM_ID --output-dir ./downloads      # Download file
+outlook-cli drive mkdir "New Folder" "/Documents"                # Create folder
+outlook-cli drive share ITEM_ID --type view --scope organization # Sharing link
+```
+
+**Note:** OneDrive requires `Files.Read` (read ops) or `Files.ReadWrite` (write ops) scopes configured in the Azure app.
+
+## Contacts
+
+```bash
+outlook-cli contacts search "John" --json                        # Search contacts
+```
+
+## Multi-Account & Delegate Access
+
+```bash
+outlook-cli mail inbox --account work --json                     # Specific account
+outlook-cli mail read MSG_ID --as delegate@example.com --json    # Delegate access
+outlook-cli account list --json                                  # List all accounts
+outlook-cli auth status --json                                   # Check auth status
+```
+
+## Diagnostics
+
+```bash
+outlook-cli doctor                                               # Health check
+outlook-cli telemetry summary                                    # API performance
+outlook-cli log summary                                          # Recent operations
+```
+
+## Pagination
+
+Use `--top N` and `--skip N` for manual control, or `--page next` / `--page prev` for automatic cursor-based navigation.
+
+## Scheduled Task Patterns
+
+NanoClaw's task scheduler can automate periodic outlook-cli operations.
+
+### Daily Inbox Summary (cron)
+
+```yaml
+tasks:
+  - name: inbox-digest
+    schedule: "0 9 * * *"    # Every day at 9 AM
+    script: |
+      UNREAD=$(outlook-cli mail inbox --unread --json --account nanoclaw | jq '.length')
+      if [ "$UNREAD" -gt 0 ]; then
+        echo "You have $UNREAD unread messages"
+        exit 0  # Wake agent
+      fi
+      exit 1    # No new mail, don't wake
+```
+
+### Email Monitor (interval)
+
+```yaml
+tasks:
+  - name: email-watch
+    schedule:
+      interval: "5m"
+    script: |
+      outlook-cli mail inbox --unread --json --account nanoclaw | jq -e 'length > 0'
+```
+
+### Calendar Reminder (one-time)
+
+```yaml
+tasks:
+  - name: meeting-prep
+    schedule: "2026-01-15T13:30:00"
+    context: full
+    script: |
+      outlook-cli calendar today --json --account nanoclaw
+```
+
+## CLAUDE.md Template
+
+Add to your group's `CLAUDE.md`:
 
 ```markdown
 ## Outlook Access
 
-You have access to `outlook-cli` for reading and managing Outlook email and calendar.
+You have access to `outlook-cli` for reading and managing Outlook email, calendar, and OneDrive files.
 
-Commands (always use --json for structured output, --yes to skip prompts):
-- `outlook-cli mail inbox --json` — List inbox
-- `outlook-cli mail inbox --json --redact` — List inbox with PII redacted
-- `outlook-cli mail read MESSAGE_ID --json --plain` — Read a message
-- `outlook-cli mail read MESSAGE_ID --json --redact` — Read with PII redacted
-- `outlook-cli mail read MESSAGE_ID --json --attachments` — Read with attachment list
-- `outlook-cli mail attachments MESSAGE_ID --json` — List attachment metadata
-- `outlook-cli mail search "query" --json` — Search messages
-- `outlook-cli mail draft --to "addr" --subject "subj" --body "text" --yes --json` — Create draft
-- `outlook-cli mail draft --to "addr" --subject "subj" --body "text" --attach file.pdf --yes --json` — Draft with attachment
-- `outlook-cli mail reply MESSAGE_ID --body "text" --yes --json` — Reply
+**Always use `--json --yes`** for all commands. Never fabricate IDs — get them from list/search first.
+
+Key commands:
+- `outlook-cli mail inbox --json` — List inbox messages
+- `outlook-cli mail read MSG_ID --json --latest-reply` — Read latest reply only
+- `outlook-cli mail draft --to "addr" --subject "..." --body "..." --yes --json` — Draft
+- `outlook-cli mail reply MSG_ID --body "..." --yes --json` — Reply
 - `outlook-cli calendar today --json` — Today's events
+- `outlook-cli calendar create --subject "..." --start "..." --end "..." --yes --json` — Create event
+- `outlook-cli drive list --json` — List OneDrive files
+- `outlook-cli drive upload ./file "/Remote/path"` — Upload file
 - `outlook-cli contacts search "name" --json` — Find contacts
 
-Permissions are configurable per account. Read-only accounts can only read mail and calendar.
+Use `--redact` when PII is not needed. Use `--body-preview` for triage, `--latest-reply` for thread replies.
 ```
 
-## Available Commands
+## Container Volume Mounts
 
-### Email — Read
+Token persistence requires mounting `~/.outlook-cli/` from the host or a persistent volume:
 
-```bash
-outlook-cli mail inbox --json
-outlook-cli mail inbox --unread --json
-outlook-cli mail inbox --top 50 --json                           # Pagination
-outlook-cli mail inbox --page next --json                        # Auto-paginate
-outlook-cli mail inbox --json --redact                           # PII-safe
-outlook-cli mail read MESSAGE_ID --json --plain
-outlook-cli mail read MESSAGE_ID --json --attachments            # With attachment list
-outlook-cli mail read MESSAGE_ID --json --redact                 # PII-safe
-outlook-cli mail search "search query" --json
-outlook-cli mail folders --json
-outlook-cli mail attachments MESSAGE_ID --json                   # List attachments
-outlook-cli mail download-attachment MSG_ID ATT_ID --output-dir ./downloads
+```yaml
+volumes:
+  - ~/.outlook-cli:/root/.outlook-cli
 ```
 
-### Email — Write
+Without this mount, the agent must re-authenticate after every container restart.
 
-```bash
-outlook-cli mail draft --to "recipient@example.com" --subject "Subject" --body "Body" --yes --json
-outlook-cli mail draft --to "..." --subject "..." --body "..." --attach file.pdf --yes --json
-outlook-cli mail reply MESSAGE_ID --body "Reply text" --yes --json
-outlook-cli mail forward MESSAGE_ID --to "recipient@example.com" --yes --json
-outlook-cli mail send MESSAGE_ID --yes --json
-outlook-cli mail move MESSAGE_ID --folder "Archive" --yes --json
-outlook-cli mail delete MESSAGE_ID --yes --json
-outlook-cli mail flag MESSAGE_ID --json
-outlook-cli mail mark-read MESSAGE_ID --json
-```
+## Credential Proxy Integration
 
-### Calendar
+If using NanoClaw's credential proxy (Agent Vault), configure it to inject `OUTLOOK_CLI_CLIENT_ID` and `OUTLOOK_CLI_PASSPHRASE` at request time. This keeps credentials out of the container filesystem.
 
-```bash
-outlook-cli calendar today --json
-outlook-cli calendar week --json
-outlook-cli calendar view EVENT_ID --json
-outlook-cli calendar create --subject "Meeting" --start "2026-01-15T14:00:00" --end "2026-01-15T15:00:00" --yes --json
-```
+## Error Handling
 
-### Contacts
-
-```bash
-outlook-cli contacts search "John" --json
-```
-
-## OneCLI Agent Vault Integration
-
-If using NanoClaw's credential proxy (OneCLI Agent Vault), configure it to inject `OUTLOOK_CLI_CLIENT_ID` and `OUTLOOK_CLI_PASSPHRASE` at request time. This keeps credentials out of the container filesystem.
+| Error | Meaning | What to Do |
+|-------|---------|------------|
+| "Run `outlook-cli auth login`" | Token expired or missing | Re-authenticate with device code |
+| 404 / "item not found" | Message/event was deleted or moved | Re-query the list |
+| 429 / "rate limited" | Too many API calls | Wait and retry (CLI auto-retries) |
+| "Write operation not allowed" | Account is read-only | Use a read-write account |
+| "File exceeds 4MB" | Upload too large | Split file or use Graph API directly |

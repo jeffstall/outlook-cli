@@ -816,3 +816,41 @@ The per-command files in `docs/usage/` are:
 - `account.md` — Account management
 - `watch.md` — Watch modes and options
 - `diagnostics.md` — Doctor, log, upgrade, telemetry
+
+## Skill Integration Maintenance
+
+When modifying the CLI, keep the skill integrations in sync.
+
+### Checklist for New CLI Commands or Options
+
+1. **Update both SKILL.md files** (`skill/openclaw/SKILL.md` and `skill/nanoclaw/SKILL.md`)
+   - Add the new command to the appropriate section (Email Read, Email Write, Calendar, OneDrive, etc.)
+   - Include the `--json --yes` flags in all examples
+   - If the command has a `--redact` option, document it
+
+2. **Update workflow patterns** if the new command enables new multi-step workflows
+
+3. **Run skill tests** — `npx vitest run test/node/skill/` verifies:
+   - Every CLI command is documented in both SKILL.md files
+   - YAML frontmatter is valid and complete
+   - Gateway scripts are syntactically correct
+
+4. **Update user guides** if the change affects setup or configuration:
+   - `docs/guides/openclaw-setup.md`
+   - `docs/guides/nanoclaw-setup.md`
+
+### Checklist for Gateway Script Changes
+
+1. JSONL output goes to **stdout only** — status messages to stderr
+2. Test both webhook and fast-poll modes
+3. Ensure `--no-calendar` flag works correctly
+4. Update both `.ps1` and `.sh` variants
+
+### Checklist for New Scopes
+
+Adding a new Microsoft Graph scope (e.g., Files.ReadWrite):
+1. Update `src/node/auth/msal-client.js` scope lists
+2. Update `src/dotnet/Auth/MsalClientFactory.cs` scope lists
+3. **Users must re-run `auth login`** after scope changes — document this
+4. Update SKILL.md files if the scope enables new commands
+5. Update `docs/guides/` Azure AD app permission sections

@@ -619,3 +619,45 @@ If a bug appears in one runtime but not the other, the issue is in the implement
 - **macOS/Linux + Bridge** — COM Bridge requires Windows + Outlook Desktop. Graph API works on all platforms
 - **Session 0 (Windows services)** — COM requires an interactive desktop. Bridge must run in a user session, not as a Windows service
 - **.NET Framework** — The project targets .NET 8.0+ only. No .NET Framework support
+
+## Skill & Channel Architecture
+
+outlook-cli integrates with AI agent platforms via **skills** (what the agent can do) and **channels** (how the agent receives events).
+
+### Skill Definition
+
+Skills are defined in `SKILL.md` files that serve as system prompts for the agent:
+
+```
+skill/
+  openclaw/
+    SKILL.md          ← OpenClaw skill definition (agent instructions)
+    setup.ps1/.sh     ← One-line setup scripts
+    gateway.ps1/.sh   ← JSONL event channel for real-time notifications
+  nanoclaw/
+    SKILL.md          ← NanoClaw skill definition
+    setup.ps1/.sh     ← Container setup (device code auth)
+    gateway.ps1/.sh   ← JSONL event channel
+```
+
+`SKILL.md` contains:
+- YAML frontmatter with metadata (name, description, required binaries, OS compatibility)
+- Structured command reference organized by service (Email, Calendar, OneDrive, Contacts)
+- Token-efficient reading strategies
+- Workflow patterns (multi-step agent tasks)
+- Error handling reference
+
+### Channel Protocol (JSONL)
+
+Gateway scripts emit events as **JSONL** (one JSON object per line) to stdout:
+- Status/diagnostic messages go to **stderr** (never stdout)
+- Each line is a self-contained JSON event from `outlook-cli watch --jsonl`
+- Calendar events are included by default (use `--no-calendar` to disable)
+- Supports webhook mode (near-instant, requires cloudflared) and fast-poll mode (5-10s latency)
+
+### Supported Platforms
+
+| Platform | Skill Path | Channel | Windows | Linux/macOS |
+|----------|-----------|---------|---------|-------------|
+| OpenClaw | `skill/openclaw/` | process (JSONL stdout) | ✓ | ✓ |
+| NanoClaw | `skill/nanoclaw/` | process (JSONL stdout) | ✓ | ✓ |

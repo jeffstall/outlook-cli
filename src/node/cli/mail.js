@@ -31,6 +31,7 @@ import { savePageState, getPageState } from '../output/page-state.js';
 import { createInterface } from 'readline';
 import { assertWriteAllowed } from '../security/write-guard.js';
 import { createRedactor } from '../security/redactor.js';
+import { extractLatestReply } from '../output/reply-extract.js';
 
 /** Format byte count as human-readable file size (e.g., "2.4 MB"). */
 function formatFileSize(bytes) {
@@ -233,6 +234,7 @@ export function registerMailCommands(program) {
     .option('--plain', 'request plain text body')
     .option('--body-preview', 'show only the body preview (~255 chars) instead of full body')
     .option('--truncate <chars>', 'truncate body to specified number of characters')
+    .option('--latest-reply', 'extract only the latest reply, stripping quoted thread content')
     .option('--attachments', 'include attachment list in output')
     .option('--redact', 'redact PII (emails, phones, SSNs, etc.) from output')
     .action(async (messageId, options) => {
@@ -240,7 +242,7 @@ export function registerMailCommands(program) {
       const jsonInput = await loadInput(options.input);
       const opts = mergeInput(jsonInput, {
         plain: options.plain, bodyPreview: options.bodyPreview, truncate: options.truncate,
-        attachments: options.attachments,
+        latestReply: options.latestReply, attachments: options.attachments,
       });
       const id = resolveId(messageId || opts.messageId);
 
@@ -255,6 +257,21 @@ export function registerMailCommands(program) {
       // Apply body transformations for large email handling
       if (opts.bodyPreview && message.bodyPreview) {
         message.body = { contentType: 'Text', content: message.bodyPreview };
+      } else if (opts.latestReply && message.body?.content) {
+        // Strip quoted reply chain — keeps only the most recent reply.
+        // In JSON mode, preserve the full body and add latestReply field so the
+        // agent can access either version. In text mode, replace body in-place.
+        const { latestReply, wasStripped } = extractLatestReply(
+          message.body.content, message.body.contentType
+        );
+        if (resolveFormat(globalOpts) === 'json') {
+          message.latestReply = latestReply;
+          message._replyWasStripped = wasStripped;
+        } else {
+          message.body.content = wasStripped
+            ? latestReply + '\n\n... [quoted reply chain stripped — use without --latest-reply for full thread]'
+            : latestReply;
+        }
       } else if (opts.truncate && message.body?.content) {
         const maxChars = parseInt(opts.truncate);
         if (message.body.content.length > maxChars) {

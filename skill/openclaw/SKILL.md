@@ -1,100 +1,77 @@
 ---
 name: outlook
-description: Read and manage Microsoft Outlook email, calendar, and contacts via Graph API. Supports attachments, PII redaction, pagination, and multi-account delegate access.
-metadata: {"openclaw": {"requires": {"bins": ["outlook-cli"]}, "os": ["darwin", "linux", "win32"]}}
+description: Read and manage Microsoft Outlook email, calendar, contacts, and OneDrive via Graph API. Supports attachments, PII redaction, reply extraction, pagination, and multi-account delegate access.
+metadata:
+  openclaw:
+    requires:
+      bins: ["outlook-cli"]
+      env: ["OUTLOOK_CLI_CLIENT_ID"]
+    os: ["darwin", "linux", "win32"]
+  homepage: "https://github.com/jeffstall/outlook-cli"
 ---
 
 # Outlook Skill — OpenClaw
 
-Access Microsoft Outlook email, calendar, and contacts. This skill wraps the `outlook-cli` command-line tool, providing the agent with full email management capabilities including attachments, PII-safe content, and large mailbox pagination.
+Access Microsoft Outlook email, calendar, contacts, and OneDrive files via the `outlook-cli` command-line tool.
 
-## Quick Start
+## Important Rules
+
+1. **Always use `--json --yes`** for all commands. `--json` gives structured output; `--yes` skips confirmation prompts.
+2. **Never fabricate message/event IDs.** Always get IDs from a list or search command first.
+3. **Use `--latest-reply` when reading replies** to strip quoted thread content and save tokens.
+4. **Use `--body-preview` or `--truncate` for triage** — only `mail read` the full body when needed.
+5. **Use `--redact` when PII is not needed** for the task.
+
+## Setup
 
 ```powershell
-# Windows — one-line setup:
+# Windows:
 .\skill\openclaw\setup.ps1 -ClientId YOUR_CLIENT_ID -OutlookCliBin "C:\tools\outlook-cli.exe"
 
-# Start the email gateway (webhook-based, near-instant):
-.\skill\openclaw\gateway.ps1 -OutlookCliBin "C:\tools\outlook-cli.exe"
-```
-
-```bash
-# Linux/macOS — one-line setup:
+# Linux/macOS:
 ./skill/openclaw/setup.sh --client-id YOUR_CLIENT_ID --bin /usr/local/bin/outlook-cli
-
-# Start the email gateway:
-./skill/openclaw/gateway.sh --bin /usr/local/bin/outlook-cli
 ```
 
 ## Security
 
-- **Configurable permissions:** Scope restrictions per account via `accounts.json`. Read-only accounts cannot send, draft, or modify messages.
-- **PII redaction:** Use `--redact` to strip email addresses, phone numbers, credit cards, SSNs, and API keys before passing content to the agent. See [PII Redaction](#pii-redaction-for-agent-safety).
-- **Multi-account isolation:** Use `--account <alias>` to target specific accounts. Each account has independent token caches and permission scopes.
-- **Forbidden scope:** `Mail.ReadWrite.All` (application-level access to all mailboxes) is permanently blocked.
-- **All write operations use `--yes --json`** to skip interactive prompts when invoked by the agent.
+- **Configurable permissions:** Scope restrictions per account via `accounts.json`. Read-only accounts cannot send, draft, or modify.
+- **PII redaction:** `--redact` replaces emails, phones, SSNs, credit cards, API keys with `**REDACTED-N:type**` tokens. JSON output includes `_redactionMapping` for round-trip reconstruction.
+- **Forbidden scope:** `Mail.ReadWrite.All` is permanently blocked.
 
-## Recommended Two-Account Pattern
+## Channel (Gateway)
 
-For agent deployments, configure two accounts:
-
-1. **Primary account (read-only):** Monitor the user's inbox for messages addressed to the agent.
-2. **Agent account (read-write):** Send responses, create drafts, manage calendar.
-
-```bash
-# Setup
-outlook-cli auth login --account primary --mode read-only   # User's mailbox
-outlook-cli auth login --account agent                       # Agent's mailbox
-
-# Agent reads user's inbox
-outlook-cli mail inbox --account primary --json --redact
-
-# Agent responds from its own account
-outlook-cli mail draft --account agent --to "user@example.com" --subject "Re: Request" --body "Done" --yes --json
-```
-
-This ensures the agent cannot modify the user's mailbox, only read it.
-
-## Gateway Integration
-
-OpenClaw gateways expect near-instant message delivery. The `gateway.ps1` / `gateway.sh` scripts automatically:
-
-1. Start outlook-cli in **webhook mode** (push notifications from Microsoft Graph)
-2. Pipe JSONL events to the OpenClaw gateway endpoint
-3. Handle tunnel setup (cloudflared), subscription management, and auto-renewal
-4. Fall back to fast-poll mode if no tunnel tool is available
-
-**No manual watcher or job configuration is needed.**
-
-### OpenClaw Configuration
+The gateway scripts emit JSONL events to stdout for OpenClaw to consume. Calendar events are included by default.
 
 ```yaml
-# In your OpenClaw agent configuration
 channels:
-  - name: outlook-email
-    type: process
-    command: outlook-cli watch --mode webhook --jsonl --no-calendar
-    format: jsonl
-
-skills:
   - name: outlook
-    type: cli
-    binary: outlook-cli
-    description: "Read and manage Microsoft Outlook email and calendar"
+    type: process
+    command: outlook-cli watch --mode webhook --jsonl
+    format: jsonl
 ```
 
-### Environment Variables
+```powershell
+# Windows:
+.\skill\openclaw\gateway.ps1 -OutlookCliBin "C:\tools\outlook-cli.exe"
+
+# Linux/macOS:
+./skill/openclaw/gateway.sh --bin /usr/local/bin/outlook-cli
+
+# Email only (no calendar events):
+./skill/openclaw/gateway.sh --bin /usr/local/bin/outlook-cli --no-calendar
+```
+
+## Environment Variables
 
 | Variable | Purpose | Required |
 |---|---|---|
-| `OUTLOOK_CLI_CLIENT_ID` | Azure app client ID | Yes (or pass via `--client-id`) |
-| `OUTLOOK_CLI_PASSPHRASE` | Token cache encryption passphrase | Recommended in containers |
-| `OUTLOOK_CLI_BIN` | Path to outlook-cli binary | No (defaults to `outlook-cli` on PATH) |
-| `OPENCLAW_GATEWAY_URL` | Gateway webhook endpoint | No (defaults to `http://localhost:8080/incoming`) |
+| `OUTLOOK_CLI_CLIENT_ID` | Azure app client ID | Yes |
+| `OUTLOOK_CLI_PASSPHRASE` | Token cache encryption passphrase | Recommended |
+| `OUTLOOK_CLI_BIN` | Path to outlook-cli binary | No (auto-detected) |
 
-## Available Commands
+---
 
-### Email — Read
+## Email — Read
 
 ```bash
 outlook-cli mail inbox --json                                   # Latest 25 messages
@@ -103,103 +80,150 @@ outlook-cli mail inbox --top 50 --json                           # First 50
 outlook-cli mail inbox --top 25 --skip 25 --json                 # Page 2
 outlook-cli mail inbox --page next --json                        # Next page (auto)
 outlook-cli mail inbox --redact --json                           # PII-safe output
-outlook-cli mail read MESSAGE_ID --json --plain                  # Full message
-outlook-cli mail read MESSAGE_ID --json --redact                 # PII-safe full message
-outlook-cli mail read MESSAGE_ID --json --attachments            # Include attachment list
-outlook-cli mail read MESSAGE_ID --json --body-preview           # Preview only (~255 chars)
-outlook-cli mail read MESSAGE_ID --json --truncate 1000          # First 1000 chars
+outlook-cli mail read MSG_ID --json --plain                      # Full message (plain text)
+outlook-cli mail read MSG_ID --json --latest-reply               # Latest reply only (stripped chain)
+outlook-cli mail read MSG_ID --json --body-preview               # Preview only (~255 chars)
+outlook-cli mail read MSG_ID --json --truncate 1000              # First 1000 chars of body
+outlook-cli mail read MSG_ID --json --attachments                # Include attachment list
+outlook-cli mail read MSG_ID --json --redact                     # PII-safe full message
 outlook-cli mail search "search query" --json                    # KQL search
-outlook-cli mail search "search query" --json --redact           # PII-safe search
 outlook-cli mail folders --json                                  # List all folders
 ```
 
-### Email — Attachments
+### Token-Efficient Reading Strategy
+
+1. **Triage:** `mail inbox --json` — scan subjects and senders
+2. **Preview:** `mail read MSG_ID --json --body-preview` — ~255 char preview
+3. **Latest reply:** `mail read MSG_ID --json --latest-reply` — just the newest reply
+4. **Full read:** `mail read MSG_ID --json --plain` — complete body (only when needed)
+
+In JSON mode, `--latest-reply` adds a `latestReply` field while keeping the full `body` intact.
+
+## Email — Attachments
 
 ```bash
-outlook-cli mail attachments MESSAGE_ID --json                   # List attachments
-outlook-cli mail download-attachment MSG_ID ATT_ID --output-dir ./downloads  # Download
-outlook-cli mail draft --to "..." --subject "..." --body "..." --attach report.pdf --yes --json
+outlook-cli mail attachments MSG_ID --json                       # List attachments
+outlook-cli mail download-attachment MSG_ID ATT_ID --output-dir ./downloads
+outlook-cli mail draft --to "..." --subject "..." --body "..." --attach file.pdf --yes --json
 ```
 
-### Email — Write
+## Email — Write
 
 ```bash
-outlook-cli mail draft --to "recipient@example.com" --subject "Subject" --body "Body" --yes --json
+outlook-cli mail draft --to "a@x.com" --subject "Subject" --body "Body" --yes --json
 outlook-cli mail draft --to "a@x.com,b@x.com" --cc "c@x.com" --subject "..." --body "..." --yes --json
-outlook-cli mail reply MESSAGE_ID --body "Reply text" --yes --json
-outlook-cli mail reply MESSAGE_ID --body "Reply text" --all --yes --json
-outlook-cli mail forward MESSAGE_ID --to "recipient@example.com" --comment "FYI" --yes --json
-outlook-cli mail send MESSAGE_ID --yes --json                    # Send a draft
-outlook-cli mail move MESSAGE_ID --folder "Archive" --yes --json
-outlook-cli mail delete MESSAGE_ID --yes --json
-outlook-cli mail flag MESSAGE_ID --json
-outlook-cli mail mark-read MESSAGE_ID --json
+outlook-cli mail reply MSG_ID --body "Reply text" --yes --json
+outlook-cli mail reply MSG_ID --body "Reply text" --all --yes --json
+outlook-cli mail forward MSG_ID --to "a@x.com" --comment "FYI" --yes --json
+outlook-cli mail send MSG_ID --yes --json                        # Send a saved draft
+outlook-cli mail move MSG_ID --folder "Archive" --yes --json
+outlook-cli mail delete MSG_ID --yes --json
+outlook-cli mail flag MSG_ID --json
+outlook-cli mail mark-read MSG_ID --json
 ```
 
-### Calendar
+## Calendar — Read
 
 ```bash
-outlook-cli calendar today --json
-outlook-cli calendar week --json
+outlook-cli calendar today --json                                # Today's events
+outlook-cli calendar week --json                                 # This week's events
 outlook-cli calendar range --start "2026-01-15" --end "2026-01-16" --json
-outlook-cli calendar view EVENT_ID --json
-outlook-cli calendar list-calendars --json
+outlook-cli calendar view EVENT_ID --json                        # Event details
+outlook-cli calendar list-calendars --json                       # All calendars
+```
+
+## Calendar — Write
+
+```bash
 outlook-cli calendar create --subject "Meeting" --start "2026-01-15T14:00:00" --end "2026-01-15T15:00:00" --yes --json
+outlook-cli calendar create --subject "Lunch" --start "..." --end "..." --location "Cafe" --attendees "a@x.com,b@x.com" --yes --json
+outlook-cli calendar delete EVENT_ID --yes --json
 ```
 
-### Contacts
+## OneDrive
 
 ```bash
-outlook-cli contacts search "John" --json
+outlook-cli drive list --json                                    # Root folder contents
+outlook-cli drive list "/Documents" --json                       # Specific folder
+outlook-cli drive list --top 100 --json                          # More items
+outlook-cli drive search "quarterly report" --json               # Search files
+outlook-cli drive upload ./report.pdf "/Reports/Q1.pdf"          # Upload file (<4MB)
+outlook-cli drive download ITEM_ID --output-dir ./downloads      # Download file
+outlook-cli drive mkdir "New Folder" "/Documents"                # Create folder
+outlook-cli drive share ITEM_ID --type view --scope organization # Sharing link
 ```
 
-### Account Management
+**Note:** OneDrive requires `Files.Read` (read ops) or `Files.ReadWrite` (write ops) scopes configured in the Azure app.
+
+## Contacts
 
 ```bash
-outlook-cli account list --json
-outlook-cli auth status --json
+outlook-cli contacts search "John" --json                        # Search contacts
 ```
 
-### Diagnostics
+## Multi-Account & Delegate Access
 
 ```bash
-outlook-cli doctor                       # Health check
-outlook-cli telemetry summary            # API performance stats
-outlook-cli log summary                  # Recent operations
-outlook-cli log show CORRELATION_ID      # Specific operation detail
+outlook-cli mail inbox --account work --json                     # Specific account
+outlook-cli mail inbox --account personal --json
+outlook-cli mail read MSG_ID --as delegate@example.com --json    # Delegate access
+outlook-cli account list --json                                  # List all accounts
+outlook-cli auth status --json                                   # Check auth status
 ```
 
-## PII Redaction for Agent Safety
+### Two-Account Pattern (Recommended for Agents)
 
-When the `--redact` flag is used, outlook-cli replaces PII with tokenized placeholders:
+```bash
+# Read-only account for monitoring, read-write account for responding
+outlook-cli mail inbox --account monitor --json --redact
+outlook-cli mail draft --account agent --to "user@x.com" --subject "Re: ..." --body "..." --yes --json
+```
 
-| PII Type | Token Format | Example |
-|----------|-------------|---------|
-| Email address | `**REDACTED-N:email**` | alice@corp.com → **REDACTED-1:email** |
-| Phone number | `**REDACTED-N:phone**` | 555-123-4567 → **REDACTED-2:phone** |
-| Credit card | `**REDACTED-N:cc**` | 4111...1111 → **REDACTED-3:cc** |
-| SSN | `**REDACTED-N:ssn**` | 123-45-6789 → **REDACTED-4:ssn** |
-| IP address | `**REDACTED-N:ip**` | 192.168.1.1 → **REDACTED-5:ip** |
-| API key | `**REDACTED-N:key**` | ghp_ABC... → **REDACTED-6:key** |
+## Diagnostics
 
-In JSON output, `_redactionMapping` contains the token→original mapping for reconstruction.
-
-**Agent round-trip:** The agent can reference tokens in its response (e.g., "Send email to **REDACTED-1:email**"), and the CLI can reconstruct the original values before executing the operation.
-
-## Output Format
-
-All commands support `--json` for structured JSON output (recommended for agent use). Without `--json`, output is human-readable tables.
-
-Additional formats: `--format markdown`, `--format html`.
+```bash
+outlook-cli doctor                                               # Health check
+outlook-cli telemetry summary                                    # API performance
+outlook-cli log summary                                          # Recent operations
+outlook-cli log show CORRELATION_ID                              # Operation detail
+```
 
 ## Pagination
 
-Large mailboxes are paginated automatically. Use `--top N` and `--skip N` for manual control, or `--page next` / `--page prev` for automatic cursor-based navigation.
+Use `--top N` and `--skip N` for manual control, or `--page next` / `--page prev` for automatic cursor-based navigation.
 
-## Multi-Account
+## Workflow Patterns
+
+### Read and Summarize Inbox
 
 ```bash
-outlook-cli mail inbox --account work --json
-outlook-cli mail inbox --account personal --json
-outlook-cli mail read MSG_ID --as delegate@example.com --json  # Delegate access
+outlook-cli mail inbox --unread --json                           # Get unread messages
+outlook-cli mail read MSG_ID --json --latest-reply --plain       # Read each one efficiently
 ```
+
+### Monitor, Extract Attachments, Upload to OneDrive
+
+```bash
+outlook-cli mail inbox --unread --json                           # Check for new mail
+outlook-cli mail attachments MSG_ID --json                       # List attachments
+outlook-cli mail download-attachment MSG_ID ATT_ID --output-dir /tmp
+outlook-cli drive upload /tmp/report.pdf "/Inbox Attachments/"   # Upload to OneDrive
+outlook-cli mail mark-read MSG_ID --json                         # Mark as processed
+```
+
+### Check Calendar Before Scheduling
+
+```bash
+outlook-cli calendar range --start "2026-01-15T14:00:00" --end "2026-01-15T15:00:00" --json  # Check conflicts
+outlook-cli calendar create --subject "Meeting" --start "2026-01-15T14:00:00" --end "2026-01-15T15:00:00" --attendees "a@x.com" --yes --json
+```
+
+## Error Handling
+
+| Error | Meaning | What to Do |
+|-------|---------|------------|
+| "Run `outlook-cli auth login`" | Token expired or missing | Re-authenticate |
+| 404 / "item not found" | Message/event was deleted or moved | Re-query the list |
+| 429 / "rate limited" | Too many API calls | Wait and retry (CLI auto-retries with Retry-After) |
+| "Write operation not allowed" | Account is read-only | Use a read-write account |
+| "File exceeds 4MB" | Upload too large | Split file or use Graph API directly |
