@@ -26,9 +26,9 @@
  * - SQLite tests create real temp DBs; check afterEach cleanup on failure
  *
  * RELATED FILES
- * - src/node/telemetry/collector.js  — the implementation under test
- * - src/node/graph/client.js         — emits graph.request / graph.error events
- * - src/node/config.js               — OUTLOOK_CLI_TELEMETRY env var gating
+ * - src/node/telemetry/collector.js — the implementation under test
+ * - src/node/graph/client.js — emits graph.request / graph.error events
+ * - src/node/config.js — OUTLOOK_CLI_TELEMETRY env var gating
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import Database from 'better-sqlite3';
@@ -42,14 +42,13 @@ import {
   resetTelemetry,
 } from '../../../src/node/telemetry/collector.js';
 
-// ── Disabled by default ──
-// Telemetry is opt-in (OUTLOOK_CLI_TELEMETRY=1). When disabled, every public
-// method must be a safe no-op so callers never need to guard with if-checks.
+// ── Disabled by default ──────────────────────────────────────────────────────────────────────────
+// Telemetry is opt-in (OUTLOOK_CLI_TELEMETRY=1). When disabled, every public method must be a
+// safe no-op so callers never need to guard with if-checks.
 
 describe('TelemetryCollector: disabled state', () => {
-  // WHY: emit() is called unconditionally in graph/client.js on every
-  // request. If it leaked an entry into the buffer when disabled, memory
-  // would grow silently in production.
+  // WHY: emit() is called unconditionally in graph/client.js on every request. If it leaked an
+  // entry into the buffer when disabled, memory would grow silently in production.
   it('emit() returns undefined when disabled', () => {
     const tc = new TelemetryCollector({ enabled: false });
     const result = tc.emit({ event: 'test' });
@@ -57,8 +56,8 @@ describe('TelemetryCollector: disabled state', () => {
     expect(tc.buffer).toHaveLength(0);
   });
 
-  // WHY: snapshot() is called on a timer. Returning undefined (not
-  // throwing) lets callers skip the result without try/catch.
+  // WHY: snapshot() is called on a timer. Returning undefined (not throwing) lets callers skip
+  // the result without try/catch.
   it('snapshot() returns undefined when disabled', () => {
     const tc = new TelemetryCollector({ enabled: false });
     const result = tc.snapshot();
@@ -66,14 +65,13 @@ describe('TelemetryCollector: disabled state', () => {
   });
 });
 
-// ── Ring buffer ──
-// The buffer caps memory usage with FIFO eviction. Without this, a
-// long-running watch session could accumulate unbounded events.
+// ── Ring buffer ──────────────────────────────────────────────────────────────────────────────────
+// The buffer caps memory usage with FIFO eviction. Without this, a long-running watch session
+// could accumulate unbounded events.
 
 describe('TelemetryCollector: ring buffer', () => {
-  // WHY: Verifies FIFO order — oldest event ('a') is evicted first,
-  // newest ('d') is kept. A broken eviction order would corrupt
-  // getRecent() results.
+  // WHY: Verifies FIFO order — oldest event ('a') is evicted first, newest ('d') is kept. A
+  // broken eviction order would corrupt getRecent() results.
   it('evicts oldest events when buffer is full', () => {
     const tc = new TelemetryCollector({ enabled: true, bufferSize: 3 });
     tc.emit({ event: 'a' });
@@ -86,9 +84,8 @@ describe('TelemetryCollector: ring buffer', () => {
     expect(tc.buffer[2].event).toBe('d');
   });
 
-  // WHY: Stress test with 20 events into a 5-slot buffer. Ensures the
-  // buffer never grows beyond bufferSize even under sustained load —
-  // critical for the 1000-event default in production.
+  // WHY: Stress test with 20 events into a 5-slot buffer. Ensures the buffer never grows beyond
+  // bufferSize even under sustained load — critical for the 1000-event default in production.
   it('retains exactly bufferSize events at capacity', () => {
     const size = 5;
     const tc = new TelemetryCollector({ enabled: true, bufferSize: size });
@@ -101,8 +98,8 @@ describe('TelemetryCollector: ring buffer', () => {
     expect(tc.buffer[4].event).toBe('e19');
   });
 
-  // WHY: _totalEvents is used by getSummary().totalEvents. If it were
-  // reset on eviction, summary stats would under-report throughput.
+  // WHY: _totalEvents is used by getSummary().totalEvents. If it were reset on eviction, summary
+  // stats would under-report throughput.
   it('tracks _totalEvents across evictions', () => {
     const tc = new TelemetryCollector({ enabled: true, bufferSize: 2 });
     for (let i = 0; i < 10; i++) tc.emit({ event: 'x' });
@@ -111,14 +108,13 @@ describe('TelemetryCollector: ring buffer', () => {
   });
 });
 
-// ── emit() ──
-// Each emitted event gets a UUID (for correlation across flush/export)
-// and an ISO timestamp (for time-based filtering in getRecent).
+// ── emit() ───────────────────────────────────────────────────────────────────────────────────────
+// Each emitted event gets a UUID (for correlation across flush/export) and an ISO timestamp (for
+// time-based filtering in getRecent).
 
 describe('TelemetryCollector: emit()', () => {
-  // WHY: The UUID and timestamp are auto-generated by emit(), not the
-  // caller. If either is missing or malformed, flush() writes corrupt
-  // rows and getRecent({ since }) filtering breaks.
+  // WHY: The UUID and timestamp are auto-generated by emit(), not the caller. If either is
+  // missing or malformed, flush() writes corrupt rows and getRecent({ since }) filtering breaks.
   it('returns entry with id and timestamp', () => {
     const tc = new TelemetryCollector({ enabled: true });
     const entry = tc.emit({ event: 'graph.request', durationMs: 42 });
@@ -131,9 +127,8 @@ describe('TelemetryCollector: emit()', () => {
     expect(entry.durationMs).toBe(42);
   });
 
-  // WHY: GraphClient passes arbitrary fields (graphEndpoint,
-  // graphStatusCode). emit() must spread them onto the entry without
-  // dropping or renaming any — they're used for post-mortem analysis.
+  // WHY: GraphClient passes arbitrary fields (graphEndpoint, graphStatusCode). emit() must spread
+  // them onto the entry without dropping or renaming any — they're used for post-mortem analysis.
   it('preserves custom fields on the entry', () => {
     const tc = new TelemetryCollector({ enabled: true });
     const entry = tc.emit({
@@ -146,14 +141,13 @@ describe('TelemetryCollector: emit()', () => {
   });
 });
 
-// ── snapshot() ──
-// Periodic process snapshots feed getSummary() heap averages and let
-// operators spot memory leaks in long-running watch sessions.
+// ── snapshot() ───────────────────────────────────────────────────────────────────────────────────
+// Periodic process snapshots feed getSummary() heap averages and let operators spot memory leaks
+// in long-running watch sessions.
 
 describe('TelemetryCollector: snapshot()', () => {
-  // WHY: Validates that snapshot() reads real process.memoryUsage()
-  // and process.cpuUsage() values. If any field is NaN or missing,
-  // getSummary() averages would silently become NaN.
+  // WHY: Validates that snapshot() reads real process.memoryUsage() and process.cpuUsage()
+  // values. If any field is NaN or missing, getSummary() averages would silently become NaN.
   it('captures process memory and CPU', () => {
     const tc = new TelemetryCollector({ enabled: true });
     const snap = tc.snapshot();
@@ -167,9 +161,9 @@ describe('TelemetryCollector: snapshot()', () => {
   });
 });
 
-// ── getRecent() ──
-// getRecent() is the primary query API for the CLI's `telemetry show`
-// command. Filters must compose correctly (type + account + since).
+// ── getRecent() ──────────────────────────────────────────────────────────────────────────────────
+// getRecent() is the primary query API for the CLI's `telemetry show` command. Filters must
+// compose correctly (type + account + since).
 
 describe('TelemetryCollector: getRecent()', () => {
   let tc;
@@ -182,31 +176,31 @@ describe('TelemetryCollector: getRecent()', () => {
     tc.emit({ event: 'graph.throttle', account: 'work' });
   });
 
-  // WHY: Baseline — no filters means "give me everything." If this
-  // fails, the filter logic is incorrectly excluding events by default.
+  // WHY: Baseline — no filters means "give me everything." If this fails, the filter logic is
+  // incorrectly excluding events by default.
   it('returns all events without filters', () => {
     expect(tc.getRecent()).toHaveLength(4);
   });
 
-  // WHY: Event-type filtering is used to isolate graph.request events
-  // for latency analysis, separate from errors and throttles.
+  // WHY: Event-type filtering is used to isolate graph.request events for latency analysis,
+  // separate from errors and throttles.
   it('filters by event type', () => {
     const result = tc.getRecent({ event: 'graph.request' });
     expect(result).toHaveLength(2);
     result.forEach(e => expect(e.event).toBe('graph.request'));
   });
 
-  // WHY: Multi-account setups need per-account diagnostics. The filter
-  // must do exact match, not substring (e.g., "work" ≠ "work-backup").
+  // WHY: Multi-account setups need per-account diagnostics. The filter must do exact match, not
+  // substring (e.g., "work" ≠ "work-backup").
   it('filters by account', () => {
     const result = tc.getRecent({ account: 'personal' });
     expect(result).toHaveLength(1);
     expect(result[0].account).toBe('personal');
   });
 
-  // WHY: Time-based filtering drives "show me the last 5 minutes"
-  // queries. Tests both past (returns all) and future (returns none)
-  // cutoffs to catch off-by-one or timezone-naive comparisons.
+  // WHY: Time-based filtering drives "show me the last 5 minutes" queries. Tests both past
+  // (returns all) and future (returns none) cutoffs to catch off-by-one or timezone-naive
+  // comparisons.
   it('filters by since timestamp', () => {
     // All events are from "now", so a cutoff in the past should return all
     const result = tc.getRecent({ since: new Date(Date.now() - 60000).toISOString() });
@@ -217,8 +211,8 @@ describe('TelemetryCollector: getRecent()', () => {
     expect(future).toHaveLength(0);
   });
 
-  // WHY: The limit parameter caps output for CLI display. It must
-  // return the most-recent N events (tail), not the oldest (head).
+  // WHY: The limit parameter caps output for CLI display. It must return the most-recent N events
+  // (tail), not the oldest (head).
   it('limits results', () => {
     const result = tc.getRecent({ limit: 2 });
     expect(result).toHaveLength(2);
@@ -228,14 +222,14 @@ describe('TelemetryCollector: getRecent()', () => {
   });
 });
 
-// ── getSummary() ──
-// getSummary() powers the `telemetry summary` CLI command, aggregating
-// request counts, error rates, and heap stats into a single object.
+// ── getSummary() ─────────────────────────────────────────────────────────────────────────────────
+// getSummary() powers the `telemetry summary` CLI command, aggregating request counts, error
+// rates, and heap stats into a single object.
 
 describe('TelemetryCollector: getSummary()', () => {
-  // WHY: End-to-end aggregation test — verifies that different event
-  // types are counted into the correct buckets and that avgLatencyMs
-  // and avgHeapMB are arithmetic means, not sums or last-value.
+  // WHY: End-to-end aggregation test — verifies that different event types are counted into the
+  // correct buckets and that avgLatencyMs and avgHeapMB are arithmetic means, not sums or
+  // last-value.
   it('correctly aggregates graph requests, errors, latencies', () => {
     const tc = new TelemetryCollector({ enabled: true });
     tc.emit({ event: 'graph.request', durationMs: 100 });
@@ -257,8 +251,8 @@ describe('TelemetryCollector: getSummary()', () => {
     expect(summary.uptimeMs).toBeGreaterThanOrEqual(0);
   });
 
-  // WHY: Division-by-zero guard. avgLatencyMs and avgHeapMB must
-  // return 0 (not NaN or Infinity) when no events have been emitted.
+  // WHY: Division-by-zero guard. avgLatencyMs and avgHeapMB must return 0 (not NaN or Infinity)
+  // when no events have been emitted.
   it('returns zeros when no events', () => {
     const tc = new TelemetryCollector({ enabled: true });
     const summary = tc.getSummary();
@@ -269,9 +263,9 @@ describe('TelemetryCollector: getSummary()', () => {
   });
 });
 
-// ── SQLite flush and export ──
-// flush() batches in-memory events into SQLite for persistence across
-// process restarts. export() reads them back with optional filters.
+// ── SQLite flush and export ──────────────────────────────────────────────────────────────────────
+// flush() batches in-memory events into SQLite for persistence across process restarts. export()
+// reads them back with optional filters.
 
 describe('TelemetryCollector: SQLite persistence', () => {
   let tempDir;
@@ -287,9 +281,9 @@ describe('TelemetryCollector: SQLite persistence', () => {
     rmSync(tempDir, { recursive: true, force: true });
   });
 
-  // WHY: Core persistence contract — events in _pendingWrites must
-  // land in the telemetry table and the pending queue must be drained.
-  // Verifies column mapping (event → event, durationMs → duration_ms).
+  // WHY: Core persistence contract — events in _pendingWrites must land in the telemetry table
+  // and the pending queue must be drained. Verifies column mapping (event → event, durationMs →
+  // duration_ms).
   it('flush() persists events to database', () => {
     const tc = new TelemetryCollector({ enabled: true, db });
     tc._ensureTable();
@@ -308,8 +302,8 @@ describe('TelemetryCollector: SQLite persistence', () => {
     expect(rows[1].event).toBe('graph.error');
   });
 
-  // WHY: flush() is called on a timer and on stop(). It must not
-  // throw or insert empty rows when there's nothing to write.
+  // WHY: flush() is called on a timer and on stop(). It must not throw or insert empty rows when
+  // there's nothing to write.
   it('flush() is a no-op when no pending writes', () => {
     const tc = new TelemetryCollector({ enabled: true, db });
     tc._ensureTable();
@@ -318,9 +312,8 @@ describe('TelemetryCollector: SQLite persistence', () => {
     expect(rows).toHaveLength(0);
   });
 
-  // WHY: export({ fromDb: true }) reads persisted events for
-  // cross-session analysis. Must return flushed events, not the
-  // in-memory buffer (which may have been evicted by the ring buffer).
+  // WHY: export({ fromDb: true }) reads persisted events for cross-session analysis. Must return
+  // flushed events, not the in-memory buffer (which may have been evicted by the ring buffer).
   it('export() with fromDb reads from database', () => {
     const tc = new TelemetryCollector({ enabled: true, db });
     tc._ensureTable();
@@ -333,8 +326,8 @@ describe('TelemetryCollector: SQLite persistence', () => {
     expect(exported).toHaveLength(2);
   });
 
-  // WHY: Without fromDb, export() should return the live buffer —
-  // useful for quick diagnostics without touching disk.
+  // WHY: Without fromDb, export() should return the live buffer — useful for quick diagnostics
+  // without touching disk.
   it('export() without fromDb reads from buffer', () => {
     const tc = new TelemetryCollector({ enabled: true, db });
     tc._ensureTable();
@@ -346,8 +339,8 @@ describe('TelemetryCollector: SQLite persistence', () => {
     expect(exported).toHaveLength(2);
   });
 
-  // WHY: DB-side filtering avoids loading all rows into memory.
-  // Ensures the SQL WHERE clause is correctly parameterized.
+  // WHY: DB-side filtering avoids loading all rows into memory. Ensures the SQL WHERE clause is
+  // correctly parameterized.
   it('export() filters by event from database', () => {
     const tc = new TelemetryCollector({ enabled: true, db });
     tc._ensureTable();
@@ -361,8 +354,8 @@ describe('TelemetryCollector: SQLite persistence', () => {
     expect(exported[0].event).toBe('graph.request');
   });
 
-  // WHY: SQL LIMIT clause prevents unbounded result sets when the
-  // telemetry DB has thousands of rows from long-running sessions.
+  // WHY: SQL LIMIT clause prevents unbounded result sets when the telemetry DB has thousands of
+  // rows from long-running sessions.
   it('export() limits results from database', () => {
     const tc = new TelemetryCollector({ enabled: true, db });
     tc._ensureTable();
@@ -374,9 +367,8 @@ describe('TelemetryCollector: SQLite persistence', () => {
     expect(exported).toHaveLength(3);
   });
 
-  // WHY: Arbitrary metadata (e.g., query params, page numbers) is
-  // stored as a JSON string column. If serialization is broken, the
-  // metadata is silently lost on round-trip through SQLite.
+  // WHY: Arbitrary metadata (e.g., query params, page numbers) is stored as a JSON string column.
+  // If serialization is broken, the metadata is silently lost on round-trip through SQLite.
   it('flush() persists metadata as JSON', () => {
     const tc = new TelemetryCollector({ enabled: true, db });
     tc._ensureTable();
@@ -391,17 +383,17 @@ describe('TelemetryCollector: SQLite persistence', () => {
   });
 });
 
-// ── start/stop ──
-// start() launches periodic snapshot and flush timers. stop() must
-// clear them AND flush pending writes to avoid data loss on shutdown.
+// ── start/stop ───────────────────────────────────────────────────────────────────────────────────
+// start() launches periodic snapshot and flush timers. stop() must clear them AND flush pending
+// writes to avoid data loss on shutdown.
 
 describe('TelemetryCollector: start/stop', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  // WHY: Leaked timers keep the Node.js event loop alive, preventing
-  // graceful process exit. start() must create them, stop() must clear.
+  // WHY: Leaked timers keep the Node.js event loop alive, preventing graceful process exit.
+  // start() must create them, stop() must clear.
   it('start() creates timers when enabled', () => {
     const tc = new TelemetryCollector({ enabled: true });
     tc.start();
@@ -410,8 +402,8 @@ describe('TelemetryCollector: start/stop', () => {
     expect(tc._snapshotTimer).toBeNull();
   });
 
-  // WHY: start() on a disabled collector must be a no-op — creating
-  // timers would waste CPU and keep the process alive unnecessarily.
+  // WHY: start() on a disabled collector must be a no-op — creating timers would waste CPU and
+  // keep the process alive unnecessarily.
   it('start() does nothing when disabled', () => {
     const tc = new TelemetryCollector({ enabled: false });
     tc.start();
@@ -419,8 +411,8 @@ describe('TelemetryCollector: start/stop', () => {
     expect(tc._flushTimer).toBeNull();
   });
 
-  // WHY: The flush timer is only useful when a DB is provided. Without
-  // it, flush() has nowhere to write. Both timers must be created.
+  // WHY: The flush timer is only useful when a DB is provided. Without it, flush() has nowhere to
+  // write. Both timers must be created.
   it('start() creates flush timer when db is provided', () => {
     const tempDir = mkdtempSync(join(tmpdir(), 'telemetry-'));
     const db = new Database(join(tempDir, 'telemetry.db'));
@@ -436,9 +428,9 @@ describe('TelemetryCollector: start/stop', () => {
     }
   });
 
-  // WHY: stop() must flush before clearing timers — otherwise events
-  // emitted between the last flush and shutdown are lost. Verifies the
-  // pending queue is drained and events appear in SQLite.
+  // WHY: stop() must flush before clearing timers — otherwise events emitted between the last
+  // flush and shutdown are lost. Verifies the pending queue is drained and events appear in
+  // SQLite.
   it('stop() flushes pending events when db is present', () => {
     const tempDir = mkdtempSync(join(tmpdir(), 'telemetry-'));
     const db = new Database(join(tempDir, 'telemetry.db'));
@@ -460,19 +452,17 @@ describe('TelemetryCollector: start/stop', () => {
   });
 });
 
-// ── Global singleton ──
-// The singleton pattern lets any module call getTelemetry() without
-// passing a collector instance. Tests must resetTelemetry() to avoid
-// cross-test contamination.
+// ── Global singleton ─────────────────────────────────────────────────────────────────────────────
+// The singleton pattern lets any module call getTelemetry() without passing a collector instance.
+// Tests must resetTelemetry() to avoid cross-test contamination.
 
 describe('TelemetryCollector: global singleton', () => {
   afterEach(() => {
     resetTelemetry();
   });
 
-  // WHY: Multiple modules calling getTelemetry() must receive the
-  // exact same instance so events aren't split across collectors.
-  // Default singleton must be disabled (opt-in telemetry).
+  // WHY: Multiple modules calling getTelemetry() must receive the exact same instance so events
+  // aren't split across collectors. Default singleton must be disabled (opt-in telemetry).
   it('getTelemetry() returns the same instance', () => {
     const a = getTelemetry();
     const b = getTelemetry();
@@ -480,9 +470,8 @@ describe('TelemetryCollector: global singleton', () => {
     expect(a.enabled).toBe(false);
   });
 
-  // WHY: initTelemetry() is called at CLI startup when
-  // OUTLOOK_CLI_TELEMETRY=1. It must replace the default disabled
-  // instance so subsequent getTelemetry() calls return the enabled one.
+  // WHY: initTelemetry() is called at CLI startup when OUTLOOK_CLI_TELEMETRY=1. It must replace
+  // the default disabled instance so subsequent getTelemetry() calls return the enabled one.
   it('initTelemetry() replaces the singleton', () => {
     const a = getTelemetry();
     const b = initTelemetry({ enabled: true });
@@ -492,9 +481,9 @@ describe('TelemetryCollector: global singleton', () => {
     b.stop();
   });
 
-  // WHY: resetTelemetry() is used in test teardown (afterEach above).
-  // It must return the singleton to its default disabled state so
-  // other test suites don't inherit an enabled collector with stale data.
+  // WHY: resetTelemetry() is used in test teardown (afterEach above). It must return the
+  // singleton to its default disabled state so other test suites don't inherit an enabled
+  // collector with stale data.
   it('resetTelemetry() clears the singleton', () => {
     initTelemetry({ enabled: true });
     const tc = getTelemetry();

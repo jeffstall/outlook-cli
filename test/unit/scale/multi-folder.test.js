@@ -1,9 +1,8 @@
 /**
  * J2: Multi-folder scale tests.
  *
- * Tests operations across multiple folders simultaneously, including
- * folder listing with 50+ folders, move operations between folders,
- * and watch mode with multiple folder subscriptions.
+ * Tests operations across multiple folders simultaneously, including folder listing with 50+
+ * folders, move operations between folders, and watch mode with multiple folder subscriptions.
  * All tests use mocked Graph API responses — no real API calls.
  *
  * Coverage:
@@ -25,7 +24,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { generateMessages } from '../../stress/fixtures/generate-mail.js';
 import { folderList, mailList } from '../../../src/node/output/formatter.js';
 
-// ── Helpers ──
+// ── Helpers ──────────────────────────────────────────────────────────────────────────────────────
 
 function generateFolders(count) {
   const folders = [];
@@ -61,11 +60,11 @@ function createMockClient(responses) {
   };
 }
 
-// ── Folder listing at scale ──────────────────────────────────────────────────
+// ── Folder listing at scale ──────────────────────────────────────────────────────────────────────
 
 describe('multi-folder: folder listing at scale', () => {
-  // WHY: folderList must handle real-world mailbox sizes without truncation or
-  // crash. 50 folders is a common power-user threshold.
+  // WHY: folderList must handle real-world mailbox sizes without truncation or crash. 50 folders
+  // is a common power-user threshold.
   it('should format 50 folders without error', () => {
     const folders = generateFolders(50);
     const output = folderList(folders);
@@ -78,8 +77,8 @@ describe('multi-folder: folder listing at scale', () => {
     expect(lines.length).toBeGreaterThanOrEqual(50);
   });
 
-  // WHY: Doubling folder count catches O(n²) rendering bugs or buffer
-  // overflows that pass at smaller sizes.
+  // WHY: Doubling folder count catches O(n²) rendering bugs or buffer overflows that pass at
+  // smaller sizes.
   it('should format 100 folders without error', () => {
     const folders = generateFolders(100);
     const output = folderList(folders);
@@ -89,8 +88,8 @@ describe('multi-folder: folder listing at scale', () => {
     expect(lines.length).toBeGreaterThanOrEqual(100);
   });
 
-  // WHY: Spot-checks first, middle, and last folder names to ensure
-  // folderList doesn't silently drop rows at scale (e.g., off-by-one).
+  // WHY: Spot-checks first, middle, and last folder names to ensure folderList doesn't silently
+  // drop rows at scale (e.g., off-by-one).
   it('should display all folder names', () => {
     const folders = generateFolders(75);
     const output = folderList(folders);
@@ -101,16 +100,16 @@ describe('multi-folder: folder listing at scale', () => {
     expect(output).toContain('Folder 74');
   });
 
-  // WHY: generateFolders uses Date.now() in IDs. This verifies IDs stay
-  // unique even at 200 folders — a collision would break move/delta tracking.
+  // WHY: generateFolders uses Date.now() in IDs. This verifies IDs stay unique even at 200
+  // folders — a collision would break move/delta tracking.
   it('should handle unique folder IDs across all folders', () => {
     const folders = generateFolders(200);
     const ids = new Set(folders.map(f => f.id));
     expect(ids.size).toBe(200);
   });
 
-  // WHY: Empty folders (totalItemCount=0) are valid in Graph API responses.
-  // folderList must render them without divide-by-zero or missing rows.
+  // WHY: Empty folders (totalItemCount=0) are valid in Graph API responses. folderList must
+  // render them without divide-by-zero or missing rows.
   it('should handle folders with zero items', () => {
     const folders = [
       { id: 'empty-1', displayName: 'Empty Folder', unreadItemCount: 0, totalItemCount: 0 },
@@ -122,12 +121,12 @@ describe('multi-folder: folder listing at scale', () => {
   });
 });
 
-// ── Simultaneous operations ──────────────────────────────────────────────────
+// ── Simultaneous operations ──────────────────────────────────────────────────────────────────────
 
 describe('multi-folder: simultaneous operations', () => {
-  // WHY: Real usage fetches Inbox/Drafts/Sent/Archive/Junk in parallel via
-  // Promise.all. Tests that mailList renders each independently without
-  // shared-state corruption across concurrent calls.
+  // WHY: Real usage fetches Inbox/Drafts/Sent/Archive/Junk in parallel via Promise.all. Tests
+  // that mailList renders each independently without shared-state corruption across concurrent
+  // calls.
   it('should list messages from multiple folders concurrently', async () => {
     const folderNames = ['Inbox', 'Drafts', 'SentItems', 'Archive', 'JunkEmail'];
     const folderResponses = folderNames.map((name, i) => ({
@@ -154,8 +153,8 @@ describe('multi-folder: simultaneous operations', () => {
     }
   });
 
-  // WHY: Move operations and delta sync rely on message IDs being globally
-  // unique across folders. A collision causes moves to target wrong messages.
+  // WHY: Move operations and delta sync rely on message IDs being globally unique across folders.
+  // A collision causes moves to target wrong messages.
   it('should maintain distinct messages across folders', async () => {
     const allIds = new Set();
     const folderNames = ['Inbox', 'Archive', 'Drafts'];
@@ -174,8 +173,8 @@ describe('multi-folder: simultaneous operations', () => {
     expect(allIds.size).toBe(600);
   });
 
-  // WHY: Watch mode polls 20+ folders per cycle. This stress-tests mailList
-  // at that width to catch memory or formatting regressions.
+  // WHY: Watch mode polls 20+ folders per cycle. This stress-tests mailList at that width to
+  // catch memory or formatting regressions.
   it('should handle 20 folders with messages simultaneously', async () => {
     const results = [];
     for (let f = 0; f < 20; f++) {
@@ -195,12 +194,12 @@ describe('multi-folder: simultaneous operations', () => {
   });
 });
 
-// ── Move operations ─────────────────────────────────────────────────────────
+// ── Move operations ──────────────────────────────────────────────────────────────────────────────
 
 describe('multi-folder: move operations', () => {
-  // WHY: Bulk moves (e.g., rules moving 50 messages) cycle across source and
-  // dest folders. Verifies the mock client tracks each POST and returns the
-  // correct destinationId so callers can confirm the move landed.
+  // WHY: Bulk moves (e.g., rules moving 50 messages) cycle across source and dest folders.
+  // Verifies the mock client tracks each POST and returns the correct destinationId so callers
+  // can confirm the move landed.
   it('should simulate moves between multiple folders', async () => {
     const client = createMockClient([]);
 
@@ -230,9 +229,8 @@ describe('multi-folder: move operations', () => {
     }
   });
 
-  // WHY: Watch-mode actions route messages to folders by rule. This verifies
-  // even distribution (100 moves → 5 folders × 20 each) so no folder is
-  // starved or double-counted.
+  // WHY: Watch-mode actions route messages to folders by rule. This verifies even distribution
+  // (100 moves → 5 folders × 20 each) so no folder is starved or double-counted.
   it('should track moved messages by destination', async () => {
     const destinations = {};
     const totalMoves = 100;
@@ -251,12 +249,11 @@ describe('multi-folder: move operations', () => {
   });
 });
 
-// ── Watch mode simulation ────────────────────────────────────────────────────
+// ── Watch mode simulation ────────────────────────────────────────────────────────────────────────
 
 describe('multi-folder: watch mode simulation', () => {
-  // WHY: Delta sync stores a deltatoken URL per folder. This tests that
-  // initial sync sets tokens for all 5 folders, and incremental updates
-  // replace them without losing any folder's state.
+  // WHY: Delta sync stores a deltatoken URL per folder. This tests that initial sync sets tokens
+  // for all 5 folders, and incremental updates replace them without losing any folder's state.
   it('should track delta state for multiple folders', () => {
     const deltaState = {};
     const folders = ['Inbox', 'Drafts', 'SentItems', 'Archive', 'JunkEmail'];
@@ -280,9 +277,9 @@ describe('multi-folder: watch mode simulation', () => {
     }
   });
 
-  // WHY: Multi-folder watch runs repeated cycles (5 cycles × 10 folders).
-  // Change IDs must be globally unique so dedup logic in the watch pipeline
-  // doesn't accidentally discard real changes from different folders/cycles.
+  // WHY: Multi-folder watch runs repeated cycles (5 cycles × 10 folders). Change IDs must be
+  // globally unique so dedup logic in the watch pipeline doesn't accidentally discard real
+  // changes from different folders/cycles.
   it('should simulate watch cycles across 10 folders', async () => {
     const watchedFolders = Array.from({ length: 10 }, (_, i) => `CustomFolder-${i}`);
     const changeLog = [];
@@ -305,8 +302,8 @@ describe('multi-folder: watch mode simulation', () => {
       }
     }
 
-    // Should have processed some changes
-    // (random, but with 10 folders × 5 cycles, overwhelmingly likely)
+    // Should have processed some changes (random, but with 10 folders × 5 cycles, overwhelmingly
+    // likely)
     expect(changeLog.length).toBeGreaterThan(0);
 
     // All change IDs should be unique
@@ -315,8 +312,8 @@ describe('multi-folder: watch mode simulation', () => {
     expect(uniqueIds.size).toBe(allChangeIds.length);
   });
 
-  // WHY: A folder with no new mail returns an empty delta. Watch mode must
-  // not crash, log errors, or skip future cycles for that folder.
+  // WHY: A folder with no new mail returns an empty delta. Watch mode must not crash, log errors,
+  // or skip future cycles for that folder.
   it('should handle folder with no changes gracefully', () => {
     const emptyDelta = {
       changed: [],
