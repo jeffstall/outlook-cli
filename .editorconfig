@@ -1,0 +1,53 @@
+# EditorConfig — outlook-cli
+# https://editorconfig.org
+#
+# WHY: Enforces consistent formatting across editors (VS Code, Visual Studio,
+# vim, etc.) without requiring a separate formatter tool. This is the lightest
+# possible quality gate — editors apply these rules on save.
+
+root = true
+
+# Default: 4-space indent, UTF-8, LF, trim trailing whitespace
+[*]
+indent_style = space
+indent_size = 4
+end_of_line = lf
+charset = utf-8
+trim_trailing_whitespace = true
+insert_final_newline = true
+
+# JavaScript / Node.js — ESM, 4-space indent (project convention)
+[*.{js,mjs,cjs}]
+indent_size = 4
+
+# C# — 4-space indent (Microsoft convention, matches .NET defaults)
+[*.cs]
+indent_size = 4
+
+# JSON — 2-space indent (standard for package.json, tsconfig, etc.)
+[*.json]
+indent_size = 2
+
+# YAML — 2-space indent (required by YAML spec for readability)
+[*.{yml,yaml}]
+indent_size = 2
+
+# Markdown — trailing whitespace is significant (line breaks)
+[*.md]
+trim_trailing_whitespace = false
+
+# PowerShell — 4-space indent, UTF-8 with BOM (Windows convention)
+# WHY BOM: PowerShell ISE and older versions default to UTF-8-BOM. Without BOM,
+# scripts with Unicode characters may be misinterpreted on older Windows systems.
+[*.ps1]
+indent_size = 4
+charset = utf-8-bom
+
+# XML / MSBuild project files — 2-space indent (Visual Studio default)
+[*.{xml,csproj,props,targets}]
+indent_size = 2
+
+# Shell scripts — 4-space indent
+[*.sh]
+indent_size = 4
+end_of_line = lf
