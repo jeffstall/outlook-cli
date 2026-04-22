@@ -7,8 +7,8 @@
  * - Memory remains stable across cycles (< 20% growth from baseline)
  * - Cycle count matches expectations
  *
- * This test mocks the delta sync pattern used by the watcher without
- * importing the real Graph API client. It exercises the same data flow:
+ * This test mocks the delta sync pattern used by the watcher without importing the real Graph
+ * API client. It exercises the same data flow:
  *   1. Receive a batch of changed messages
  *   2. Track which messages have been seen
  *   3. Update the delta token for the next cycle
@@ -22,8 +22,8 @@ import { describe, it, expect } from 'vitest';
 const SKIP = !!process.env.SKIP_STRESS;
 
 /**
- * Simulate a single delta sync response.
- * Produces a batch of messages with globally unique IDs and a unique delta token.
+ * Simulate a single delta sync response. Produces a batch of messages with globally unique IDs
+ * and a unique delta token.
  *
  * @param {number} cycle - Cycle number (determines message ID range)
  * @param {number} batchSize - Number of messages in this batch
@@ -53,11 +53,10 @@ function mockDeltaResponse(cycle, batchSize) {
 describe.skipIf(SKIP)('soak: continuous delta sync stability', () => {
   const CYCLE_COUNT = 100;
 
-  // WHY: Delta tokens are opaque cursors from the Graph API — if two cycles
-  // return the same token, the second cycle replays old changes. Duplicate
-  // message IDs cause double-notifications in watch mode.
-  // IF THIS FAILS: mockDeltaResponse is producing colliding IDs or tokens,
-  // or the dedup Set logic lost an entry mid-loop.
+  // WHY: Delta tokens are opaque cursors from the Graph API — if two cycles return the same
+  // token, the second cycle replays old changes. Duplicate message IDs cause
+  // double-notifications in watch mode. IF THIS FAILS: mockDeltaResponse is producing colliding
+  // IDs or tokens, or the dedup Set logic lost an entry mid-loop.
   it('should process 100 delta sync cycles with no duplicate messages', { timeout: 60000 }, () => {
     const allProcessedIds = new Set();
     const deltaTokens = [];
@@ -100,12 +99,11 @@ describe.skipIf(SKIP)('soak: continuous delta sync stability', () => {
     expect(totalMessages).toBeLessThanOrEqual(expectedMax);
   });
 
-  // WHY: The watch loop runs indefinitely in production. If per-cycle
-  // allocations (message objects, token strings) are never reclaimed, heap
-  // growth compounds and the process eventually OOMs. A 20% ceiling over
-  // 100 cycles proves the GC can keep up with the allocation rate.
-  // IF THIS FAILS: a closure or collection is retaining references to
-  // per-cycle data that should be garbage-collected between iterations.
+  // WHY: The watch loop runs indefinitely in production. If per-cycle allocations (message
+  // objects, token strings) are never reclaimed, heap growth compounds and the process
+  // eventually OOMs. A 20% ceiling over 100 cycles proves the GC can keep up with the allocation
+  // rate. IF THIS FAILS: a closure or collection is retaining references to per-cycle data that
+  // should be garbage-collected between iterations.
   it('should maintain stable memory across 100 sync cycles', { timeout: 60000 }, () => {
     // Force GC if available to get accurate baseline
     if (global.gc) global.gc();
@@ -132,13 +130,12 @@ describe.skipIf(SKIP)('soak: continuous delta sync stability', () => {
     expect(growthRatio).toBeLessThan(0.20);
   });
 
-  // WHY: In production, watch polls on a tight interval (e.g. every 30s).
-  // If rapid sequential calls share or reuse state from a previous cycle,
-  // stale tokens cause the API to return already-seen changes. This test
-  // also validates that every message has well-formed fields so downstream
-  // renderers and rule matchers never receive malformed data.
-  // IF THIS FAILS: token generation has a time-based collision, or the
-  // message factory is emitting objects with missing/invalid fields.
+  // WHY: In production, watch polls on a tight interval (e.g. every 30s). If rapid sequential
+  // calls share or reuse state from a previous cycle, stale tokens cause the API to return
+  // already-seen changes. This test also validates that every message has well-formed fields so
+  // downstream renderers and rule matchers never receive malformed data. IF THIS FAILS: token
+  // generation has a time-based collision, or the message factory is emitting objects with
+  // missing/invalid fields.
   it('should handle rapid sequential sync cycles without accumulation', { timeout: 60000 }, () => {
     // Simulate rapid-fire syncs where each cycle's data is immediately "consumed"
     let lastToken = null;
@@ -166,13 +163,11 @@ describe.skipIf(SKIP)('soak: continuous delta sync stability', () => {
     expect(cyclesCompleted).toBe(CYCLE_COUNT);
   });
 
-  // WHY: Watch rules may depend on predictable batch boundaries (e.g.
-  // "process up to N messages per poll"). If mockDeltaResponse silently
-  // drops or duplicates items, downstream batch-size assumptions break and
-  // condition matching becomes non-deterministic. The 5-10 range also
-  // mirrors realistic Graph API page sizes.
-  // IF THIS FAILS: the batchSize formula diverged from the mock's array
-  // construction, or changed.length no longer equals the requested count.
+  // WHY: Watch rules may depend on predictable batch boundaries (e.g. "process up to N messages
+  // per poll"). If mockDeltaResponse silently drops or duplicates items, downstream batch-size
+  // assumptions break and condition matching becomes non-deterministic. The 5-10 range also
+  // mirrors realistic Graph API page sizes. IF THIS FAILS: the batchSize formula diverged from
+  // the mock's array construction, or changed.length no longer equals the requested count.
   it('should produce consistent batch sizes across cycles', { timeout: 60000 }, () => {
     const batchSizes = [];
 
