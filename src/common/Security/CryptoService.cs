@@ -35,12 +35,15 @@ public static class CryptoService
     /// </summary>
     private static byte[] DeriveKey(string passphrase, byte[] salt)
     {
-        using var pbkdf2 = new Rfc2898DeriveBytes(
+        // WHY static Pbkdf2 instead of Rfc2898DeriveBytes constructor:
+        // The constructor was deprecated in .NET 10 (SYSLIB0060). The static method
+        // is allocation-free and recommended by OWASP and Microsoft.
+        return Rfc2898DeriveBytes.Pbkdf2(
             Encoding.UTF8.GetBytes(passphrase),
             salt,
             Pbkdf2Iterations,
-            HashAlgorithmName.SHA512);
-        return pbkdf2.GetBytes(KeyLength);
+            HashAlgorithmName.SHA512,
+            KeyLength);
     }
 
     /// <summary>

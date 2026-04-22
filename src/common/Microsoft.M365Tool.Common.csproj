@@ -4,7 +4,7 @@
      is a maintenance hazard — a bug fix in Redactor or CryptoService must apply to both.
      
      WHY these specific settings:
-     - net8.0: matches the CLI project; both must target the same framework
+     - net10.0: matches the CLI project; both must target the same framework
      - ImplicitUsings/Nullable: moved files rely on implicit BCL usings (System, System.IO, etc.)
      - NativeAOT compatible: no reflection, uses [GeneratedRegex] source generators
        so the CLI can still publish as NativeAOT while referencing this library
@@ -13,7 +13,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RootNamespace>Microsoft.M365Tool.Common</RootNamespace>
