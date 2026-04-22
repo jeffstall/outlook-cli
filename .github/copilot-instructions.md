@@ -28,7 +28,34 @@ CLI integration tests can run against either implementation:
 OUTLOOK_CLI_BIN="dotnet run --project src/dotnet" npm test
 ```
 
-No linter is configured. No build step is needed for Node.js — it runs directly as ES modules.
+Linting (ESLint):
+
+```bash
+npm run lint                             # Check for lint errors
+npm run lint:fix                         # Auto-fix lint errors
+```
+
+No build step is needed for Node.js — it runs directly as ES modules.
+
+## Quality Non-Negotiables
+
+<!-- WHY: These 12 rules prevent recurring issues found in past reviews.
+     They act as a pre-commit checklist — every change must satisfy all applicable rules. -->
+
+Every change must satisfy all applicable rules. Link targets have full details.
+
+1. **Add WHY comments** on every non-trivial block — explain *intent*, not behavior. Future maintainers need to know *why* a choice was made, not what the code does. (→ `agents/MAKING-CHANGES.md` §WHY Comments)
+2. **Never expose .NET stack traces** to users — catch all exceptions, show actionable messages with error codes, offer `--verbose` for diagnostics. Stack traces leak internals and confuse non-developers. (→ `agents/COMMON-PITFALLS.md` §47)
+3. **Both runtimes stay in sync** — every behavioral change in Node.js must be mirrored in C# and vice versa. Divergence causes silent data-format or UX inconsistencies. (→ `agents/MAKING-CHANGES.md` §Dual-Implementation Rule)
+4. **Never break existing tests** — run the full test suite before AND after changes. If tests fail, fix them before proceeding. No exceptions.
+5. **Always republish binaries** — after ANY C# or bridge change, republish NativeAOT and bridge binaries, then verify. Forgetting this is the #1 cause of "works on my machine" bugs. (→ `agents/COMMON-PITFALLS.md` §1)
+6. **Zero compiler warnings** — C# builds must be warning-free; `npm run lint` must pass with 0 errors. Warnings are tomorrow's bugs.
+7. **Security review** — check forbidden scopes, atomic I/O, no secrets in logs, token validation on every request. This tool handles enterprise credentials. (→ `agents/MAKING-CHANGES.md` §Security Constraints)
+8. **Test commenting standard** — every test must explain what it verifies, why that matters, and how to debug failures. Uncommented tests become unmaintainable.
+9. **Documentation update** — if user-facing behavior changes, update `docs/usage/` in the same commit. Docs that lag behind code are worse than no docs. (→ `agents/MAKING-CHANGES.md` §Documentation Update Rule)
+10. **Test dashboard** — run `node scripts/test-report.js` after changes, report pass/fail/skip metrics. Quantify test health, don't guess.
+11. **Real-world validation** for auth/crypto/network changes — mocks systematically miss real bugs (token expiry, TLS errors, COM threading). (→ `agents/REAL-WORLD-VALIDATION.md`)
+12. **Actionable error messages** — every error must tell the user what happened AND what to do about it. "Access denied" is not actionable; "Access denied — run `outlook-cli auth login --account work`" is.
 
 ## Architecture
 
@@ -78,6 +105,17 @@ Both implementations use identical file formats in `~/.outlook-cli/`:
 
 The encryption uses PBKDF2-SHA512 with 310,000 iterations. A cache encrypted by Node.js decrypts in C# and vice versa.
 
+### Bridge Architecture
+
+<!-- WHY: COM Bridge exists because some enterprise environments block Graph API
+     at the network level. This section orients agents before they touch bridge code. -->
+
+- **COM Bridge** for enterprise environments where Graph API is blocked by network policy
+- HMAC-SHA256 authentication, AES-256-GCM payload encryption, read-only mode
+- Provider abstraction: same CLI commands work transparently with Graph API or COM Bridge
+- Bridge requires Outlook Desktop (classic) running in an interactive user session (not Session 0)
+- See `agents/ARCHITECTURE.md` §Request Flow — COM Bridge for details
+
 ## Key Conventions
 
 ### Security — CRITICAL
@@ -118,3 +156,7 @@ Config file intentionally overrides env vars (see `Object.assign` in `src/node/c
 ### Input merging
 
 Commands support `--input <file>` for JSON parameter files. **CLI flags always override JSON values.** `bodyFile` takes priority over inline `body`. HTML content type is auto-detected from `.html`/`.htm` file extensions.
+
+## Target Audience
+
+> This tool is deployed and reviewed by Windows OS system engineers and Outlook/Exchange security experts. Documentation must be precise, security must be enterprise-grade, and errors must be actionable. Every commit is reviewed with this audience in mind.
