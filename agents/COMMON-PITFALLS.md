@@ -767,3 +767,171 @@ See: `src/dotnet/Providers/BridgeMailProvider.cs` — all POST body construction
 **Fix:** Always check explicit path matches (`path === '/api/mail/folders'`) before regex patterns in the mock server router.
 
 See: `test/unit/bridge/mock-server.test.js` — route ordering comments
+
+---
+
+## 46. Bridge --help Flag Causes Full Startup
+
+**Symptoms:** Running `outlook-bridge.exe --help` loads config, connects to Outlook COM, binds port, then fails if port is in use.
+
+**Why it happens:** Bridge had no command-line argument parsing. ALL arguments were passed through to ASP.NET Core, which doesn't handle --help for custom applications.
+
+**Fix:** Parse --help/--version/etc. BEFORE any initialization (config load, COM connect, port bind). Exit immediately after printing help.
+
+**See:** `src/bridge/Program.cs` lines 34-76
+
+---
+
+## 47. ASP.NET Core Framework Logs Expose Raw Stack Traces
+
+**Symptoms:** Multi-page .NET stack trace dumped to console on errors (e.g., port-in-use), even though the application has proper catch blocks.
+
+**Why it happens:** `SetMinimumLevel(LogLevel.Warning)` still allows Error/Critical. Microsoft.Extensions.Hosting logs the exception at Error level BEFORE the application's catch blocks execute.
+
+**Fix:** Use category-level filters: `AddFilter("Microsoft.Extensions.Hosting", LogLevel.None)` and `AddFilter("Microsoft.AspNetCore", LogLevel.None)`. The application's own catch blocks provide user-friendly messages.
+
+**See:** `src/bridge/Program.cs` lines 127-134
+
+---
+
+## 48. LibraryImport Does NOT Auto-Append W/A for Unicode Win32 Functions
+
+**Symptoms:** `EntryPointNotFoundException` at runtime when calling Win32 functions via LibraryImport (e.g., PeekMessage, DispatchMessage).
+
+**Why it happens:** Unlike `[DllImport]` which auto-appends "W" (Unicode) or "A" (ANSI) based on CharSet, `[LibraryImport]` requires explicit `EntryPoint="PeekMessageW"`. This is a breaking behavioral difference between DllImport and LibraryImport.
+
+**Fix:** Always specify `EntryPoint` explicitly: `[LibraryImport("user32.dll", EntryPoint = "PeekMessageW")]`
+
+**See:** `src/bridge/Com/StaDispatcher.cs` lines 231-240
+
+---
+
+## 49. .NET Watch Command Shows Unhandled Stack Traces on Network/Auth Errors
+
+**Symptoms:** Watch mode (`outlook-cli watch`) dumps raw `InvalidOperationException` or `HttpRequestException` stack traces instead of user-friendly error messages.
+
+**Why it happens:** `GraphClient.GetTokenAsync` and network calls in watch loops weren't wrapped in try/catch. The watch polling loop let exceptions propagate to the top-level handler.
+
+**Fix:** Wrap every external call in watch loops with try/catch. Translate `HttpRequestException` to "Network error: ..." and `MsalUiRequiredException` to "Authentication expired. Run auth login..."
+
+**See:** `src/dotnet/Program.cs` watch command section, `src/node/watch/watcher.js`
+
+---
+
+## 50. Token Cache Corruption From Node.js/C# Hostname Case Mismatch
+
+**Symptoms:** C# can't decrypt token cache files encrypted by Node.js (or vice versa). User must re-authenticate after switching between runtimes.
+
+**Why it happens:** `Environment.MachineName` returns UPPERCASE (e.g., `MYWORKSTATION`), `os.hostname()` preserves original case (e.g., `MyWorkstation`). PBKDF2 key derivation uses hostname → different keys → decryption fails.
+
+**Fix:** Always lowercase hostname in both runtimes. C# uses `Dns.GetHostName()` (preserves case like Node.js). Both should normalize to lowercase before key derivation.
+
+**See:** `src/node/security/crypto.js`, `src/dotnet/Security/CryptoService.cs`, agents/COMMON-PITFALLS.md §4
+
+---
+
+## 51. Vitest Mock Hoisting Warnings Become Errors in Future Versions
+
+**Symptoms:** Build output shows deprecation warnings like "vi.mock() called inside describe() — this will be an error in vitest N".
+
+**Why it happens:** Vitest hoists `vi.mock()` calls to the top of the file at compile time. When placed inside `describe()`, the hoisting behavior may produce unexpected results. Future versions will make this an error.
+
+**Fix:** Move all `vi.mock()` calls to the top level of the test file, before any `describe()` blocks.
+
+**See:** Vitest migration guide, `test/node/` mock patterns
+
+---
+
+## 52. Skipped Tests Show No Reason — CI/Users Can't Diagnose
+
+**Symptoms:** Build output shows "28 skipped" with zero explanation of WHY each test was skipped.
+
+**Why it happens:** Integration tests use `skipIf(!process.env.OUTLOOK_CLI_E2E)` without a message. Vitest's default reporter shows skip count but not reasons.
+
+**Fix:** Always provide a reason: `it.skipIf(!process.env.OUTLOOK_CLI_E2E, 'Requires OUTLOOK_CLI_E2E=1')`. Use the test reporter to surface skip reasons.
+
+**See:** `test/integration/` test files, `scripts/test-report.js`
+
+---
+
+## 53. Bridge `account list` Shows "not yet authenticated" for Bridge Accounts
+
+**Symptoms:** Running `account list` with a bridge-provider account shows "Status: not yet authenticated" even when the bridge is running and healthy.
+
+**Why it happens:** Account status logic checks for MSAL token cache files. Bridge accounts don't use MSAL — they authenticate via HMAC shared secret. The status check doesn't know about bridge providers.
+
+**Fix:** For bridge-provider accounts, check bridge health endpoint instead of MSAL cache. Show bridge status (online/offline), connected email, and bridge URL.
+
+**See:** `src/node/cli/account.js`, `src/dotnet/Accounts/AccountManager.cs`
+
+---
+
+## 54. PowerShell Console Encoding Garbles Vitest UTF-8 Output
+
+**Symptoms:** Build output shows `Γ£ô` and `Γåô` instead of checkmarks (✓) and circles (○).
+
+**Why it happens:** PowerShell's default console encoding doesn't match vitest's UTF-8 output. Windows console uses code page 437 or 1252 by default.
+
+**Fix:** Set `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8` in build scripts, or add `$OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new()` to PowerShell profile.
+
+**See:** `build.ps1`, vitest output configuration
+
+---
+
+## 55. Integration Test Account Name Mismatch Breaks ALL E2E Tests
+
+**Symptoms:** ALL 20+ integration test suites fail with AUTH_NO_TOKEN or "No valid token for account X".
+
+**Why it happens:** Tests use `OUTLOOK_CLI_TEST_ACCOUNT` environment variable, but the account might be registered under a different alias. One wrong account name cascades to all suites.
+
+**Fix:** Validate account alias exists at test suite setup (in helpers.js `assertAuthReady()`), not per-test. Fail fast with a clear message: "Account 'X' not found. Available accounts: ..."
+
+**See:** `test/integration/helpers.js` assertAuthReady, `.env` configuration
+
+---
+
+## 56. Bridge Returns 0 Messages When Outlook Has 100K+ Inbox
+
+**Symptoms:** `mail inbox` via bridge returns empty results even though Outlook has messages.
+
+**Why it happens:** COM API's default store may not match the expected mailbox. Multi-store Outlook configurations (multiple Exchange accounts, PST files) route to the wrong store without explicit storeId mapping.
+
+**Fix:** Configure `accounts` map in `bridge.json` with explicit storeId for each account. Use OutlookWrapper's store enumeration to find the correct store.
+
+**See:** `src/bridge/Com/OutlookWrapper.cs`, bridge.json accounts configuration
+
+---
+
+## 57. build.ps1 Must Validate Published Binaries Are Current
+
+**Symptoms:** User runs CLI after code changes, gets old behavior because binary wasn't republished.
+
+**Why it happens:** `dotnet publish` is a manual step. Developers forget after code changes. Tests pass because they may test source directly, not the published binary.
+
+**Fix:** build.ps1 should: (1) compare source file timestamps against published binary, (2) warn if binary is older than source, (3) optionally auto-republish. Binary parity tests in `test/dotnet/native-binary.test.js` catch some drift but not all.
+
+**See:** `build.ps1`, `test/dotnet/native-binary.test.js`
+
+---
+
+## 58. Calendar Tests Fail Near Day/Week Boundaries Due to Timezone
+
+**Symptoms:** Calendar integration tests intermittently fail when run near midnight or at week boundaries.
+
+**Why it happens:** Events created with relative dates ("today", "this week") may land in different calendar days depending on time-of-day plus timezone offset. A test run at 11:30 PM ET creates an event that appears in "tomorrow" in UTC.
+
+**Fix:** Use explicit ISO date ranges in tests, not relative "today"/"week" commands. Set explicit timezone with `--tz` flag in test commands.
+
+**See:** `test/integration/calendar-read.test.js`, `test/integration/calendar-lifecycle.test.js`
+
+---
+
+## 59. Bridge Scripts Must Find Executable Relative to Script Location
+
+**Symptoms:** `bridge-start.ps1` fails with "file not found" when run from a different directory than expected.
+
+**Why it happens:** Scripts use hardcoded relative paths like `publish-bridge\outlook-bridge.exe` instead of resolving relative to the script's own location.
+
+**Fix:** Use `$PSScriptRoot` for all path resolution: `$bridgeExe = Join-Path $PSScriptRoot "publish-bridge\outlook-bridge.exe"`. This works regardless of the caller's working directory.
+
+**See:** `bridge-start.ps1`, `bridge-stop.ps1`, `bridge-config.ps1`
