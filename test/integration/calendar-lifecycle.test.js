@@ -191,16 +191,23 @@ describeE2E('calendar lifecycle (E2E)', () => {
     ]);
     cleanupEventIds.push(created.id);
 
-    // Graph may take a while to make the event visible in calendarView.
-    // Use `calendar range` with explicit bounds instead of `calendar week`
-    // to avoid edge-cases near week boundaries (Saturday night → Sunday).
-    const rangeStart = new Date().toISOString();
-    const rangeEnd = new Date(Date.now() + 2 * 3600_000).toISOString();
+    // WHY: Verify the event exists via direct GET before polling calendarView.
+    // The direct GET endpoint (/me/events/{id}) is immediately consistent,
+    // while calendarView uses a separate index that has eventual consistency.
+    // This separates "event creation succeeded" from "event is indexed".
+    await throttle();
+    const directCheck = await runCliJson(['calendar', 'view', created.id]);
+    expect(directCheck.subject).toBe(subject);
+
+    // WHY: calendarView indexing can take 30s–5min depending on the tenant.
+    // We use 300s (5 min) timeout because some Exchange tenants are very slow
+    // to propagate newly created events to the calendarView index. 180s was
+    // insufficient in CI and caused false failures. Using `calendar today`
+    // instead of `calendar range` with computed bounds avoids timezone edge
+    // cases from ISO string computation near midnight.
     await pollUntil(async () => {
       await throttle();
-      const events = await runCliJson([
-        'calendar', 'range', '--start', rangeStart, '--end', rangeEnd,
-      ]);
+      const events = await runCliJson(['calendar', 'today']);
 
       // Return the matching event if found, or null to keep polling. The Array.isArray guard
       // prevents a crash on .find() if the CLI returns something unexpected.
@@ -208,10 +215,10 @@ describeE2E('calendar lifecycle (E2E)', () => {
         ? events.find((e) => e.subject === subject)
         : null;
     }, {
-      initialDelay: 5000,                              // Graph needs time to index new events
-      maxTotal: 180_000,                               // 3 minutes — some accounts take 2+ minutes
+      initialDelay: 5000,
+      maxTotal: 300_000,                               // 5 minutes — some tenants need 2+ minutes
       factor: 1.5,
-      label: `calendar range for "${subject}"`,
+      label: `calendar today for "${subject}"`,
     });
   }, E2E_TEST_TIMEOUT);
 

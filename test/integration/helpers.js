@@ -373,6 +373,51 @@ export async function pollUntil(fn, {
 // ── test identifiers ────────────────────────────────────────────────────────
 
 /**
+ * Verify a message still exists; if Exchange auto-processed it (spam filter,
+ * dedup, rules), re-search by subject to find the current ID.
+ *
+ * WHY: Exchange can silently move or delete self-sent messages between the
+ * moment we discover them via search and the moment we operate on them
+ * (flag, mark-read, move). This causes 404 "Resource not found" errors that
+ * are NOT caused by code bugs but by Exchange's background processing.
+ *
+ * HOW: Tries `mail read <id>`. If 404, searches for the subject and returns
+ * the first matching message's ID. If the message is truly gone (no search
+ * results), returns null so the caller can skip or fail gracefully.
+ *
+ * @param {string} currentId  the Graph message ID to validate
+ * @param {string} subject    the message subject for re-search fallback
+ * @returns {Promise<string|null>}  valid message ID, or null if unrecoverable
+ */
+export async function refreshMessageId(currentId, subject) {
+  try {
+    // Quick validation — does the message still exist at this ID?
+    await runCliJson(['mail', 'read', currentId], { retry404: true, retries: 1 });
+    return currentId;
+  } catch (err) {
+    if (!/404|not found|ErrorItemNotFound/i.test(err.message)) {
+      throw err; // non-404 error — don't swallow auth/config issues
+    }
+  }
+
+  // Message disappeared — re-search by subject to find the new ID
+  await throttle();
+  try {
+    const results = await runCliJson(['mail', 'search', subject]);
+    const list = Array.isArray(results) ? results : results.value ?? [];
+    const match = list.find((m) => m.subject === subject);
+    if (match) {
+      return match.id ?? match.messageId ?? null;
+    }
+  } catch {
+    // Search also failed — message is truly gone
+  }
+  return null;
+}
+
+// ── test identifiers (continued) ────────────────────────────────────────────
+
+/**
  * Generate a unique subject line that can be searched for later.
  * Format: "[outlook-cli-e2e] <label> <timestamp>"
  *

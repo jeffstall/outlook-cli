@@ -99,6 +99,43 @@ npx vitest run test/integration/mail-read.test.js
 | `output-formats.test.js` | 6 | JSON/markdown/HTML formats, file output |
 | `account-readonly.test.js` | 11 | Read-only account: add, list, write guard (all write commands blocked), mode change |
 
+### Intentionally Skipped Tests
+
+Some test files or individual tests are intentionally skipped under specific conditions. This
+is **not** a bug — each skip has a documented reason:
+
+| Test File | Skip Condition | Reason |
+|-----------|---------------|--------|
+| `cross-runtime-parity.test.js` | `OUTLOOK_CLI_E2E_PARITY=1` not set | Requires both Node.js and C# binaries built. Set `OUTLOOK_CLI_E2E_PARITY=1` to enable. |
+| `telemetry-validation.test.js` | `OUTLOOK_CLI_BIN` is set (dotnet) | Telemetry is Node.js-only; C# runtime doesn't implement telemetry commands. |
+| `mail-read.test.js` (some tests) | Inbox is empty | Gracefully skips message-detail tests when no messages exist. Not a failure. |
+| `output-format-structure.test.js` | Inbox is empty | Skips format validation when no messages available to format. |
+| Stress tests (`test/stress/`) | `@stress`/`@perf`/`@soak` tags not enabled | Stress tests are opt-in; they run long and hit real APIs hard. |
+
+### Exchange Auto-Processing Resilience
+
+**Problem**: Exchange silently auto-processes self-sent messages (spam filter, dedup, rules,
+auto-organize). This causes 404 "Resource not found" errors that are NOT code bugs — the
+message ID became invalid between when we discovered it and when we operated on it.
+
+**Solution**: Use `refreshMessageId(currentId, subject)` from `helpers.js` before any mutating
+operation (flag, mark-read, move, delete) on a message that was found by search. The helper:
+1. Validates the message still exists at the given ID (`mail read` with retry404)
+2. If 404, re-searches by subject to find the new ID
+3. Returns null if the message is truly gone
+
+**Pattern** (used in `mail-lifecycle.test.js`):
+```javascript
+import { refreshMessageId } from './helpers.js';
+
+// Before each mutating operation, validate the ID is still valid
+receivedId = await refreshMessageId(receivedId, subject) ?? receivedId;
+const result = await runCliJson(['mail', 'flag', receivedId]);
+```
+
+**When to use `withFreshMessage` instead**: When the test doesn't care about a specific message
+and just needs *any* accessible test message. See `mail-move-delete.test.js` for the pattern.
+
 ## Writing Tests
 
 ### Basic Structure

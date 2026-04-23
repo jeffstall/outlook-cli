@@ -61,6 +61,7 @@ import {
   throttle,
   pollUntil,
   uniqueSubject,
+  refreshMessageId,
   E2E_TEST_TIMEOUT,
   E2E_SUITE_TIMEOUT,
   assertAuthReady,
@@ -170,8 +171,15 @@ describeE2E('mail lifecycle (E2E)', () => {
   //   Also validates that the body content survived the send/delivery round-trip.
   // NOTE: body.content may be HTML-wrapped even if the original was plain text.
   //   We check with toContain() rather than exact match for this reason.
+  // RESILIENCE: Exchange may auto-process self-sent messages (spam filter, dedup,
+  //   rules), reassigning the ID between search and read. refreshMessageId validates
+  //   the ID and re-searches by subject if the message moved.
   it('reads the received message and verifies the body', async () => {
     await throttle();
+
+    // WHY: Exchange may have auto-processed the message since step 4 found it.
+    // Validate the ID is still valid; if not, re-search by subject.
+    receivedId = await refreshMessageId(receivedId, subject) ?? receivedId;
 
     const detail = await runCliJson(['mail', 'read', receivedId], { retry404: true });
     expect(detail.subject).toBe(subject);
@@ -184,9 +192,14 @@ describeE2E('mail lifecycle (E2E)', () => {
   // CROSS-RUNTIME: Node.js returns {success: true, flagged: true}.
   //   C# returns the full Graph response: {flag: {flagStatus: "flagged"}, ...}.
   //   The assertion accepts both shapes.
+  // RESILIENCE: refreshMessageId handles Exchange auto-processing between steps.
   // @see https://learn.microsoft.com/en-us/graph/api/message-update
   it('flags the message', async () => {
     await throttle();
+
+    // WHY: Exchange background processing can invalidate IDs between test steps.
+    // Re-validate before each mutating operation to avoid false 404 failures.
+    receivedId = await refreshMessageId(receivedId, subject) ?? receivedId;
 
     const result = await runCliJson(['mail', 'flag', receivedId]);
 
@@ -198,8 +211,12 @@ describeE2E('mail lifecycle (E2E)', () => {
   // WHAT: Set isRead=true on the message via PATCH /me/messages/{id}.
   // WHY: Agents mark messages as read after processing to avoid re-processing.
   // CROSS-RUNTIME: Same shape difference as flag — Node.js wraps, C# returns raw.
+  // RESILIENCE: refreshMessageId handles Exchange auto-processing between steps.
   it('marks the message as read', async () => {
     await throttle();
+
+    // WHY: Same Exchange auto-processing risk as flag — validate before PATCH.
+    receivedId = await refreshMessageId(receivedId, subject) ?? receivedId;
 
     const result = await runCliJson(['mail', 'mark-read', receivedId]);
 
@@ -214,9 +231,14 @@ describeE2E('mail lifecycle (E2E)', () => {
   // IMPORTANT: After a move, the message gets a NEW Graph ID in the target folder.
   //   The old ID is no longer valid. Node.js returns the new ID in {newId},
   //   C# returns the full moved message object with {id: newId}.
+  // RESILIENCE: refreshMessageId handles Exchange auto-processing between steps.
   // @see https://learn.microsoft.com/en-us/graph/api/message-move
   it('moves the message to Deleted Items', async () => {
     await throttle();
+
+    // WHY: One final ID validation before the move — the message may have been
+    // auto-moved by Exchange rules between mark-read and this step.
+    receivedId = await refreshMessageId(receivedId, subject) ?? receivedId;
 
     const result = await runCliJson(['mail', 'move', receivedId, '--folder', 'DeletedItems']);
 
