@@ -405,13 +405,13 @@ describe('Bridge Account List Display', () => {
       alias: 'work',
       provider: 'bridge',
       bridgeUrl: 'http://localhost:8465',
-      email: 'user@contoso.com',
+      email: 'user@example.com',
     };
 
     // Simulate offline: no live email from health check
     const liveEmail = null;
     const displayEmail = liveEmail || acct.email || '(bridge)';
-    expect(displayEmail).toBe('user@contoso.com');
+    expect(displayEmail).toBe('user@example.com');
   });
 
   // WHY: when no email was ever cached and the bridge is unreachable, the

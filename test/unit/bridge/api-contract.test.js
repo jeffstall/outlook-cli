@@ -330,15 +330,15 @@ describe('Bridge GAL Contact Response Contract', () => {
    *   from resolved entries (they lack useful email info).
    */
   const sampleGalContact = {
-    displayName: 'Megan Bowen',
+    displayName: 'Alex Example',
     emailAddresses: [
-      { address: 'Megan.Bowen@contoso.com', name: 'Megan Bowen' }
+      { address: 'someone@example.com', name: 'Alex Example' }
     ],
     jobTitle: 'Principal Software Engineer',
-    department: 'Contoso Devices Engineering',
-    companyName: 'Microsoft',
+    department: 'Example Engineering',
+    companyName: 'Contoso',
     source: 'gal',
-    alias: 'Megan.Bowen'
+    alias: 'Alex.Example'
   };
 
   // WHY: GAL contacts use the same displayName field as personal contacts so
@@ -386,12 +386,12 @@ describe('Bridge GAL Contact Response Contract', () => {
 
   // WHY: without dedup, the same person appears twice (once from personal
   // contacts, once from GAL). The merge uses SMTP email as the key because
-  // displayName may differ (e.g., "Megan" vs "Megan Bowen").
+  // displayName may differ (e.g., "Alex" vs "Alex Example").
   it('should merge personal and GAL contacts with deduplication', () => {
     // WHY dedup: same person may exist in personal contacts and GAL.
     // The merge endpoint uses SMTP email as the dedup key.
     const personal = [
-      { displayName: 'Megan Bowen', emailAddresses: [{ address: 'Megan.Bowen@contoso.com' }] }
+      { displayName: 'Alex Example', emailAddresses: [{ address: 'someone@example.com' }] }
     ];
     const gal = [sampleGalContact];
     const seen = new Set();
@@ -412,7 +412,7 @@ describe('Bridge GAL Contact Response Contract', () => {
 
     // Same email → only one result
     expect(merged.length).toBe(1);
-    expect(merged[0].displayName).toBe('Megan Bowen');
+    expect(merged[0].displayName).toBe('Alex Example');
   });
 
   // WHY: CreateRecipient().Resolve() may return X500 addresses

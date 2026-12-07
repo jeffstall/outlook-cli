@@ -1460,8 +1460,8 @@ public sealed class OutlookWrapper : IDisposable
     ///
     /// WHY CreateRecipient + Resolve: this is the same mechanism Outlook uses when you
     /// type a name in the To: field. It searches both the GAL (Global Address List) and
-    /// personal contacts, handles aliases ("meganb"), partial names ("Megan Bowe"), and
-    /// display names ("Megan Bowen") — all in a single MAPI call. Much faster than
+    /// personal contacts, handles aliases ("alexe"), partial names ("Alex Ex"), and
+    /// display names ("Alex Example") — all in a single MAPI call. Much faster than
     /// iterating GAL AddressEntries for large organizations (100k+ entries).
     ///
     /// WHY SMTPAddress via PropertyAccessor: AddressEntry.Address returns an X500 address
@@ -1509,7 +1509,7 @@ public sealed class OutlookWrapper : IDisposable
     /// Search the Global Address List for contacts matching a query.
     ///
     /// WHY GAL SEARCH (in addition to CreateRecipient): CreateRecipient returns at most
-    /// one resolved match. For "list all Mikes" or ambiguous queries, we need to search
+    /// one resolved match. For "list all Alexes" or ambiguous queries, we need to search
     /// the GAL AddressEntries collection directly.
     ///
     /// WHY GetFirst/GetNext with name comparison (not Restrict): GAL AddressEntries.Restrict
@@ -1684,7 +1684,7 @@ public sealed class OutlookWrapper : IDisposable
         }
         catch { }
 
-        // WHY alias extraction: the user wants to type "meganb" and find "Megan Bowen".
+        // WHY alias extraction: the user wants to type "alexe" and find "Alex Example".
         // The alias is typically the part before @ in the SMTP address.
         string alias = "";
         if (!string.IsNullOrEmpty(smtpAddress) && smtpAddress.Contains('@'))

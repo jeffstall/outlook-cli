@@ -385,7 +385,7 @@ Understanding the differences between personal Microsoft accounts and work/schoo
 
 ### Tenant ID
 
-- **Work accounts**: Use a specific tenant ID (GUID) like `00000000-0000-0000-0000-000000000000`. Set with `--tenant <guid>` during login or account setup.
+- **Work accounts**: Use a specific tenant ID (GUID) like `11111111-2222-3333-4444-555555555555`. Set with `--tenant <guid>` during login or account setup.
 - **Personal accounts**: Use the special tenant `consumers`. The CLI sets this automatically when no tenant is specified and login redirects to the consumer endpoint.
 - **Multi-tenant apps**: Use `common` tenant, which allows both account types. This is the default if no tenant is configured in `accounts.json`.
 

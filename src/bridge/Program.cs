@@ -677,9 +677,9 @@ app.MapGet("/api/contacts/search", async (string query, int? top, string? accoun
         var maxResults = top ?? 25;
 
         // WHY three search strategies: each covers different scenarios.
-        // 1. CreateRecipient+Resolve: handles aliases ("meganb" → "Megan Bowen"),
+        // 1. CreateRecipient+Resolve: handles aliases ("alexe" → "Alex Example"),
         //    fast single MAPI call, searches both GAL and contacts
-        // 2. GAL AddressEntries: returns multiple matches for broad queries ("Megan")
+        // 2. GAL AddressEntries: returns multiple matches for broad queries ("Alex")
         // 3. Personal contacts: local contacts folder, works offline
         //
         // Results are merged and deduplicated by SMTP address. Personal contacts

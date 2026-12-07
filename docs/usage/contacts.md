@@ -49,11 +49,11 @@ Alice Williams                 alice.w@example.com            Fabrikam Inc
 **Bridge GAL search** returns additional fields: `source` (`"gal"` or `"personal"`), `alias` (email prefix), `department`, and `companyName` extracted from MAPI properties.
 
 ```bash
-# Search by alias — finds "Megan Bowen" from "meganb"
-outlook-cli contacts search meganb --account bridge
+# Search by alias — finds "Alex Example" from "alexe"
+outlook-cli contacts search alexe --account bridge
 
 # Search by display name
-outlook-cli contacts search "Megan Bowen" --account bridge --json
+outlook-cli contacts search "Alex Example" --account bridge --json
 ```
 
 ---

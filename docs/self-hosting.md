@@ -1649,8 +1649,8 @@ outlook-cli mail search "quarterly report" --account work-bridge
 outlook-cli calendar today --account work-bridge
 
 # GAL search — find people by alias or name
-outlook-cli contacts search meganb --account work-bridge
-outlook-cli contacts search "Megan Bowen" --account work-bridge --json
+outlook-cli contacts search alexe --account work-bridge
+outlook-cli contacts search "Alex Example" --account work-bridge --json
 ```
 
 All standard commands work identically — the CLI doesn't know (or care) whether it's talking to Graph API or the bridge.
