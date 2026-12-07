@@ -183,6 +183,11 @@ internal sealed partial class NativeReader(HttpClient http, INativeSession sessi
         if (includeBody) fields.Add("Body");
         var shape = Shape("ItemResponseShape", "Default", fields.ToArray());
         shape["BodyType"] = plain ? "Text" : "HTML";
+
+        // WHY: callers that receive a body must be able to withhold Highly Confidential content, so the Purview
+        // (MIP) label travels with it. Requesting the msip_labels named property in this same GetItem avoids a
+        // second round trip per message; metadata-only reads (attachment listing) do not need it.
+        if (includeBody) shape["AdditionalProperties"]!.AsArray().Add(NativeLabels.Property());
         return shape;
     }
 
@@ -221,6 +226,15 @@ internal sealed partial class NativeReader(HttpClient http, INativeSession sessi
                 ["contentType"] = body.Text("BodyType").Equals("HTML", StringComparison.OrdinalIgnoreCase) ? "html" : "text",
                 ["content"] = body.Text("Value")
             };
+
+        // WHY: the label is emitted only when Exchange returned an enabled one, so unlabeled mail keeps exactly
+        // its previous JSON shape and consumers that fingerprint messages see no change for it.
+        var label = NativeLabels.Parse(NativeLabels.Value(item));
+        if (label is not null) message["sensitivityLabel"] = label;
+
+        // WHY: conversation reads return many messages at once and never call listAttachments, yet readers need to
+        // know which files were sent; the shape already requests Attachments, so names cost no extra request.
+        if (item.Object("Attachments").Items().Any()) message["attachments"] = MapAttachments(item);
         var link = item.Text("WebClientReadFormQueryString");
         if (link.Length > 0 && Uri.TryCreate(new Uri("https://outlook.office.com/owa/"), link, out var uri) &&
             uri.Scheme == "https" && uri.IsDefaultPort && uri.UserInfo.Length == 0 &&

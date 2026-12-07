@@ -191,6 +191,17 @@ members/operations are rejected.
 Responses contain `protocol`, `ok`, and either `data` or an actionable `error`.
 The helper's raw stderr is not copied into user-facing errors.
 
+Messages returned with a body (`getMessage`, `getConversation`) carry
+`sensitivityLabel: {id, name, isHighlyConfidential}` when Exchange reports an enabled
+Microsoft Purview label, and `attachments` (the same metadata as `listAttachments`:
+id, name, contentType, size, isInline) when the message has attachments. Both come
+from the same `GetItem` call (the label from the `msip_labels` named property of the
+InternetHeaders property set), so there is no extra round trip; messages without them
+omit the keys. Only the label id, its display name and the derived flag are returned;
+the raw header value never leaves the module. Labels stamped by some tenants carry no
+display name (`name` is null), so consumers may map label ids to names. The flag is
+true when an enabled label's name contains "Highly Confidential" (sublabels included).
+
 The portable .NET boundary can also be packed as
 `OutlookCli.Native.Contracts` for application consumers. It does not contain WAM
 or OWA implementations and does not replace the separately installed module.

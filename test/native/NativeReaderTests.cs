@@ -155,6 +155,113 @@ public sealed class NativeReaderTests
         Assert.Equal("original-change", result["changeKey"]!.GetValue<string>());
     }
 
+    [Fact]
+    public async Task ShouldRequestAndMapTheSensitivityLabelWithTheBody()
+    {
+        // Verifies getMessage asks for msip_labels in the same GetItem and maps the enabled label, because callers
+        // withhold Highly Confidential content without a second read; on failure inspect the captured ItemShape.
+        const string Label = "11111111-2222-3333-4444-555555555555";
+        var actions = new List<string>();
+        using var http = new HttpClient(new Handler(async (request, ct) =>
+        {
+            actions.Add(request.Headers.GetValues("Action").Single());
+            var shape = JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!["Body"]!["ItemShape"]!;
+            Assert.Contains(shape["AdditionalProperties"]!.AsArray(), p =>
+                p!["PropertyName"]?.GetValue<string>() == "msip_labels" &&
+                p["DistinguishedPropertySetId"]!.GetValue<string>() == "InternetHeaders");
+            var item = Item("one");
+            item["ExtendedProperty"] = new JsonArray(new JsonObject
+            {
+                ["ExtendedFieldURI"] = new JsonObject
+                {
+                    ["DistinguishedPropertySetId"] = "InternetHeaders", ["PropertyName"] = "msip_labels",
+                    ["PropertyType"] = "String"
+                },
+                ["Value"] = $"MSIP_Label_{Label}_Enabled=true; MSIP_Label_{Label}_SetDate=2026-11-30T10:00:00Z; " +
+                    $"MSIP_Label_{Label}_Method=Standard; MSIP_Label_{Label}_Name=Highly Confidential\\Project X; " +
+                    $"MSIP_Label_{Label}_SiteId=99999999-8888-7777-6666-555555555555; MSIP_Label_{Label}_ContentBits=0"
+            });
+            return Reply(new JsonObject { ["Items"] = new JsonArray(item) });
+        }));
+        var result = await new NativeReader(http, new Session()).ExecuteAsync(new()
+        {
+            Operation = "getMessage", Account = Account, ItemId = NativeIds.Encode("one", Account, "item"), Plain = true
+        }, default);
+        Assert.Equal(["GetItem"], actions);
+        Assert.Equal(Label, result["sensitivityLabel"]!["id"]!.GetValue<string>());
+        Assert.Equal("Highly Confidential\\Project X", result["sensitivityLabel"]!["name"]!.GetValue<string>());
+        Assert.True(result["sensitivityLabel"]!["isHighlyConfidential"]!.GetValue<bool>());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("MSIP_Label_11111111-2222-3333-4444-555555555555_Enabled=false; MSIP_Label_11111111-2222-3333-4444-555555555555_Name=Highly Confidential")]
+    [InlineData("not a label header")]
+    public async Task ShouldOmitTheLabelWhenNoEnabledLabelIsPresent(string? value)
+    {
+        // Verifies unlabeled mail keeps its previous JSON shape (no sensitivityLabel key), because consumers
+        // fingerprint messages and must not see a change; on failure print result to see which key appeared.
+        using var http = new HttpClient(new Handler((_, _) =>
+        {
+            var item = Item("one");
+            if (value is not null)
+                item["ExtendedProperty"] = new JsonArray(new JsonObject
+                {
+                    ["ExtendedFieldURI"] = new JsonObject { ["PropertyName"] = "msip_labels" }, ["Value"] = value
+                });
+            return Task.FromResult(Reply(new JsonObject { ["Items"] = new JsonArray(item) }));
+        }));
+        var result = await new NativeReader(http, new Session()).ExecuteAsync(new()
+        {
+            Operation = "getMessage", Account = Account, ItemId = NativeIds.Encode("one", Account, "item"), Plain = true
+        }, default);
+        Assert.Null(result["sensitivityLabel"]);
+        Assert.Null(result["attachments"]);
+        Assert.Equal("fixture body", result["body"]!["content"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("General", false)]
+    [InlineData("Highly Confidential", true)]
+    [InlineData("highly confidential\\Partner Extended", true)]
+    [InlineData("Confidential", false)]
+    public void ShouldFlagOnlyHighlyConfidentialLabelNames(string name, bool expected)
+    {
+        // Verifies the Highly Confidential flag follows the label's display name (sublabels included) without
+        // tenant-specific GUIDs, because consumers withhold exactly these; on failure check IsHighlyConfidential.
+        const string Label = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        var parsed = NativeLabels.Parse($"MSIP_Label_{Label}_Enabled=True;MSIP_Label_{Label}_Name={name}")!;
+        Assert.Equal(name, parsed["name"]!.GetValue<string>());
+        Assert.Equal(expected, parsed["isHighlyConfidential"]!.GetValue<bool>());
+        Assert.Null(NativeLabels.Parse(new string('x', 20000)));
+    }
+
+    [Fact]
+    public async Task ShouldReturnAttachmentNamesWithTheMessageWithoutAnotherRequest()
+    {
+        // Verifies getMessage maps the Attachments it already requested into attachments[], because conversation
+        // captures never call listAttachments; on failure check the Items reply and MapAttachments.
+        var actions = new List<string>();
+        using var http = new HttpClient(new Handler((request, _) =>
+        {
+            actions.Add(request.Headers.GetValues("Action").Single());
+            var item = Item("one");
+            item["Attachments"] = new JsonArray(new JsonObject
+            {
+                ["__type"] = "FileAttachment:#Exchange", ["AttachmentId"] = new JsonObject { ["Id"] = "attachment" },
+                ["Name"] = "plan.docx", ["ContentType"] = "application/msword", ["Size"] = 2048, ["IsInline"] = false
+            });
+            return Task.FromResult(Reply(new JsonObject { ["Items"] = new JsonArray(item) }));
+        }));
+        var result = await new NativeReader(http, new Session()).ExecuteAsync(new()
+        {
+            Operation = "getMessage", Account = Account, ItemId = NativeIds.Encode("one", Account, "item"), Plain = true
+        }, default);
+        Assert.Equal(["GetItem"], actions);
+        Assert.Equal("plan.docx", result["attachments"]![0]!["name"]!.GetValue<string>());
+        Assert.Equal(2048, result["attachments"]![0]!["size"]!.GetValue<long>());
+    }
+
     [Theory]
     [InlineData(2, false)]
     [InlineData(100, true)]
