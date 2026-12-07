@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Version>1.0.0</Version>
+    <PackageId>OutlookCli.Native.Contracts</PackageId>
+    <PackageVersion>0.1.0-preview.4</PackageVersion>
+    <Description>Portable generated-JSON contracts and subprocess transport for the optional native Outlook module.</Description>
+    <PackageReadmeFile>native-outlook.md</PackageReadmeFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="..\..\docs\usage\native-outlook.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+</Project>
