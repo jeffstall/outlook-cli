@@ -237,6 +237,71 @@ public sealed class NativeReaderTests
     }
 
     [Fact]
+    public async Task ShouldRequestAndMapClassificationHintsInTheSameRead()
+    {
+        // Verifies getMessage asks for Categories, Importance, Sensitivity and InferenceClassification in the same
+        // GetItem and maps them (categories trimmed and de-duplicated), because consumers tell work from social or
+        // personal mail with them; on failure inspect the captured ItemShape and NativeHints.Apply.
+        var actions = new List<string>();
+        using var http = new HttpClient(new Handler(async (request, ct) =>
+        {
+            actions.Add(request.Headers.GetValues("Action").Single());
+            var properties = JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!["Body"]!["ItemShape"]!
+                ["AdditionalProperties"]!.AsArray();
+            foreach (var field in new[] { "Categories", "Importance", "Sensitivity", "InferenceClassification" })
+                Assert.Contains(properties, p => p!["FieldURI"]?.GetValue<string>() == field);
+            var item = Item("one");
+            item["Categories"] = new JsonArray("Personal", " personal ", "", "Book Club");
+            item["Importance"] = "High";
+            item["Sensitivity"] = "Private";
+            item["InferenceClassification"] = "Other";
+            return Reply(new JsonObject { ["Items"] = new JsonArray(item) });
+        }));
+        var result = await new NativeReader(http, new Session()).ExecuteAsync(new()
+        {
+            Operation = "getMessage", Account = Account, ItemId = NativeIds.Encode("one", Account, "item"), Plain = true
+        }, default);
+        Assert.Equal(["GetItem"], actions);
+        Assert.Equal(["Personal", "Book Club"], result["categories"]!.AsArray().Select(c => c!.GetValue<string>()));
+        Assert.Equal("high", result["importance"]!.GetValue<string>());
+        Assert.Equal("private", result["sensitivity"]!.GetValue<string>());
+        Assert.Equal("other", result["inferenceClassification"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task ShouldOmitDefaultHintsAndRequestThemInListings()
+    {
+        // Verifies a message with no categories, Normal sensitivity and no Focused Inbox verdict keeps its previous
+        // JSON shape, and that listMessages asks for the hints in its FindItem, because consumers fingerprint
+        // messages and must see no change for ordinary mail; on failure print the result's keys.
+        using var http = new HttpClient(new Handler(async (request, ct) =>
+        {
+            if (request.Headers.GetValues("Action").Single() == "GetFolder")
+                return Reply(new JsonObject { ["Folders"] = new JsonArray(new JsonObject
+                    { ["FolderId"] = new JsonObject { ["Id"] = "inbox" } }) });
+            var shape = JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!["Body"]!["ItemShape"]!;
+            Assert.Contains(shape["AdditionalProperties"]!.AsArray(),
+                p => p!["FieldURI"]?.GetValue<string>() == "InferenceClassification");
+            var item = Item("one");
+            item["Categories"] = new JsonArray();
+            item["Sensitivity"] = "Normal";
+            item["InferenceClassification"] = "Focused";
+            return Reply(new JsonObject { ["RootFolder"] = new JsonObject
+            {
+                ["Items"] = new JsonArray(item), ["IncludesLastItemInRange"] = true, ["TotalItemsInView"] = 1
+            } });
+        }));
+        var result = await new NativeReader(http, new Session()).ExecuteAsync(new()
+        {
+            Operation = "listMessages", Account = Account, Folder = "Inbox", Top = 10
+        }, default);
+        var message = result["messages"]![0]!;
+        Assert.Null(message["categories"]);
+        Assert.Null(message["sensitivity"]);
+        Assert.Equal("focused", message["inferenceClassification"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task ShouldReturnAttachmentNamesWithTheMessageWithoutAnotherRequest()
     {
         // Verifies getMessage maps the Attachments it already requested into attachments[], because conversation
@@ -326,7 +391,7 @@ public sealed class NativeReaderTests
                 return Reply(new JsonObject { ["Folders"] = new JsonArray(new JsonObject
                     { ["FolderId"] = new JsonObject { ["Id"] = "inbox" } }) });
             var properties = wire["ItemShape"]!["AdditionalProperties"]!.AsArray()
-                .Select(p => p!["FieldURI"]!.GetValue<string>()).ToArray();
+                .Select(p => p!["FieldURI"]?.GetValue<string>()).OfType<string>().ToArray();
             Assert.Contains("ToRecipients", properties);
             Assert.Contains("CcRecipients", properties);
             Assert.Contains("ReplyTo", properties);

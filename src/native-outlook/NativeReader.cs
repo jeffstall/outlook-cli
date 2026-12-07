@@ -95,12 +95,14 @@ internal sealed partial class NativeReader(HttpClient http, INativeSession sessi
         var knownFolder = NativeIds.TryWellKnownFolder(folder, out var known);
         var sent = knownFolder ? known == "sentitems" :
             folderId == await ResolveFolderAsync("sentitems", ct);
+        // WHY: listings are where consumers first see a message, so the read-only classification hints
+        // (categories, importance, sensitivity, Focused or Other) travel with them in the same FindItem.
         var body = new JsonObject
         {
             ["__type"] = "FindItemRequest:#Exchange",
             ["ItemShape"] = Shape("ItemResponseShape", "Default",
-                "IsRead", "DateTimeReceived", "DateTimeSent", "ConversationId",
-                "ToRecipients", "CcRecipients", "ReplyTo"),
+                ["IsRead", "DateTimeReceived", "DateTimeSent", "ConversationId",
+                    "ToRecipients", "CcRecipients", "ReplyTo", .. NativeHints.MailFields]),
             ["ParentFolderIds"] = new JsonArray(Id("FolderId", folderId)),
             ["Traversal"] = "Shallow", ["Paging"] = Paging(request.Skip, request.Top),
             ["SortOrder"] = new JsonArray(new JsonObject
@@ -180,6 +182,7 @@ internal sealed partial class NativeReader(HttpClient http, INativeSession sessi
             "IsRead", "DateTimeReceived", "DateTimeSent", "InternetMessageId", "ConversationId",
             "Sender", "ToRecipients", "CcRecipients", "ReplyTo", "Attachments", "WebClientReadFormQueryString"
         };
+        fields.AddRange(NativeHints.MailFields);
         if (includeBody) fields.Add("Body");
         var shape = Shape("ItemResponseShape", "Default", fields.ToArray());
         shape["BodyType"] = plain ? "Text" : "HTML";
@@ -231,6 +234,10 @@ internal sealed partial class NativeReader(HttpClient http, INativeSession sessi
         // its previous JSON shape and consumers that fingerprint messages see no change for it.
         var label = NativeLabels.Parse(NativeLabels.Value(item));
         if (label is not null) message["sensitivityLabel"] = label;
+
+        // WHY: categories, a non-Normal sensitivity and the Focused/Other verdict let consumers tell work from
+        // social or personal mail; each key appears only with a meaningful value, like the label above.
+        NativeHints.Apply(item, message);
 
         // WHY: conversation reads return many messages at once and never call listAttachments, yet readers need to
         // know which files were sent; the shape already requests Attachments, so names cost no extra request.

@@ -95,10 +95,10 @@ internal sealed partial class NativeReader
         // occurrence IDs in small GetItem batches, never a master ID or caller-supplied calendar item.
         foreach (var batch in items.Chunk(25))
         {
-            var shape = Shape("ItemResponseShape", "IdOnly", "Subject", "Start", "End", "CalendarItemType",
+            var shape = Shape("ItemResponseShape", "IdOnly", ["Subject", "Start", "End", "CalendarItemType",
                 "IsCancelled", "IsAllDayEvent", "IsMeeting", "Organizer", "RequiredAttendees",
                 "OptionalAttendees", "Resources", "Location", "StartTimeZone", "EndTimeZone", "UID",
-                "WebClientReadFormQueryString", "Body");
+                "WebClientReadFormQueryString", "Body", .. NativeHints.EventFields]);
             shape["BodyType"] = "Text";
             var details = await ReadAsync("GetItem", new JsonObject
             {
@@ -191,6 +191,10 @@ internal sealed partial class NativeReader
             uri.Scheme == "https" && uri.IsDefaultPort && uri.UserInfo.Length == 0 &&
             uri.Host is "outlook.office.com" or "outlook.office365.com" or "outlook.cloud.microsoft")
             result["webLink"] = uri.AbsoluteUri;
+
+        // WHY: a private appointment or a personal category marks an event as not work; the keys appear only for
+        // a non-Normal sensitivity or at least one category, so other events keep their previous JSON shape.
+        NativeHints.Apply(item, result);
         return result;
     }
 

@@ -202,6 +202,16 @@ the raw header value never leaves the module. Labels stamped by some tenants car
 display name (`name` is null), so consumers may map label ids to names. The flag is
 true when an enabled label's name contains "Highly Confidential" (sublabels included).
 
+Messages from `listMessages`, `getMessage` and `getConversation` also carry read-only
+classification hints, requested in the same `FindItem` or `GetItem` (no extra round trip):
+`categories` (the user's Outlook category names, trimmed, de-duplicated, at most 25),
+`sensitivity` (`private`, `personal` or `confidential`), and `inferenceClassification`
+(`focused` or `other`, the Focused Inbox verdict). `importance` is returned as before.
+Each new key appears only when Exchange returned a meaningful value. No categories, Normal
+sensitivity or an unclassified item leaves the key out. Exchange reports items outside the
+Inbox as `focused`. Calendar events from `listCalendarEvents` carry `categories` and
+`sensitivity` the same way. The module never writes categories, flags or classifications.
+
 The portable .NET boundary can also be packed as
 `OutlookCli.Native.Contracts` for application consumers. It does not contain WAM
 or OWA implementations and does not replace the separately installed module.

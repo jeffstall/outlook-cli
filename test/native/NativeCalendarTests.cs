@@ -247,6 +247,34 @@ public sealed class NativeCalendarTests
     }
 
     [Fact]
+    public async Task ShouldMapPrivateSensitivityAndCategoriesOfEvents()
+    {
+        // Verifies event details ask for Sensitivity and Categories and map a private appointment's, because
+        // consumers keep personal events out of work summaries; on failure inspect the GetItem shape.
+        var item = Item("one", "Single");
+        item["Sensitivity"] = "Private";
+        item["Categories"] = new JsonArray("Personal");
+        var plain = Item("two", "Single");
+        plain["Sensitivity"] = "Normal";
+        using var http = new HttpClient(new Handler(async (request, ct) =>
+        {
+            if (request.Headers.GetValues("Action").Single() == "FindItem") return FindReply([item, plain]);
+            var properties = JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!["Body"]!["ItemShape"]!
+                ["AdditionalProperties"]!.AsArray();
+            Assert.Contains(properties, p => p!["FieldURI"]?.GetValue<string>() == "Sensitivity");
+            Assert.Contains(properties, p => p!["FieldURI"]?.GetValue<string>() == "Categories");
+            return DetailReply([item, plain]);
+        }));
+        var result = await new NativeReader(http, new Session()).ExecuteAsync(Request(), default);
+        var events = result["events"]!.AsArray().ToDictionary(
+            e => NativeIds.Decode(e!["id"]!.GetValue<string>(), Account, "event"));
+        Assert.Equal("private", events["one"]!["sensitivity"]!.GetValue<string>());
+        Assert.Equal("Personal", events["one"]!["categories"]![0]!.GetValue<string>());
+        Assert.Null(events["two"]!["sensitivity"]);
+        Assert.Null(events["two"]!["categories"]);
+    }
+
+    [Fact]
     public async Task ShouldCancelCalendarDetailReadsAndRejectAccountSwitches()
     {
         // Cancellation must reach the enrichment HTTP wait; mismatched bindings must issue no requests.
