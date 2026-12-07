@@ -26,7 +26,16 @@ src/common/**/bin/
 src/common/**/obj/
 src/bridge/**/bin/
 src/bridge/**/obj/
+src/native-contracts/**/bin/
+src/native-contracts/**/obj/
+src/native-outlook/**/bin/
+src/native-outlook/**/obj/
+test/native/**/bin/
+test/native/**/obj/
+test/fixtures/native-module/**/bin/
+test/fixtures/native-module/**/obj/
 publish/
 publish-bridge/
+artifacts/
 *.user
 *.suo

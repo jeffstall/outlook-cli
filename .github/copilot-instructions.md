@@ -122,7 +122,8 @@ The encryption uses PBKDF2-SHA512 with 310,000 iterations. A cache encrypted by 
 
 ### Security — CRITICAL
 
-- **`Mail.ReadWrite.All` is a FORBIDDEN scope** — application-level access to all mailboxes is never allowed. `Mail.Send` and `Mail.Send.Shared` are both allowed. The permissions system (configurable via accounts.json) can restrict per-account.
+- **Graph/MSAL rejects `Mail.ReadWrite.All`** — keep both existing Graph token validators unchanged. `Mail.Send` and `Mail.Send.Shared` remain allowed subject to account policy.
+- **Optional native Outlook is a separate Exchange delegated-read context** — see `docs/usage/native-outlook.md` (§Native token and operation policy). Never export its WAM token, pass it to Graph, infer Graph permission semantics from scope spelling, or enable unsupported writes by changing account mode. Keep Windows/OWA code in the separately installed module.
 - `validateTokenScopes()` in `src/node/security/token-validator.js` runs on **every token acquisition** as defense-in-depth. It checks both the MSAL result's scopes array and the decoded JWT `scp` claim.
 - Personal Microsoft accounts return opaque (non-JWT) tokens. Token validators must handle this gracefully (return valid, validate via MSAL scopes array instead).
 
